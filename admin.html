@@ -13,7 +13,7 @@
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js"></script>
+<script src="review.js?v=28"></script>
 <script src="vocxlsx.js"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,7 +24,7 @@ RV_MINE = '학생 답';
 const PART_LABEL = { build: '재배열', vw: '단어', vp: '구문', sl: 'L&R 녹음', si: '인터뷰 녹음', '0w': 'M1 단어', '0r': 'M1 리딩', '1w': 'M2 단어', '1r': 'M2 리딩', resp: 'Best Response', conv: 'Conversation', ann: 'Announcement', talk: 'Academic Talk' };
 const LC_TYPE = { response: 'Best Response', conversation: 'Conversation', announcement: 'Announcement', talk: 'Academic Talk' };
 const modName = mi => (mi === 0 || mi === 1 ? `M${mi + 1}` : '전체');
-// 모아 풀기 기록은 testId가 없고 practice: { from, to, sec(Daily Life daily · Academic academic, 빈칸이면 없음) }가 있다.
+// 모아 풀기 기록은 testId가 없고 practice: { from, to, sec(Daily Life daily · Academic academic · 동의어 syn, 빈칸이면 없음) }가 있다.
 // 리스닝 기록은 lc: { id, title }가 있다.
 const testLabel = a => (a.sp ? `스피킹 ${a.sp.title}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}` : a.lc ? `리스닝 ${a.lc.title}${a.secs && a.secs.length ? ` (${a.secs.map(s => LC_TYPE[s] || s).join(' · ')})` : ''}` : !a.practice ? `TEST ${a.testId}${a.secs && a.secs.length ? ` (${rcSecNames(a.secs)})` : ''}` : a.practice.from === a.practice.to ? `${pracName(a.practice)} TEST ${a.practice.from}` : `${pracName(a.practice)} TEST ${a.practice.from}–${a.practice.to}`);
 const modLabel = a => (a.practice ? pracName(a.practice) : a.sp ? '녹음' : a.voc ? '단어·구문' : a.wr ? '재배열' : modName(a.module));

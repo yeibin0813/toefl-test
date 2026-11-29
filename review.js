@@ -11,7 +11,7 @@ document.addEventListener('toggle', ev => { const d = ev.target; if (d.dataset &
 const RC_SEC = { words: 'Complete the Words', daily: 'Daily Life', academic: 'Academic Passage' };
 const rcSecNames = secs => (secs || []).map(s => RC_SEC[s] || s).join(' · ');
 // 모아 풀기 (서버 PRAC_NAME과 같다). practice.sec이 없으면 빈칸
-const PRAC_NAME = { words: '빈칸', daily: 'Daily Life', academic: 'Academic' };
+const PRAC_NAME = { words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' };
 const pracName = p => PRAC_NAME[(p && p.sec) || 'words'] || '빈칸';
 const BLANK = /\[(\d+)\]/g;
 function blanksOf(set) { const out = []; let i = 0; set.text.replace(BLANK, (a, len) => { out.push({ n: set.start + i++, len: +len }); return a; }); return out; }
