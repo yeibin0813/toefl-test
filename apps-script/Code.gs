@@ -16,9 +16,11 @@ const LC_TYPE_NAME = { response: 'Best Response', conversation: 'Conversation', 
 // 리딩 섹션: 빈칸(Complete the Words), 일상 글(Read in Daily Life), 학술 지문(Read an Academic Passage). 학생 페이지 review.js의 RC_SEC와 같다
 const RC_SEC_NAME = { words: 'Complete the Words', daily: 'Daily Life', academic: 'Academic Passage' };
 const rcSecOf_ = set => (set.type === 'words' ? 'words' : /academic/i.test(set.kind || '') ? 'academic' : 'daily');
-// 모아 풀기 섹션과 기록 이름 ("빈칸 TEST 1-10", "Daily Life TEST 1-10", "Academic TEST 1-10"). sec가 없으면 빈칸이다 (예전 기록)
-const PRAC_NAME = { words: '빈칸', daily: 'Daily Life', academic: 'Academic' };
-const pracSec_ = v => (v === 'daily' || v === 'academic' ? v : 'words');
+// 모아 풀기 섹션과 기록 이름 ("빈칸 TEST 1-10", "Daily Life TEST 1-10", "Academic TEST 1-10", "동의어 TEST 1-10"). sec가 없으면 빈칸이다 (예전 기록)
+// 동의어(syn)는 섹션이 아니라 문제 유형: 모든 리딩 지문에서 "closest in meaning" 문제만 고른다
+const PRAC_NAME = { words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' };
+const pracSec_ = v => (v === 'daily' || v === 'academic' || v === 'syn' ? v : 'words');
+const isSyn_ = q => /closest in meaning/i.test(q.q || '');
 const DEFAULT_PW = 'toefl1234';
 const RESULT_HEADERS = ['제출 시각', '이름', '회차', '총점', '만점', 'M1 단어', 'M1 리딩', 'M2 단어', 'M2 리딩',
   '소요 시간 (M1 + M2)', '틀린 문항', '틀린 답 → 정답', '상세 (JSON)', '기록 ID', '기간', '반'];
@@ -674,8 +676,11 @@ function pracSets_(from, to, open, sec) {
   if (!(from >= 1) || !(to >= from)) throw new Error('회차 범위를 다시 골라 주세요.');
   const out = [], tests = allTests_().filter(t => rcOpen_(open, t.id) && t.id >= from && t.id <= to);
   if (!tests.length) throw new Error('그 범위에는 열려 있는 회차가 없어요.');
-  tests.forEach(t => t.modules.forEach((m, mi) => m.sets.forEach(s => { if (rcSecOf_(s) === sec) out.push(Object.assign({ t: t.id, mi }, s)); })));
-  if (!out.length) throw new Error('그 범위의 열린 회차에는 ' + PRAC_NAME[sec] + ' 지문이 없어요.');
+  tests.forEach(t => t.modules.forEach((m, mi) => m.sets.forEach(s => {
+    if (sec === 'syn') { const qs = s.type === 'read' ? s.questions.filter(isSyn_) : []; if (qs.length) out.push(Object.assign({ t: t.id, mi }, s, { questions: qs })); }
+    else if (rcSecOf_(s) === sec) out.push(Object.assign({ t: t.id, mi }, s));
+  })));
+  if (!out.length) throw new Error('그 범위의 열린 회차에는 ' + PRAC_NAME[sec] + (sec === 'syn' ? ' 문제가' : ' 지문이') + ' 없어요.');
   return out;
 }
 // 학생에게 보낼 리딩 지문 (정답 뺀 문제)
@@ -730,9 +735,10 @@ function testSummary_(t) {
     words: m.sets.filter(s => s.type === 'words').reduce((n, s) => n + blanks_(s).length, 0),
     read: m.sets.filter(s => s.type === 'read').reduce((n, s) => n + s.questions.length, 0),
     // 모아 풀기 카드에 보일 섹션별 [지문 수, 문제 수]
-    daily: secCount_(m, 'daily'), academic: secCount_(m, 'academic') })) };
+    daily: secCount_(m, 'daily'), academic: secCount_(m, 'academic'), syn: synCount_(m) })) };
 }
 function secCount_(m, sec) { const ss = m.sets.filter(s => rcSecOf_(s) === sec); return [ss.length, ss.reduce((n, s) => n + s.questions.length, 0)]; }
+function synCount_(m) { const ns = m.sets.filter(s => s.type === 'read').map(s => s.questions.filter(isSyn_).length).filter(Boolean); return [ns.length, ns.reduce((a, b) => a + b, 0)]; }
 // 학생에게 보낼 버전: 빈칸은 글자 수만, 객관식은 정답 제거
 function stripAnswers_(t) {
   return { id: t.id, modules: t.modules.map(m => ({ name: m.name, minutes: m.minutes, sets: m.sets.map(s => {
@@ -1040,7 +1046,7 @@ function reviewContent_(rec, rows, open) {
     Object.keys(tests).map(Number).sort((a, b) => a - b).forEach(tid => tests[tid].modules.forEach((m, mi) => m.sets.forEach(s => {
       const kp = tid + '-' + mi + '-';
       if (s.type === 'words') { if (blanks_(s).some(b => has.has(kp + b.n))) sets.push({ type: 'words', t: tid, mi, start: s.start, text: wordsText_(s) }); }
-      else if (s.questions.some(q => has.has(kp + q.n))) sets.push(pracRead_(Object.assign({ t: tid, mi }, s)));
+      else { const qs = s.questions.filter(q => has.has(kp + q.n)); if (qs.length) sets.push(pracRead_(Object.assign({ t: tid, mi }, s, { questions: qs }))); }
     })));
     return sets.length ? { sets, x: !open || open.showAnswers ? rcXFor_(tests, rows) : null } : null;
   }
@@ -1235,11 +1241,11 @@ function appendResult_(rec) {
     ]);
   }
 }
-// 유형별 [맞은 수, 문항 수]: 리딩 '0w' '0r' '1w' '1r', 모아 풀기 'w'(빈칸) 'd'(Daily Life) 'a'(Academic), 리스닝 'resp' 'conv' 'ann' 'talk', 구문단어 'vw'(단어) 'vp'(구문)
+// 유형별 [맞은 수, 문항 수]: 리딩 '0w' '0r' '1w' '1r', 모아 풀기 'w'(빈칸) 'd'(Daily Life) 'a'(Academic) 's'(동의어), 리스닝 'resp' 'conv' 'ann' 'talk', 구문단어 'vw'(단어) 'vp'(구문)
 // practice: 모아 풀기 기록의 { from, to, sec } (아니면 null)
 function partsOf_(rows, practice) {
   const key = { response: 'resp', conversation: 'conv', announcement: 'ann', talk: 'talk' }, parts = {};
-  rows.forEach(x => { const k = x.kind === 'l' ? key[x.type] : x.kind === 'v' ? 'vw' : x.kind === 'p' ? 'vp' : x.kind === 'sl' || x.kind === 'si' ? x.kind : practice ? (x.kind === 'w' ? 'w' : practice.sec === 'academic' ? 'a' : 'd') : x.mi + x.kind; if (!k) return;
+  rows.forEach(x => { const k = x.kind === 'l' ? key[x.type] : x.kind === 'v' ? 'vw' : x.kind === 'p' ? 'vp' : x.kind === 'sl' || x.kind === 'si' ? x.kind : practice ? (x.kind === 'w' ? 'w' : practice.sec === 'academic' ? 'a' : practice.sec === 'syn' ? 's' : 'd') : x.mi + x.kind; if (!k) return;
     const p = parts[k] || (parts[k] = [0, 0]); p[1]++; if (x.ok) p[0]++; });
   return parts;
 }
@@ -1263,7 +1269,7 @@ function labelInfo_(label) {
   if ((m = s.match(/^라이팅 (NEW TOEFL 3 TEST (\d+))$/))) return Object.assign(out, { wr: { id: +m[2], title: m[1] } });
   if ((m = s.match(/^구문단어 (\d+) · (.+)$/))) return Object.assign(out, { voc: { id: +m[1], title: m[2] } });
   if ((m = s.match(/^스피킹 (NEW TOEFL 3 TEST (\d+))$/))) return Object.assign(out, { sp: { id: +m[2], title: m[1] } });
-  if ((m = s.match(/^(빈칸|Daily Life|Academic) TEST (\d+)(?:-(\d+))?$/))) {
+  if ((m = s.match(/^(빈칸|Daily Life|Academic|동의어) TEST (\d+)(?:-(\d+))?$/))) {
     const sec = Object.keys(PRAC_NAME).find(k => PRAC_NAME[k] === m[1]);
     return Object.assign(out, { practice: Object.assign({ from: +m[2], to: +(m[3] || m[2]) }, sec === 'words' ? {} : { sec }) });
   }
