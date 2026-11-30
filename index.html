@@ -57,6 +57,8 @@ const setPracLim = (sec, v) => { if (sec === 'words') WR.lim = v; else (WR.lims 
 // 다 풀고 보내는 중에 끊겼던 답안은 다시 보내는 화면부터 (시험 화면으로 돌아가지 않는다)
 if (S.exam && S.exam.done) { S.screen = 'result'; S.result = { pending: S.exam, status: 'fail', err: '지난번에 답안을 다 보내지 못했어요.' }; }
 else if (S.exam && (S.exam.limit != null || S.exam.kind === 'lc')) S.screen = 'exam'; else if (S.exam) { S.exam = null; lsSet(':exam', null); }
+// 새로 들어올 때는 이번 달 기간부터 (지난달에 저장된 기간으로 기록이 쌓이지 않게). 이어 푸는 시험·다시 보내는 답안은 저장된 기간 그대로.
+if (S.screen === 'home') S.period = '';
 const limitOf = (id, mi, m) => (LIM[id + '-' + mi] != null ? LIM[id + '-' + mi] : m.minutes);
 
 const fmtTime = s => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
