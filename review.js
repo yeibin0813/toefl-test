@@ -43,7 +43,12 @@ function vocReviewBody(V) {
 function wordsReviewBody(V) {
   const by = rowMap(V.r.rows);
   return V.content.sets.map(s => { const kp = s.t + '-' + s.mi, where = `TEST ${esc(s.t)} · Module ${s.mi + 1}`;
-    return s.type === 'read' ? rvRead(s, kp, by, V, where) : rvWords(s, kp, by, V, where); }).join('');
+    return s.type === 'syn' ? rvSyn(s, by, V) : s.type === 'read' ? rvRead(s, kp, by, V, where) : rvWords(s, kp, by, V, where); }).join('');
+}
+// 동의어 모아 풀기: 단어와 보기 넷, 내 답·정답·해설 (지문 없음)
+function rvSyn(set, by, V) {
+  return set.items.map((it, i) => { const x = by[it.k]; if (!x) return ''; V.seen.add(x.k);
+    return !V.onlyWrong || !x.ok ? rvChoice(i + 1, it.w, it.c, x, '', rvX(V, it.k)) : ''; }).join('');
 }
 // 리딩 해설 (서버가 정답 공개일 때, 푼 문항 것만 답 키로 보낸다)
 const rvX = (V, k) => { const t = V.content && V.content.x && V.content.x[k]; return t ? { exp: t } : null; };
