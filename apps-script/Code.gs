@@ -83,7 +83,12 @@ const API = {
     checkCode_(r.code);
     // 동의어 단어 목록은 새 화면만 달라고 한다(all). 예전 화면이 열어 둔 탭은 예전처럼 열린 회차의 지문으로 받는다
     const sec = pracSec_(r.sec), all = sec === 'syn' && !!r.all, sets = pracSets_(r.from, r.to, openNow_(r), sec, all);
-    if (all) return { sets: [{ type: 'syn', items: synItems_(sets) }] };
+    if (all) {
+      // wrong: 내 동의어 기록에서 마지막으로 고른 답이 틀린 단어만 (틀린 단어 다시 풀기)
+      const wrong = r.wrong ? new Set(synWrongKeys_(r)) : null, items = synItems_(sets).filter(x => !wrong || wrong.has(x.k));
+      if (!items.length) throw new Error('다시 풀 틀린 단어가 없어요.');
+      return { sets: [{ type: 'syn', items }] };
+    }
     return { sets: sets.map(s => (s.type === 'words' ? { type: 'words', t: s.t, mi: s.mi, start: s.start, text: wordsText_(s) } : pracRead_(s))) };
   },
   submitWords(r) {
@@ -750,6 +755,23 @@ function secCount_(m, sec) { const ss = m.sets.filter(s => rcSecOf_(s) === sec);
 const synWord_ = q => (String(q.q).match(/["“]([^"”]+)["”]/) || [])[1] || String(q.q);
 // 동의어 모아 풀기 목록: 지문 없이 단어와 보기만 (정답 없음). k는 답 키 "회차-모듈-번호"
 const synItems_ = sets => sets.flatMap(s => s.questions.map(q => ({ k: s.t + '-' + s.mi + '-' + q.n, t: s.t, mi: s.mi, n: q.n, w: synWord_(q), c: q.c })));
+// 동의어 틀린 단어의 답 키: 내 동의어 모아 풀기 기록(오래된 것부터)에서 문항마다 마지막으로 고른 답이 틀린 것.
+// 답을 고르지 않은 문항은 세지 않는다. 다시 풀어 맞히면 목록에서 빠진다
+function synWrongKeys_(r) {
+  const who = who_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, last = {};
+  if (n < 1) return [];
+  const head = sheet.getRange(2, 1, n, 3).getValues(), cls = sheet.getRange(2, 16, n, 1).getValues(), mine = [];
+  for (let i = 0; i < n; i++) {
+    if (!mine_(who, head[i][1], cls[i][0])) continue;
+    const p = labelInfo_(head[i][2]).practice;
+    if (p && p.sec === 'syn') mine.push({ i, at: time_(head[i][0]) });
+  }
+  mine.sort((a, b) => a.at - b.at).forEach(x => {
+    let d = null; try { d = JSON.parse(sheet.getRange(x.i + 2, 13).getValue()); } catch (e) {}
+    (d && Array.isArray(d.rows) ? d.rows : []).forEach(y => { if (y && y.k && String(y.given || '')) last[y.k] = !!y.ok; });
+  });
+  return Object.keys(last).filter(k => !last[k]);
+}
 // 모든 회차의 동의어 합계 { tests, paras, items, from, to } (동의어 모아 풀기는 닫힌 회차도 쓴다)
 function synAll_(tests) {
   const c = tests.map(t => ({ id: t.id, n: t.modules.reduce((k, m) => { const x = synCount_(m); return [k[0] + x[0], k[1] + x[1]]; }, [0, 0]) })).filter(x => x.n[1]);
