@@ -162,6 +162,8 @@ async function startWords() {
 }
 function wordsRange() {
   const ids = S.tests.map(t => t.id);
+  // 동의어는 범위를 고르지 않고 열린 회차 전체 (서버가 범위 안에서 열린 회차만 쓴다)
+  if (pracSec() === 'syn') return { from: Math.min(...ids), to: Math.max(...ids) };
   let from = ids.includes(WR.from) ? WR.from : ids[0], to = ids.includes(WR.to) ? WR.to : ids[Math.min(ids.length, 10) - 1];
   if (to < from) to = from;
   return { from, to };
@@ -331,20 +333,20 @@ function renderWords(set, mi) {
     return `<span class="wd">${pre}<input class="blank" id="b${k}" data-k="${k}" data-len="${len}" maxlength="${len}" style="--n:${len}" value="${esc(S.exam.answers[k] || '')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="빈칸 ${n}, ${len}글자"></span>`; });
   return `<div class="sheet words">${html}</div>`;
 }
-// 모아 풀기: 섹션(빈칸 · Daily Life · Academic), 회차 범위, 제한 시간(기본 0 = 제한 없음)을 고른다.
+// 모아 풀기: 섹션(빈칸 · Daily Life · Academic · 동의어), 회차 범위(동의어는 열린 회차 전체), 제한 시간(기본 0 = 제한 없음)을 고른다.
 const PRAC_DESC = { words: 'Complete the Words', daily: 'Read in Daily Life', academic: 'Read an Academic Passage', syn: 'closest in meaning 문제만' };
 function viewWordsCard() {
   const { from, to } = wordsRange(), sec = pracSec(), c = wordsCount(from, to, sec), lim = pracLim(sec);
   const opts = sel => S.tests.map(t => `<option value="${t.id}"${t.id === sel ? ' selected' : ''}>TEST ${t.id}</option>`).join('');
   return `<section class="sheet stack wcard">
     <div><h2 style="font-size:18px">모아 풀기</h2>
-      <p class="note" style="margin:4px 0 0">고른 회차들에서 한 섹션 지문만 모아 이어서 풀어요. 동의어는 모든 지문의 "closest in meaning" 문제만 풀어요. 기본은 제한 시간 없이 시계가 지난 시간을 세요.</p></div>
+      <p class="note" style="margin:4px 0 0">고른 회차들에서 한 섹션 지문만 모아 이어서 풀어요. 동의어는 열린 회차 전체의 "closest in meaning" 문제를 한 번에 풀어요. 기본은 제한 시간 없이 시계가 지난 시간을 세요.</p></div>
     <div class="toolbar" role="group" aria-label="모아 풀 섹션">${['words', 'daily', 'academic', 'syn'].map(k => `<button class="dchip" data-act="pracSec" data-k="${k}" aria-pressed="${sec === k}">${PRAC_NAME[k]}<span class="sr"> (${PRAC_DESC[k]})</span></button>`).join('')}</div>
-    <div class="toolbar"><label class="inline">처음 <select id="wFrom" aria-label="처음 회차">${opts(from)}</select></label>
-      <label class="inline">끝 <select id="wTo" aria-label="끝 회차">${opts(to)}</select></label>
+    <div class="toolbar">${sec === 'syn' ? `<span class="note">열린 회차 전체</span>` : `<label class="inline">처음 <select id="wFrom" aria-label="처음 회차">${opts(from)}</select></label>
+      <label class="inline">끝 <select id="wTo" aria-label="끝 회차">${opts(to)}</select></label>`}
       <span class="note num">${c.tests}회차 · 지문 ${c.paras}개 · ${sec === 'words' ? '빈칸' : '문제'} ${c.items}개</span></div>
     <label class="field">제한 시간 (분)<span class="inline"><input type="number" class="lim" id="wLim" min="0" max="300" step="1" value="${lim}" aria-label="${PRAC_NAME[sec]} 모아 풀기 제한 시간(분)"><span class="note">0이면 제한 없이 풀어요</span></span></label>
-    <div><button class="btn primary" data-act="startWords"${S.busy || !c.items ? ' disabled' : ''}>${S.busy === 'words' ? '불러오는 중…' : c.items ? `${PRAC_NAME[sec]} 풀기 시작 · ${c.items}${sec === 'words' ? '칸' : '문제'}` : `이 범위에는 ${PRAC_NAME[sec]} ${sec === 'syn' ? '문제가' : '지문이'} 없어요`}</button></div></section>`;
+    <div><button class="btn primary" data-act="startWords"${S.busy || !c.items ? ' disabled' : ''}>${S.busy === 'words' ? '불러오는 중…' : c.items ? `${PRAC_NAME[sec]} 풀기 시작 · ${c.items}${sec === 'words' ? '칸' : '문제'}` : sec === 'syn' ? '열린 회차에는 동의어 문제가 없어요' : `이 범위에는 ${PRAC_NAME[sec]} 지문이 없어요`}</button></div></section>`;
 }
 // 모듈과 제한 시간을 고르는 화면. 제한 시간은 모듈 기본값으로 채워지고, 바꾸면 이 기기에 기억된다. 0이면 제한 없이 푼다.
 function viewPick() {
