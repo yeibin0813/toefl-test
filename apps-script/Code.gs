@@ -51,8 +51,8 @@ const API = {
   // ---------- 학생 ----------
   enter(r) {
     checkCode_(r.code);
-    const open = openNow_(r);
-    return { tests: allTests_().filter(t => rcOpen_(open, t.id)).map(testSummary_), lcTests: allLc_().filter(t => lcOpen_(open, t)).map(lcSummary_),
+    const open = openNow_(r), tests = allTests_();
+    return { tests: tests.filter(t => rcOpen_(open, t.id)).map(testSummary_), synAll: synAll_(tests), lcTests: allLc_().filter(t => lcOpen_(open, t)).map(lcSummary_),
       wrTests: allWr_().filter(t => wrOpen_(open, t.id)).map(wrSummary_), wrKeys: allWr_().filter(t => wrKeyOpen_(open, t.id)).map(wrSummary_),
       vocSets: allVoc_().filter(v => vocOpen_(open, v.id)).map(vocSummary_), spTests: allSp_().filter(t => spOpen_(open, t.id)).map(spSummary_) };
   },
@@ -77,16 +77,20 @@ const API = {
     // 닫힌 회차도 기록은 남기지만 정답은 돌려주지 않는다 (나중에 열릴 회차의 정답이 새지 않게)
     return saveResult_(rec, r.attempt, rcOpen_(openNow_(r), t.id));
   },
-  // 모아 풀기: from~to 회차 중 열린 회차에서 한 섹션(sec: 빈칸 words, Daily Life daily, Academic academic) 지문만 보낸다.
+  // 모아 풀기: from~to 회차 중 열린 회차에서 한 섹션(sec: 빈칸 words, Daily Life daily, Academic academic) 지문만 보낸다. 동의어(syn)는 범위 없이 모든 회차.
   // 빈칸은 글자 수만, 리딩은 정답을 뺀 문제. 답 키는 "회차-모듈-번호"
   getWords(r) {
     checkCode_(r.code);
-    const sec = pracSec_(r.sec), sets = pracSets_(r.from, r.to, openNow_(r), sec);
+    // 동의어 단어 목록은 새 화면만 달라고 한다(all). 예전 화면이 열어 둔 탭은 예전처럼 열린 회차의 지문으로 받는다
+    const sec = pracSec_(r.sec), all = sec === 'syn' && !!r.all, sets = pracSets_(r.from, r.to, openNow_(r), sec, all);
+    if (all) return { sets: [{ type: 'syn', items: synItems_(sets) }] };
     return { sets: sets.map(s => (s.type === 'words' ? { type: 'words', t: s.t, mi: s.mi, start: s.start, text: wordsText_(s) } : pracRead_(s))) };
   },
   submitWords(r) {
     checkCode_(r.code);
-    const sec = pracSec_(r.sec), sets = pracSets_(r.from, r.to, openNow_(r), sec), answers = r.answers || {}, rows = [];
+    // 동의어는 학생이 받은 문항(keys)만 채점한다: 시작한 뒤 회차를 새로 올렸거나 예전 화면에서 시작한 답안도 받은 문항 그대로. 정답은 서버 것으로
+    const sec = pracSec_(r.sec), keys = sec === 'syn' && Array.isArray(r.keys) ? new Set(r.keys.slice(0, 2000).map(String)) : null;
+    const sets = pracSets_(r.from, r.to, openNow_(r), sec, !!keys, keys), answers = r.answers || {}, rows = [];
     sets.forEach(s => {
       if (s.type === 'words') blanks_(s).forEach(b => {
         const k = s.t + '-' + s.mi + '-' + b.n;
@@ -94,10 +98,11 @@ const API = {
       });
       else s.questions.forEach(q => {
         const k = s.t + '-' + s.mi + '-' + q.n, given = String(answers[k] || '');
-        rows.push({ k, t: s.t, mi: s.mi, n: q.n, kind: 'r', given, correct: q.a, ok: given === q.a });
+        rows.push(Object.assign({ k, t: s.t, mi: s.mi, n: q.n, kind: 'r', given, correct: q.a, ok: given === q.a }, sec === 'syn' ? { w: synWord_(q) } : {}));
       });
     });
-    const score = rows.filter(x => x.ok).length, practice = Object.assign({ from: Number(r.from), to: Number(r.to) }, sec === 'words' ? {} : { sec });
+    const score = rows.filter(x => x.ok).length, ts = sets.map(s => s.t);
+    const practice = Object.assign(keys ? { from: Math.min(...ts), to: Math.max(...ts) } : { from: Number(r.from), to: Number(r.to) }, sec === 'words' ? {} : { sec });
     const rec = {
       id: newId_(), name: clip_(r.name, 60),
       period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, practice, module: null, limit: Math.max(0, Number(r.limit) || 0),
@@ -259,7 +264,7 @@ const API = {
     return { results: out.slice(0, 300) };
   },
   // 기록 하나를 문제와 함께 다시 보기. 내 기록이고 지금 열린 회차일 때만 점수·채점 결과·문제(정답 뺀 것)를 보낸다.
-  // 정답은 정답 공개가 켜져 있을 때만 보낸다. 빈칸 모아 풀기는 지금 열린 회차의 문항만 보여 준다.
+  // 정답은 정답 공개가 켜져 있을 때만 보낸다. 빈칸 모아 풀기는 지금 열린 회차의 문항만 보여 준다 (동의어는 모든 회차).
   myResult(r) {
     checkCode_(r.code);
     const who = who_(r), f = findRecord_(r.id);
@@ -268,7 +273,7 @@ const API = {
     const hidden = () => ({ result: Object.assign(rec, { hidden: true, score: null, total: Number(row[4]) || 0, parts: {}, rows: [] }), showAnswers: false, content: null });
     if (!recOpen_(rec, open)) return hidden();
     let rows = Array.isArray(d.rows) ? d.rows : [], cut = 0;
-    if (rec.practice) {
+    if (rec.practice && rec.practice.sec !== 'syn') {
       const before = rows.length;
       rows = rows.filter(x => !open.rc || open.rc.has(Number(x.t)));
       cut = before - rows.length;
@@ -279,7 +284,7 @@ const API = {
     // 라이팅은 정답 공개 대신 그 회차 해설지가 열렸는지로 정답·모범 답안을 보여 준다
     const show = rec.wr ? wrKeyOpen_(open, rec.wr.id) : open.showAnswers;
     const content = reviewContent_(rec, rows, open);
-    if (!show) rows = rows.map(x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, given: x.given, ok: x.ok }));
+    if (!show) rows = rows.map(x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, w: x.w, given: x.given, ok: x.ok }));
     const score = rows.filter(x => x.ok).length;
     return { result: Object.assign(rec, { score, total: rows.length, parts: rec.wr ? { build: [score, rows.length] } : partsOf_(rows, rec.practice), rows, cut }), showAnswers: show, content };
   },
@@ -671,16 +676,19 @@ const spOpen_ = (open, id) => !!open.sp && open.sp.has(Number(id));
 const lcOpen_ = (open, t) => { const s = t.set === 'new' ? open.lcNew : open.lcTpo; return !!s && s.has(Number(t.no)); };
 // from~to 회차 중 열린 회차의 빈칸 지문: [{ t, mi, start, text }]
 // 모아 풀기 지문: from~to 회차 중 열린 회차에서 sec 섹션 지문만 (정답 포함, 서버 안에서만 쓴다)
-function pracSets_(from, to, open, sec) {
+// 동의어 단어 목록(all)은 선생님이 닫힌 회차까지 모두 열어 두었다: 범위·열린 회차와 상관없이 올린 모든 회차에서 고른다.
+// keys(Set "회차-모듈-번호")가 있으면 그 동의어 문항만. all이 아니면 예전처럼 열린 회차의 from~to
+function pracSets_(from, to, open, sec, all, keys) {
   from = Number(from); to = Number(to);
-  if (!(from >= 1) || !(to >= from)) throw new Error('회차 범위를 다시 골라 주세요.');
-  const out = [], tests = allTests_().filter(t => rcOpen_(open, t.id) && t.id >= from && t.id <= to);
-  if (!tests.length) throw new Error('그 범위에는 열려 있는 회차가 없어요.');
+  all = !!all && sec === 'syn';
+  if (!all && !(from >= 1 && to >= from)) throw new Error('회차 범위를 다시 골라 주세요.');
+  const out = [], tests = allTests_().filter(t => all || (rcOpen_(open, t.id) && t.id >= from && t.id <= to));
+  if (!tests.length) throw new Error(all ? '아직 올린 회차가 없어요.' : '그 범위에는 열려 있는 회차가 없어요.');
   tests.forEach(t => t.modules.forEach((m, mi) => m.sets.forEach(s => {
-    if (sec === 'syn') { const qs = s.type === 'read' ? s.questions.filter(isSyn_) : []; if (qs.length) out.push(Object.assign({ t: t.id, mi }, s, { questions: qs })); }
+    if (sec === 'syn') { const qs = s.type === 'read' ? s.questions.filter(q => isSyn_(q) && (!keys || keys.has(t.id + '-' + mi + '-' + q.n))) : []; if (qs.length) out.push(Object.assign({ t: t.id, mi }, s, { questions: qs })); }
     else if (rcSecOf_(s) === sec) out.push(Object.assign({ t: t.id, mi }, s));
   })));
-  if (!out.length) throw new Error('그 범위의 열린 회차에는 ' + PRAC_NAME[sec] + (sec === 'syn' ? ' 문제가' : ' 지문이') + ' 없어요.');
+  if (!out.length) throw new Error(all ? '동의어 문제가 없어요.' : '그 범위의 열린 회차에는 ' + PRAC_NAME[sec] + (sec === 'syn' ? ' 문제가' : ' 지문이') + ' 없어요.');
   return out;
 }
 // 학생에게 보낼 리딩 지문 (정답 뺀 문제)
@@ -738,6 +746,15 @@ function testSummary_(t) {
     daily: secCount_(m, 'daily'), academic: secCount_(m, 'academic'), syn: synCount_(m) })) };
 }
 function secCount_(m, sec) { const ss = m.sets.filter(s => rcSecOf_(s) === sec); return [ss.length, ss.reduce((n, s) => n + s.questions.length, 0)]; }
+// 동의어 문제의 단어: The word “dramatic” in the passage is closest in meaning to → dramatic
+const synWord_ = q => (String(q.q).match(/["“]([^"”]+)["”]/) || [])[1] || String(q.q);
+// 동의어 모아 풀기 목록: 지문 없이 단어와 보기만 (정답 없음). k는 답 키 "회차-모듈-번호"
+const synItems_ = sets => sets.flatMap(s => s.questions.map(q => ({ k: s.t + '-' + s.mi + '-' + q.n, t: s.t, mi: s.mi, n: q.n, w: synWord_(q), c: q.c })));
+// 모든 회차의 동의어 합계 { tests, paras, items, from, to } (동의어 모아 풀기는 닫힌 회차도 쓴다)
+function synAll_(tests) {
+  const c = tests.map(t => ({ id: t.id, n: t.modules.reduce((k, m) => { const x = synCount_(m); return [k[0] + x[0], k[1] + x[1]]; }, [0, 0]) })).filter(x => x.n[1]);
+  return c.length ? { tests: c.length, paras: c.reduce((a, x) => a + x.n[0], 0), items: c.reduce((a, x) => a + x.n[1], 0), from: c[0].id, to: c[c.length - 1].id } : { tests: 0, paras: 0, items: 0 };
+}
 function synCount_(m) { const ns = m.sets.filter(s => s.type === 'read').map(s => s.questions.filter(isSyn_).length).filter(Boolean); return [ns.length, ns.reduce((a, b) => a + b, 0)]; }
 // 학생에게 보낼 버전: 빈칸은 글자 수만, 객관식은 정답 제거
 function stripAnswers_(t) {
@@ -1041,6 +1058,14 @@ function rcXFor_(tests, rows, testId) {
 // 다시 보기에 보낼 문제 (정답은 뺀다). 모아 풀기는 rows에 있는 지문만 (빈칸·리딩).
 // 리딩·리스닝 해설은 관리자(open 없음)에게는 늘, 학생에게는 정답 공개일 때만 보낸다.
 function reviewContent_(rec, rows, open) {
+  if (rec.practice && rec.practice.sec === 'syn') {
+    const tests = testsById_(rows.map(x => x.t)), want = new Set(rows.map(x => x.k)), sets = [];
+    Object.keys(tests).map(Number).sort((a, b) => a - b).forEach(tid => tests[tid].modules.forEach((m, mi) => m.sets.forEach(s => {
+      const qs = s.type === 'read' ? s.questions.filter(q => want.has(tid + '-' + mi + '-' + q.n)) : [];
+      if (qs.length) sets.push(Object.assign({ t: tid, mi }, s, { questions: qs }));
+    })));
+    return sets.length ? { sets: [{ type: 'syn', items: synItems_(sets) }], x: !open || open.showAnswers ? rcXFor_(tests, rows) : null } : null;
+  }
   if (rec.practice) {
     const tests = testsById_(rows.map(x => x.t)), sets = [], has = new Set(rows.map(x => x.k));
     Object.keys(tests).map(Number).sort((a, b) => a - b).forEach(tid => tests[tid].modules.forEach((m, mi) => m.sets.forEach(s => {
@@ -1194,7 +1219,7 @@ function saveResult_(rec, attempt, open, show) {
   const closed = open === false, showAnswers = !closed && (show != null ? !!show : setting_('정답공개') !== 'N');
   // 유형(type)은 정답이 아니라서 남긴다
   const shown = closed ? Object.assign({}, rec, { hidden: true, score: null, parts: {}, rows: [] })
-    : showAnswers ? rec : Object.assign({}, rec, { rows: rec.rows.map(x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, given: x.given, ok: x.ok })) });
+    : showAnswers ? rec : Object.assign({}, rec, { rows: rec.rows.map(x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, w: x.w, given: x.given, ok: x.ok })) });
   const out = { result: shown, showAnswers };
   let prev = null;
   withLock_(() => {
@@ -1288,7 +1313,7 @@ function labelInfo_(label) {
   return Object.assign(out, { label: s });
 }
 // 학생에게 점수·채점 결과를 보여도 되는 기록인가: 지금 열린 회차의 기록만.
-// 빈칸 모아 풀기는 낼 때 열린 회차만 채점하므로 점수는 보여 준다 (문항은 myResult가 지금 열린 회차 것만 보낸다).
+// 모아 풀기는 낼 때 열린 회차(동의어는 모든 회차)만 채점하므로 점수는 보여 준다 (문항은 myResult가 지금 열린 회차 것만 보낸다).
 function recOpen_(info, open) {
   if (info.practice) return true;
   if (info.wr) return wrOpen_(open, info.wr.id);
