@@ -20,6 +20,12 @@ const rcSecOf_ = set => (set.type === 'words' ? 'words' : /academic/i.test(set.k
 // 동의어(syn)는 섹션이 아니라 문제 유형: 모든 리딩 지문에서 "closest in meaning" 문제만 고른다
 const PRAC_NAME = { words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' };
 const pracSec_ = v => (v === 'daily' || v === 'academic' || v === 'syn' ? v : 'words');
+// TPO 연습: 문제 시트에 지문 하나를 회차 하나로 둔다. 번호는 빈칸 1001~, Daily Life 2001~, Academic 3001~.
+// 모의고사 회차 목록에는 안 나오고 모아 풀기에서만 쓰며, 열린 회차 설정과 상관없이 늘 열려 있다. 기록 이름은 "빈칸 TPO 1-10"
+// shortcut: 섹션마다 지문 999개까지, 넘으면 번호 체계를 바꾼다
+const TPO_BASE = { words: 1000, daily: 2000, academic: 3000 };
+const isTpo_ = id => Number(id) > 1000;
+const pracSpan_ = p => (isTpo_(p.from) ? 'TPO ' + p.from % 1000 + (p.to !== p.from ? '-' + p.to % 1000 : '') : 'TEST ' + p.from + (p.to !== p.from ? '-' + p.to : ''));
 const isSyn_ = q => /closest in meaning/i.test(q.q || '');
 const DEFAULT_PW = 'toefl1234';
 const RESULT_HEADERS = ['제출 시각', '이름', '회차', '총점', '만점', 'M1 단어', 'M1 리딩', 'M2 단어', 'M2 리딩',
@@ -51,8 +57,8 @@ const API = {
   // ---------- 학생 ----------
   enter(r) {
     checkCode_(r.code);
-    const open = openNow_(r), tests = allTests_();
-    return { tests: tests.filter(t => rcOpen_(open, t.id)).map(testSummary_), synAll: synAll_(tests), lcTests: allLc_().filter(t => lcOpen_(open, t)).map(lcSummary_),
+    const open = openNow_(r), all = allTests_(), tests = all.filter(t => !isTpo_(t.id));
+    return { tests: tests.filter(t => rcOpen_(open, t.id)).map(testSummary_), tpo: all.filter(t => isTpo_(t.id)).map(testSummary_), synAll: synAll_(tests), lcTests: allLc_().filter(t => lcOpen_(open, t)).map(lcSummary_),
       wrTests: allWr_().filter(t => wrOpen_(open, t.id)).map(wrSummary_), wrKeys: allWr_().filter(t => wrKeyOpen_(open, t.id)).map(wrSummary_),
       vocSets: allVoc_().filter(v => vocOpen_(open, v.id)).map(vocSummary_), spTests: allSp_().filter(t => spOpen_(open, t.id)).map(spSummary_) };
   },
@@ -280,7 +286,7 @@ const API = {
     let rows = Array.isArray(d.rows) ? d.rows : [], cut = 0;
     if (rec.practice && rec.practice.sec !== 'syn') {
       const before = rows.length;
-      rows = rows.filter(x => !open.rc || open.rc.has(Number(x.t)));
+      rows = rows.filter(x => rcOpen_(open, x.t));
       cut = before - rows.length;
       // 고른 회차가 지금 모두 닫혔으면 닫힌 회차 기록처럼 숨긴다
       if (!rows.length) return hidden();
@@ -410,7 +416,7 @@ const API = {
     setSetting_('관리자비밀번호', np);
     return {};
   },
-  listTests(r) { checkPw_(r.pw); return { tests: allTests_().map(testSummary_), open: setting_('열린회차') }; },
+  listTests(r) { checkPw_(r.pw); return Object.assign(adminTests_(), { open: setting_('열린회차') }); },
   saveTests(r) {
     checkPw_(r.pw);
     const list = Array.isArray(r.tests) ? r.tests : (r.tests && r.tests.tests) || [];
@@ -428,12 +434,12 @@ const API = {
       });
       added = appendRows_(sheet, Object.values(fresh));
     });
-    return { added, updated, tests: allTests_().map(testSummary_) };
+    return Object.assign({ added, updated }, adminTests_());
   },
   deleteTest(r) {
     checkPw_(r.pw);
     withLock_(() => deleteRows_(SH.tests, 0, r.id));
-    return { tests: allTests_().map(testSummary_) };
+    return adminTests_();
   },
   listLc(r) { checkPw_(r.pw); const tests = allLc_(); return { tests: tests.map(lcSummary_), audio: lcAudioStatus_(tests), ex: lcxCounts_() }; },
   saveLc(r) {
@@ -669,7 +675,7 @@ function parseOpen_(s) {
   });
   return set;
 }
-const rcOpen_ = (open, id) => !open.rc || open.rc.has(Number(id));
+const rcOpen_ = (open, id) => isTpo_(id) || !open.rc || open.rc.has(Number(id));
 // 리스닝은 열린 회차 칸이 비어 있으면 아무 회차도 열리지 않는다 (리딩은 비어 있으면 전부 열림)
 // 라이팅도 열린 회차 칸이 비어 있으면 아무 회차도 열리지 않는다
 const wrOpen_ = (open, id) => !!open.wr && open.wr.has(Number(id));
@@ -687,7 +693,7 @@ function pracSets_(from, to, open, sec, all, keys) {
   from = Number(from); to = Number(to);
   all = !!all && sec === 'syn';
   if (!all && !(from >= 1 && to >= from)) throw new Error('회차 범위를 다시 골라 주세요.');
-  const out = [], tests = allTests_().filter(t => all || (rcOpen_(open, t.id) && t.id >= from && t.id <= to));
+  const out = [], tests = allTests_().filter(t => (all ? !isTpo_(t.id) : rcOpen_(open, t.id) && t.id >= from && t.id <= to));
   if (!tests.length) throw new Error(all ? '아직 올린 회차가 없어요.' : '그 범위에는 열려 있는 회차가 없어요.');
   tests.forEach(t => t.modules.forEach((m, mi) => m.sets.forEach(s => {
     if (sec === 'syn') { const qs = s.type === 'read' ? s.questions.filter(q => isSyn_(q) && (!keys || keys.has(t.id + '-' + mi + '-' + q.n))) : []; if (qs.length) out.push(Object.assign({ t: t.id, mi }, s, { questions: qs })); }
@@ -742,6 +748,12 @@ function countOf_(t) {
   const c = { words: 0, read: 0 };
   t.modules.forEach(m => m.sets.forEach(s => { if (s.type === 'words') c.words += blanks_(s).length; else c.read += s.questions.length; }));
   return c.words + c.read;
+}
+// 관리자 회차 목록: 모의고사 회차만. TPO 연습은 섹션별 지문 수만 { words, daily, academic }
+function adminTests_() {
+  const all = allTests_(), tpo = { words: 0, daily: 0, academic: 0 };
+  all.filter(t => isTpo_(t.id)).forEach(t => t.modules.forEach(m => m.sets.forEach(s => { tpo[rcSecOf_(s)]++; })));
+  return { tests: all.filter(t => !isTpo_(t.id)).map(testSummary_), tpo };
 }
 function testSummary_(t) {
   return { id: t.id, x: t.x ? Object.keys(t.x).length : 0, modules: t.modules.map(m => ({ name: m.name, minutes: m.minutes,
@@ -1269,11 +1281,11 @@ function appendResult_(rec) {
     const label = rec.sp ? '스피킹 ' + rec.sp.title
       : rec.voc ? '구문단어 ' + rec.voc.id + ' · ' + rec.voc.title
       : rec.wr ? '라이팅 ' + rec.wr.title
-      : rec.practice ? PRAC_NAME[pracSec_(rec.practice.sec)] + ' TEST ' + rec.practice.from + (rec.practice.to !== rec.practice.from ? '-' + rec.practice.to : '')
+      : rec.practice ? PRAC_NAME[pracSec_(rec.practice.sec)] + ' ' + pracSpan_(rec.practice)
       : rec.lc ? '리스닝 ' + rec.lc.title + (rec.module != null ? ' M' + (rec.module + 1) : '') + (rec.secs ? ' (' + rec.secs.map(s => LC_TYPE_NAME[s]).join(' · ') + ')' : '')
       : 'TEST ' + rec.testId + (rec.module != null ? ' M' + (rec.module + 1) : '') + (rec.secs ? ' (' + rec.secs.map(s => RC_SEC_NAME[s]).join(' · ') + ')' : '');
     const where = x => (x.kind === 'sl' || x.kind === 'si' ? (x.kind === 'sl' ? '따라 말하기 ' : '인터뷰 ') + x.n
-      : x.kind === 'v' || x.kind === 'p' ? (x.kind === 'v' ? '단어 ' : '구문 ') + x.n : (x.t != null ? 'T' + x.t + ' ' : '') + 'M' + (x.mi + 1) + '-' + x.n);
+      : x.kind === 'v' || x.kind === 'p' ? (x.kind === 'v' ? '단어 ' : '구문 ') + x.n : x.t != null && isTpo_(x.t) ? 'TPO' + x.t % 1000 + '-' + x.n : (x.t != null ? 'T' + x.t + ' ' : '') + 'M' + (x.mi + 1) + '-' + x.n);
     const wrong = rec.rows.filter(x => !x.ok);
     const sheet = sheet_(SH.results);
     // 기간·반 열은 나중에 생겼다. 예전에 만든 시트면 머리글을 채운다.
@@ -1308,7 +1320,7 @@ function who_(r) {
 }
 function mine_(who, name, cls) { const c = norm_(cls); return norm_(name) === who.name && (c === who.cls || !c); }
 function time_(v) { return v instanceof Date ? v.getTime() : Number(v) || 0; }
-// 결과 시트의 회차 칸("TEST 5 M1", "TEST 5 M1 (Daily Life · Academic Passage)", "빈칸 TEST 1-10", "Academic TEST 1-10", "리스닝 NEW TOEFL 3 TEST 1 M2 (Best Response · Conversation)")에서 기록 종류를 읽는다
+// 결과 시트의 회차 칸("TEST 5 M1", "TEST 5 M1 (Daily Life · Academic Passage)", "빈칸 TEST 1-10", "Academic TEST 1-10", "빈칸 TPO 1-10", "리스닝 NEW TOEFL 3 TEST 1 M2 (Best Response · Conversation)")에서 기록 종류를 읽는다
 // 리스닝 Module 1 + 2 이어 풀기는 M이 없다 ("리스닝 NEW TOEFL 3 TEST 1 (Conversation)")
 function labelInfo_(label) {
   const s = String(label == null ? '' : label).trim(), out = { testId: null, module: null, practice: null, lc: null, secs: null, wr: null, voc: null, sp: null };
@@ -1316,9 +1328,9 @@ function labelInfo_(label) {
   if ((m = s.match(/^라이팅 (NEW TOEFL 3 TEST (\d+))$/))) return Object.assign(out, { wr: { id: +m[2], title: m[1] } });
   if ((m = s.match(/^구문단어 (\d+) · (.+)$/))) return Object.assign(out, { voc: { id: +m[1], title: m[2] } });
   if ((m = s.match(/^스피킹 (NEW TOEFL 3 TEST (\d+))$/))) return Object.assign(out, { sp: { id: +m[2], title: m[1] } });
-  if ((m = s.match(/^(빈칸|Daily Life|Academic|동의어) TEST (\d+)(?:-(\d+))?$/))) {
-    const sec = Object.keys(PRAC_NAME).find(k => PRAC_NAME[k] === m[1]);
-    return Object.assign(out, { practice: Object.assign({ from: +m[2], to: +(m[3] || m[2]) }, sec === 'words' ? {} : { sec }) });
+  if ((m = s.match(/^(빈칸|Daily Life|Academic|동의어) (TEST|TPO) (\d+)(?:-(\d+))?$/))) {
+    const sec = Object.keys(PRAC_NAME).find(k => PRAC_NAME[k] === m[1]), base = m[2] === 'TPO' ? TPO_BASE[sec] || 0 : 0;
+    return Object.assign(out, { practice: Object.assign({ from: base + +m[3], to: base + +(m[4] || m[3]) }, sec === 'words' ? {} : { sec }) });
   }
   if ((m = s.match(/^TEST (\d+)(?: M([12]))?(?: \((.+)\))?$/))) {
     const secs = m[3] ? m[3].split(' · ').map(x => Object.keys(RC_SEC_NAME).find(k => RC_SEC_NAME[k] === x)).filter(Boolean) : [];
