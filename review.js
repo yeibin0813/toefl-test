@@ -13,6 +13,13 @@ const rcSecNames = secs => (secs || []).map(s => RC_SEC[s] || s).join(' · ');
 // 모아 풀기 (서버 PRAC_NAME과 같다). practice.sec이 없으면 빈칸
 const PRAC_NAME = { words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' };
 const pracName = p => PRAC_NAME[(p && p.sec) || 'words'] || '빈칸';
+// TPO 연습 지문은 회차 번호가 빈칸 1001~, Daily Life 2001~, Academic 3001~ (서버 TPO_BASE). 화면에는 "TPO 5"처럼 섹션 안 번호로
+const isTpo = t => Number(t) > 1000;
+const pracSpan = p => (isTpo(p.from) ? `TPO ${p.from % 1000}${p.to !== p.from ? '–' + p.to % 1000 : ''}` : `TEST ${p.from === p.to ? p.from : p.from + '–' + p.to}`);
+// 섹션이 섞여 보이는 곳(약점 분석, 많이 틀린 문항)에서 쓰는 이름: "Daily Life TPO 5" (번호가 섹션마다 1부터라서)
+const tpoName = t => `${PRAC_NAME[['', 'words', 'daily', 'academic'][Math.floor(t / 1000)]] || ''} TPO ${t % 1000}`.trim();
+// 기록 줄 이름의 회차 부분: T5 / TPO5
+const tLabel = t => (isTpo(t) ? `TPO${t % 1000}` : `T${t}`);
 const BLANK = /\[(\d+)\]/g;
 function blanksOf(set) { const out = []; let i = 0; set.text.replace(BLANK, (a, len) => { out.push({ n: set.start + i++, len: +len }); return a; }); return out; }
 const rowMap = rows => { const by = {}; rows.forEach(x => { by[x.k] = x; }); return by; };
@@ -42,7 +49,7 @@ function vocReviewBody(V) {
 // 모아 풀기: 회차·모듈마다 지문 (빈칸 또는 리딩)
 function wordsReviewBody(V) {
   const by = rowMap(V.r.rows);
-  return V.content.sets.map(s => { const kp = s.t + '-' + s.mi, where = `TEST ${esc(s.t)} · Module ${s.mi + 1}`;
+  return V.content.sets.map(s => { const kp = s.t + '-' + s.mi, where = isTpo(s.t) ? `TPO ${s.t % 1000}` : `TEST ${esc(s.t)} · Module ${s.mi + 1}`;
     return s.type === 'syn' ? rvSyn(s, by, V) : s.type === 'read' ? rvRead(s, kp, by, V, where) : rvWords(s, kp, by, V, where); }).join('');
 }
 // 동의어 모아 풀기: 단어와 보기 넷, 내 답·정답·해설 (지문 없음)

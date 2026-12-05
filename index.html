@@ -7,7 +7,7 @@
 <title>NEW TOEFL 모의고사</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
 <div id="app"></div>
@@ -15,9 +15,9 @@
 <script src="https://yeibin0813.github.io/dictation/classes.js"></script>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=29"></script>
+<script src="review.js?v=30"></script>
 <script src="listening.js"></script>
-<script src="wrong.js"></script>
+<script src="wrong.js?v=30"></script>
 <script src="writing.js"></script>
 <script src="voc.js"></script>
 <script src="speaking.js?v=27"></script>
@@ -53,6 +53,11 @@ const LIM = lsGet(':lim') || {}; // 모듈별로 마지막에 쓴 제한 시간 
 const WR = lsGet(':wr') || {};   // 모아 풀기에서 마지막에 고른 범위·섹션과 제한 시간 { from, to, sec, lim(빈칸), lims: { daily, academic, syn } }
 const pracSec = () => (WR.sec === 'daily' || WR.sec === 'academic' || WR.sec === 'syn' ? WR.sec : 'words');
 const pracLim = sec => Math.max(0, Math.min(300, Number(sec === 'words' ? WR.lim : (WR.lims || {})[sec]) || 0));
+// 모아 풀기 출처: 모의고사 회차('') 또는 TPO 연습('tpo', 동의어는 없음). TPO 범위는 섹션마다 WR.tpo[sec] = { from, to } (회차 번호)
+const TPO_BASE = { words: 1000, daily: 2000, academic: 3000 };
+const pracSrc = () => (WR.src === 'tpo' && pracSec() !== 'syn' ? 'tpo' : '');
+const pracPool = () => { const b = TPO_BASE[pracSec()]; return pracSrc() ? (S.tpo || []).filter(t => t.id > b && t.id < b + 1000) : S.tests; };
+const tpoSaved = () => { const o = WR.tpo || (WR.tpo = {}); return o[pracSec()] || (o[pracSec()] = {}); };
 const setPracLim = (sec, v) => { if (sec === 'words') WR.lim = v; else (WR.lims = WR.lims || {})[sec] = v; lsSet(':wr', WR); };
 // 다 풀고 보내는 중에 끊겼던 답안은 다시 보내는 화면부터 (시험 화면으로 돌아가지 않는다)
 if (S.exam && S.exam.done) { S.screen = 'result'; S.result = { pending: S.exam, status: 'fail', err: '지난번에 답안을 다 보내지 못했어요.' }; }
@@ -70,21 +75,23 @@ const lcModName = mi => (mi == null ? 'Module 1 + 2' : modName(mi));
 const span = p => (p.from === p.to ? `${p.from}` : `${p.from}–${p.to}`);
 // 닫힌 회차에 낸 답안은 점수를 돌려받지 않는다 (score가 null)
 const scoreText = a => (a.score == null ? '제출함' : `${a.score}/${a.total}`);
-const recLabel = a => (a.sp ? `스피킹 ${a.sp.title}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}` : a.practice ? `${pracName(a.practice)} TEST ${span(a.practice)}` : a.lc ? `리스닝 ${a.lc.title} · ${lcModName(a.mod)}${a.secs ? ` (${lcSecNames(a.secs)})` : ''}`
+const recLabel = a => (a.sp ? `스피킹 ${a.sp.title}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}` : a.practice ? `${pracName(a.practice)} ${pracSpan(a.practice)}` : a.lc ? `리스닝 ${a.lc.title} · ${lcModName(a.mod)}${a.secs ? ` (${lcSecNames(a.secs)})` : ''}`
   : a.testId != null ? `TEST ${a.testId} · ${modName(a.mod)}${a.secs ? ` (${rcSecNames(a.secs)})` : ''}` : a.label || '기록');
 // 결과·다시 보기 화면 제목 (HTML)
-const recTitle = r => (r.sp ? `스피킹 ${esc(r.sp.title)}` : r.voc ? `구문단어 ${esc(r.voc.title)}` : r.wr ? `라이팅 ${esc(r.wr.title)}` : r.practice ? `${esc(pracName(r.practice))} TEST ${span(r.practice)}` : r.lc ? `리스닝 ${esc(r.lc.title)} · ${lcModName(r.module)}${r.secs ? ` (${esc(lcSecNames(r.secs))})` : ''}`
+const recTitle = r => (r.sp ? `스피킹 ${esc(r.sp.title)}` : r.voc ? `구문단어 ${esc(r.voc.title)}` : r.wr ? `라이팅 ${esc(r.wr.title)}` : r.practice ? `${esc(pracName(r.practice))} ${pracSpan(r.practice)}` : r.lc ? `리스닝 ${esc(r.lc.title)} · ${lcModName(r.module)}${r.secs ? ` (${esc(lcSecNames(r.secs))})` : ''}`
   : r.testId != null ? `TEST ${esc(r.testId)} · ${modName(r.module)}${r.secs ? ` (${esc(rcSecNames(r.secs))})` : ''}` : esc(r.label || '기록'));
-const rowLabel = x => (x.w ? x.w : (x.t != null ? `T${x.t} ` : '') + `M${x.mi + 1}-${x.n}`);
+const rowLabel = x => (x.w ? x.w : x.t != null && isTpo(x.t) ? `${tLabel(x.t)}-${x.n}` : (x.t != null ? `T${x.t} ` : '') + `M${x.mi + 1}-${x.n}`);
+// 모아 풀기 지문이 어느 회차·모듈 것인지 (TPO 연습은 지문 번호만)
+const setName = s => (isTpo(s.t) ? `TPO ${s.t % 1000}` : `TEST ${s.t} Module ${s.mi + 1}`);
 
 const keyPre = (mi, set) => (set.kp != null ? set.kp : mi);
 function keysOfSet(mi, set) { return set.type === 'syn' ? set.items.map(x => x.k) : set.type === 'words' ? blanksOf(set).map(b => keyPre(mi, set) + '-' + b.n) : set.questions.map(q => keyPre(mi, set) + '-' + q.n); }
-function rangeOf(set) { const ns = set.type === 'words' ? blanksOf(set).map(b => b.n) : set.questions.map(q => q.n); return (set.t != null ? `T${set.t} ` : '') + (ns.length > 1 ? `${ns[0]}–${ns[ns.length - 1]}` : `${ns[0]}`); }
-// 고른 범위 안에서 열린 회차의 그 섹션 지문 수와 문항 수 (회차 목록의 요약으로 계산). 빈칸 지문은 10칸씩이다
+function rangeOf(set) { const ns = set.type === 'words' ? blanksOf(set).map(b => b.n) : set.questions.map(q => q.n); return (set.t != null ? `${tLabel(set.t)} ` : '') + (ns.length > 1 ? `${ns[0]}–${ns[ns.length - 1]}` : `${ns[0]}`); }
+// 고른 범위 안에서 열린 회차(또는 TPO 지문)의 그 섹션 지문 수와 문항 수 (회차 목록의 요약으로 계산). 모의고사 빈칸 지문은 10칸씩이고, TPO는 회차 하나가 지문 하나다
 function wordsCount(from, to, sec) {
   if (sec === 'syn' && S.synAll) return S.synAll; // 동의어는 닫힌 회차까지 모든 회차 (서버가 센다)
-  const ts = S.tests.filter(t => t.id >= from && t.id <= to);
-  if (sec === 'words') { const blanks = ts.reduce((n, t) => n + t.modules.reduce((k, m) => k + m.words, 0), 0); return { tests: ts.length, paras: Math.round(blanks / 10), items: blanks }; }
+  const ts = pracPool().filter(t => t.id >= from && t.id <= to);
+  if (sec === 'words') { const blanks = ts.reduce((n, t) => n + t.modules.reduce((k, m) => k + m.words, 0), 0); return { tests: ts.length, paras: pracSrc() ? ts.length : Math.round(blanks / 10), items: blanks }; }
   const c = ts.reduce((n, t) => t.modules.reduce((k, m) => { const x = m[sec] || [0, 0]; return [k[0] + x[0], k[1] + x[1]]; }, n), [0, 0]);
   return { tests: ts.length, paras: c[0], items: c[1] };
 }
@@ -99,7 +106,7 @@ async function enter() {
   S.busy = 'enter'; render();
   try {
     const j = await api('enter', me());
-    S.tests = j.tests; S.synAll = j.synAll || null; S.lcTests = j.lcTests || []; S.wrTests = j.wrTests || []; S.wrKeys = j.wrKeys || []; S.vocSets = j.vocSets || []; S.spTests = j.spTests || []; S.entered = true;
+    S.tests = j.tests; S.tpo = j.tpo || []; S.synAll = j.synAll || null; S.lcTests = j.lcTests || []; S.wrTests = j.wrTests || []; S.wrKeys = j.wrKeys || []; S.vocSets = j.vocSets || []; S.spTests = j.spTests || []; S.entered = true;
     S.name = S.name.trim().replace(/\s+/g, ' ');
     lsSet(':name', S.name); lsSet(':code', S.code.trim()); lsSet(':period', S.period); lsSet(':cls', S.cls.trim());
     loadMine();
@@ -160,7 +167,7 @@ async function startWords(wrong) {
     const sets = j.sets.map(s => Object.assign({}, s, { type: s.type === 'read' || s.type === 'syn' ? s.type : 'words', kp: s.t + '-' + s.mi }));
     // 동의어 단어 목록은 실제로 받은 단어의 회차 처음~끝 (서버 기록 이름과 같게)
     if (sets[0] && sets[0].type === 'syn') { const ts = sets[0].items.map(x => x.t); from = Math.min(...ts); to = Math.max(...ts); }
-    S.exam = { kind: 'words', from, to, sec, test: { id: span({ from, to }), modules: [{ name: wrong ? '동의어 틀린 단어' : `${PRAC_NAME[sec]} 모음`, sets }] },
+    S.exam = { kind: 'words', from, to, sec, test: { id: span({ from, to }), modules: [{ name: wrong ? '동의어 틀린 단어' : `${pracSrc() ? 'TPO ' : ''}${PRAC_NAME[sec]} 모음`, sets }] },
       mod: 0, set: 0, answers: {}, startedAt: Date.now(), limit, endsAt: limit > 0 ? Date.now() + limit * 60000 : null, used: [] };
     persist(); S.pick = null; S.screen = 'exam'; S.busy = ''; render(); window.scrollTo(0, 0);
   } catch (e) { S.err = e.message; S.busy = ''; render(); }
@@ -169,7 +176,8 @@ function wordsRange() {
   const ids = S.tests.map(t => t.id);
   // 동의어는 범위를 고르지 않고 모든 회차 (서버가 범위를 보지 않는다. 예전 서버면 열린 회차 전체)
   if (pracSec() === 'syn') return S.synAll && S.synAll.items ? { from: S.synAll.from, to: S.synAll.to } : { from: Math.min(...ids), to: Math.max(...ids) };
-  let from = ids.includes(WR.from) ? WR.from : ids[0], to = ids.includes(WR.to) ? WR.to : ids[Math.min(ids.length, 10) - 1];
+  const pool = pracSrc() ? pracPool().map(t => t.id) : ids, w = pracSrc() ? tpoSaved() : WR;
+  let from = pool.includes(w.from) ? w.from : pool[0], to = pool.includes(w.to) ? w.to : pool[Math.min(pool.length, 10) - 1];
   if (to < from) to = from;
   return { from, to };
 }
@@ -244,7 +252,7 @@ function topBar() {
   else if (S.screen === 'exam' && S.exam && S.exam.kind === 'sp') mid = spTopBar();
   else if (S.screen === 'exam' && S.exam) {
     const e = S.exam, m = e.test.modules[e.mod];
-    mid = `<span class="chip num">TEST ${esc(e.test.id)}</span><span class="chip">${m.name}</span><span class="spacer"></span>` +
+    mid = `<span class="chip num">${e.kind === 'words' && isTpo(e.from) ? pracSpan(e) : `TEST ${esc(e.test.id)}`}</span><span class="chip">${m.name}</span><span class="spacer"></span>` +
       (e.endsAt ? `<span class="timer num" id="timer" aria-label="남은 시간">${fmtTime((e.endsAt - Date.now()) / 1000)}</span>`
         : `<span class="timer num up" id="timer" aria-label="지난 시간" title="제한 시간 없음">${fmtTime((Date.now() - e.startedAt) / 1000)}</span>`);
   } else {
@@ -289,7 +297,7 @@ function viewHome() {
     ${S.exam && S.exam.done ? `<div class="banner warn">보내지 못한 답안이 있어요. 다른 시험을 시작하면 그 답안은 사라져요. <button class="btn small" data-act="retry">다시 보내기</button></div>` : ''}
     <div class="tabs" role="tablist">${[['rc', '리딩'], ['lc', '리스닝'], ['wr', '라이팅'], ['sp', '스피킹'], ['voc', '단어']].map(([k, l]) => `<button class="tab${tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}" role="tab" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
     ${S.err ? `<div class="banner bad">${esc(S.err)}</div>` : ''}
-    ${tab === 'sp' ? viewSpList() : tab === 'voc' ? viewVocList() : tab === 'wr' ? viewWrList() : lcTab ? viewLcList() : `${S.tests.length ? viewWordsCard() : ''}
+    ${tab === 'sp' ? viewSpList() : tab === 'voc' ? viewVocList() : tab === 'wr' ? viewWrList() : lcTab ? viewLcList() : `${S.tests.length || (S.tpo || []).length ? viewWordsCard() : ''}
     ${S.tests.length ? `<section class="tests">${cards}</section>` : `<div class="banner">지금 열려 있는 회차가 없어요. 선생님께 문의하세요.</div>`}`}
     <div class="toolbar"><span class="note">${esc(S.period ? S.period + ' · ' : '')}${esc(S.cls)} · ${esc(S.name)}</span><button class="btn small" data-act="changeWho">반·이름 바꾸기</button></div>
     ${viewMine()}</div>`;
@@ -343,14 +351,15 @@ function renderWords(set, mi) {
 const PRAC_DESC = { words: 'Complete the Words', daily: 'Read in Daily Life', academic: 'Read an Academic Passage', syn: 'closest in meaning 문제만' };
 function viewWordsCard() {
   const { from, to } = wordsRange(), sec = pracSec(), c = wordsCount(from, to, sec), lim = pracLim(sec);
-  const opts = sel => S.tests.map(t => `<option value="${t.id}"${t.id === sel ? ' selected' : ''}>TEST ${t.id}</option>`).join('');
+  const src = pracSrc(), opts = sel => pracPool().map(t => `<option value="${t.id}"${t.id === sel ? ' selected' : ''}>${src ? `${t.id % 1000}번` : `TEST ${t.id}`}</option>`).join('');
   return `<section class="sheet stack wcard">
     <div><h2 style="font-size:18px">모아 풀기</h2>
-      <p class="note" style="margin:4px 0 0">고른 회차들에서 한 섹션 지문만 모아 이어서 풀어요. 동의어는 모든 회차의 "closest in meaning" 문제를 지문 없이 단어와 보기만 보고 한 번에 풀어요. 「틀린 단어 다시 풀기」는 마지막에 틀린 단어만 모아 풀고, 맞히면 목록에서 빠져요. 기본은 제한 시간 없이 시계가 지난 시간을 세요.</p></div>
+      <p class="note" style="margin:4px 0 0">고른 회차들에서 한 섹션 지문만 모아 이어서 풀어요. 「TPO 연습」을 고르면 TPO 문제집의 지문을 번호 범위로 골라 풀어요. 동의어는 모든 회차의 "closest in meaning" 문제를 지문 없이 단어와 보기만 보고 한 번에 풀어요. 「틀린 단어 다시 풀기」는 마지막에 틀린 단어만 모아 풀고, 맞히면 목록에서 빠져요. 기본은 제한 시간 없이 시계가 지난 시간을 세요.</p></div>
     <div class="toolbar" role="group" aria-label="모아 풀 섹션">${['words', 'daily', 'academic', 'syn'].map(k => `<button class="dchip" data-act="pracSec" data-k="${k}" aria-pressed="${sec === k}">${PRAC_NAME[k]}<span class="sr"> (${PRAC_DESC[k]})</span></button>`).join('')}</div>
-    <div class="toolbar">${sec === 'syn' ? `<span class="note">모든 회차</span>` : `<label class="inline">처음 <select id="wFrom" aria-label="처음 회차">${opts(from)}</select></label>
-      <label class="inline">끝 <select id="wTo" aria-label="끝 회차">${opts(to)}</select></label>`}
-      <span class="note num">${sec === 'syn' ? `${c.tests}회차 · 단어 ${c.items}개` : `${c.tests}회차 · 지문 ${c.paras}개 · ${sec === 'words' ? '빈칸' : '문제'} ${c.items}개`}</span></div>
+    ${sec === 'syn' ? '' : `<div class="toolbar" role="group" aria-label="문제 출처">${[['', '모의고사 회차'], ['tpo', 'TPO 연습']].map(([k, l]) => `<button class="dchip" data-act="pracSrc" data-k="${k}" aria-pressed="${src === k}">${l}</button>`).join('')}</div>`}
+    <div class="toolbar">${sec === 'syn' ? `<span class="note">모든 회차</span>` : `<label class="inline">처음 <select id="wFrom" aria-label="${src ? '처음 지문' : '처음 회차'}">${opts(from)}</select></label>
+      <label class="inline">끝 <select id="wTo" aria-label="${src ? '끝 지문' : '끝 회차'}">${opts(to)}</select></label>`}
+      <span class="note num">${sec === 'syn' ? `${c.tests}회차 · 단어 ${c.items}개` : `${src ? '' : `${c.tests}회차 · `}지문 ${c.paras}개 · ${sec === 'words' ? '빈칸' : '문제'} ${c.items}개`}</span></div>
     <label class="field">제한 시간 (분)<span class="inline"><input type="number" class="lim" id="wLim" min="0" max="300" step="1" value="${lim}" aria-label="${PRAC_NAME[sec]} 모아 풀기 제한 시간(분)"><span class="note">0이면 제한 없이 풀어요</span></span></label>
     <div><button class="btn primary" data-act="startWords"${S.busy || !c.items ? ' disabled' : ''}>${S.busy === 'words' ? '불러오는 중…' : c.items ? `${PRAC_NAME[sec]} 풀기 시작 · ${c.items}${sec === 'words' ? '칸' : '문제'}` : sec === 'syn' ? '동의어 문제가 없어요' : `이 범위에는 ${PRAC_NAME[sec]} 지문이 없어요`}</button>
       ${sec === 'syn' && c.items ? `<button class="btn" data-act="startWords" data-wrong="1"${S.busy ? ' disabled' : ''}>${S.busy === 'synWrong' ? '불러오는 중…' : '틀린 단어 다시 풀기'}</button>` : ''}</div></section>`;
@@ -385,13 +394,13 @@ function viewExam() {
   // 빈칸 모음은 지문이 많아 번호만 보여 주고, 어느 회차·모듈인지는 툴팁으로 알려 준다.
   const dots = pages.map((pg, i) => { const done = keysOfPage(e.mod, pg).every(k => (e.answers[k] || '').trim());
     const label = e.kind === 'words' ? `${i + 1}` : pg.q ? `${pg.q.n}` : rangeOf(pg.s);
-    const full = e.kind === 'words' ? `TEST ${pg.s.t} Module ${pg.s.mi + 1} ${pg.q ? `Question ${pg.q.n}` : rangeOf(pg.s).replace(/^T\d+ /, '')}` : `문제 ${label}`;
+    const full = e.kind === 'words' ? `${setName(pg.s)} ${pg.q ? `Question ${pg.q.n}` : rangeOf(pg.s).replace(/^(T|TPO)\d+ /, '')}` : `문제 ${label}`;
     return `<button class="dot${done ? ' done' : ''}${i === pi ? ' cur' : ''}" data-act="go" data-i="${i}" aria-label="${full}" title="${full}">${label}</button>`; }).join('');
   const body = set.type === 'words' ? renderWords(set, e.mod) : `<div class="split">${renderPassage(set, e.mod, p.q)}${renderQuestion(set, e.mod, p.q)}</div>`;
   const keys = m.sets.flatMap(s => keysOfSet(e.mod, s)), total = keys.length, pk = keysOfPage(e.mod, p), pos = k => keys.indexOf(k) + 1;
   // 모아 풀기의 리딩은 원래 문항 번호와 함께 이번에 푸는 문항 중 몇 번째인지 보여 준다
-  const where = e.kind === 'words' ? (p.q ? `TEST ${set.t} Module ${set.mi + 1} · Question ${p.q.n} · ${pos(pk[0])}/${total}`
-      : `지문 ${pi + 1} / ${pages.length} · TEST ${set.t} Module ${set.mi + 1} · ${blanksOf(set)[0].n}–${blanksOf(set).slice(-1)[0].n}번`)
+  const where = e.kind === 'words' ? (p.q ? `${setName(set)} · Question ${p.q.n} · ${pos(pk[0])}/${total}`
+      : `지문 ${pi + 1} / ${pages.length} · ${setName(set)} · ${blanksOf(set)[0].n}–${blanksOf(set).slice(-1)[0].n}번`)
     : p.q ? `Question ${p.q.n} of ${total}` : `Questions ${rangeOf(set)} of ${total}`;
   return `<div class="qhead"><h2>${set.type === 'words' ? 'Fill in the missing letters in the paragraph' : esc(set.kind)}</h2><span class="note num">${where}</span></div>
     ${body}
@@ -515,6 +524,7 @@ document.addEventListener('click', ev => {
   else if (act === 'startWords') startWords(b.dataset.wrong === '1');
   else if (act === 'synRedo') { rvRelease(); S.screen = 'home'; S.result = null; S.review = null; S.tab = 'rc'; startWords(true); }
   else if (act === 'pracSec') { WR.sec = b.dataset.k; lsSet(':wr', WR); render(); }
+  else if (act === 'pracSrc') { WR.src = b.dataset.k; lsSet(':wr', WR); render(); }
   else if (act === 'go') goSet(+b.dataset.i);
   else if (act === 'askSubmit') { S.modal = { kind: 'submit' }; render(); }
   else if (act === 'submit') submitModule();
@@ -570,8 +580,8 @@ document.addEventListener('change', ev => {
   else if (el.id === 'period') { S.period = el.value; S.cls = ''; render(); }
   else if (el.id === 'cls') { S.cls = el.value; }
   else if (el.id === 'wFrom' || el.id === 'wTo') {
-    const r = wordsRange(), v = +el.value;
-    if (el.id === 'wFrom') { WR.from = v; WR.to = Math.max(v, r.to); } else { WR.to = v; WR.from = Math.min(v, r.from); }
+    const r = wordsRange(), v = +el.value, w = pracSrc() ? tpoSaved() : WR;
+    if (el.id === 'wFrom') { w.from = v; w.to = Math.max(v, r.to); } else { w.to = v; w.from = Math.min(v, r.from); }
     lsSet(':wr', WR); render();
   } else if (el.id === 'wLim') {
     const v = Math.max(0, Math.min(300, Number(el.value) || 0)); el.value = v;

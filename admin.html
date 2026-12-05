@@ -7,13 +7,13 @@
 <title>모의고사 관리자</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=29"></script>
+<script src="review.js?v=30"></script>
 <script src="vocxlsx.js"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,9 +26,9 @@ const LC_TYPE = { response: 'Best Response', conversation: 'Conversation', annou
 const modName = mi => (mi === 0 || mi === 1 ? `M${mi + 1}` : '전체');
 // 모아 풀기 기록은 testId가 없고 practice: { from, to, sec(Daily Life daily · Academic academic · 동의어 syn, 빈칸이면 없음) }가 있다.
 // 리스닝 기록은 lc: { id, title }가 있다.
-const testLabel = a => (a.sp ? `스피킹 ${a.sp.title}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}` : a.lc ? `리스닝 ${a.lc.title}${a.secs && a.secs.length ? ` (${a.secs.map(s => LC_TYPE[s] || s).join(' · ')})` : ''}` : !a.practice ? `TEST ${a.testId}${a.secs && a.secs.length ? ` (${rcSecNames(a.secs)})` : ''}` : a.practice.from === a.practice.to ? `${pracName(a.practice)} TEST ${a.practice.from}` : `${pracName(a.practice)} TEST ${a.practice.from}–${a.practice.to}`);
+const testLabel = a => (a.sp ? `스피킹 ${a.sp.title}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}` : a.lc ? `리스닝 ${a.lc.title}${a.secs && a.secs.length ? ` (${a.secs.map(s => LC_TYPE[s] || s).join(' · ')})` : ''}` : !a.practice ? `TEST ${a.testId}${a.secs && a.secs.length ? ` (${rcSecNames(a.secs)})` : ''}` : `${pracName(a.practice)} ${pracSpan(a.practice)}`);
 const modLabel = a => (a.practice ? pracName(a.practice) : a.sp ? '녹음' : a.voc ? '단어·구문' : a.wr ? '재배열' : modName(a.module));
-const rowLabel = x => (x.w ? x.w : x.kind === 'sl' || x.kind === 'si' ? `${x.n}. ${x.ok ? '녹음함' : '녹음 없음'}` : x.kind === 'v' || x.kind === 'p' ? `${x.n}. ${x.ko || ''}` : (x.t != null ? `T${x.t} ` : '') + `M${x.mi + 1}-${x.n}`);
+const rowLabel = x => (x.w ? x.w : x.kind === 'sl' || x.kind === 'si' ? `${x.n}. ${x.ok ? '녹음함' : '녹음 없음'}` : x.kind === 'v' || x.kind === 'p' ? `${x.n}. ${x.ko || ''}` : x.t != null && isTpo(x.t) ? `${tLabel(x.t)}-${x.n}` : (x.t != null ? `T${x.t} ` : '') + `M${x.mi + 1}-${x.n}`);
 const kindLabel = x => (x.kind === 'sl' ? 'Listen and Repeat' : x.kind === 'si' ? '인터뷰' : x.kind === 'w' ? '단어' : x.kind === 'v' ? '단어' : x.kind === 'p' ? '구문' : x.kind === 'b' ? '재배열' : x.kind === 'l' ? LC_TYPE[x.type] || '리스닝' : x.w ? '동의어' : '리딩');
 // 학생 이름은 띄어쓰기만 다르면 한 사람으로 본다. 이름에 '테스트'·'확인용'이 들어간 기록은 선생님 확인용으로 보고 숨길 수 있다.
 const nk = s => String(s ?? '').replace(/\s+/g, '');
@@ -84,7 +84,7 @@ function numberTries(list) {
   list.slice().sort((a, b) => a.finishedAt - b.finishedAt).forEach(a => { const k = [a.cls, nk(a.name), testLabel(a), modLabel(a)].join('|'); a.try = seen[k] = (seen[k] || 0) + 1; });
   return list;
 }
-async function loadTests() { await run('tests', async () => { const j = await call('listTests'); S.tests = j.tests; }); }
+async function loadTests() { await run('tests', async () => { const j = await call('listTests'); S.tests = j.tests; S.tpo = j.tpo || null; }); }
 async function loadWr() { await run('wr', async () => { S.wr = (await call('listWr')).tests; }); }
 async function loadSp() { await run('sp', async () => { S.sp = (await call('listSp')).tests; }); }
 async function loadVoc() { await run('voc', async () => { S.voc = (await call('listVoc')).sets; }); }
@@ -223,7 +223,7 @@ function viewHard() {
   if (!S.results) return noResults();
   const m = new Map();
   S.results.filter(a => inFilter(a) && !a.sp).forEach(a => (a.rows || []).forEach(x => {
-    const test = a.voc ? '구문단어 ' + a.voc.title : a.wr ? '라이팅 ' + a.wr.title : a.lc ? '리스닝 ' + a.lc.title : `TEST ${x.t != null ? x.t : a.testId}`, k = [test, x.mi, x.n, x.kind].join('|');
+    const test = a.voc ? '구문단어 ' + a.voc.title : a.wr ? '라이팅 ' + a.wr.title : a.lc ? '리스닝 ' + a.lc.title : x.t != null && isTpo(x.t) ? tpoName(x.t) : `TEST ${x.t != null ? x.t : a.testId}`, k = [test, x.mi, x.n, x.kind].join('|');
     if (!m.has(k)) m.set(k, { test, x, tries: 0, ok: 0, wrong: {} });
     const o = m.get(k); o.tries++; if (x.ok) o.ok++; else { const g = x.given || '(빈칸)'; o.wrong[g] = (o.wrong[g] || 0) + 1; }
   }));
@@ -338,6 +338,7 @@ function viewTests() {
       ${list.map(t => `<tr><td class="num"><b>TEST ${t.id}</b></td>${t.modules.map(m => `<td>${m.minutes}분 · 단어 ${m.words} · 리딩 ${m.read}</td>`).join('')}<td class="num">${t.x ? t.x + '개' : '<span class="note">없음</span>'}</td><td>${isOpen(t.id) ? '<span class="mark ok">열림</span>' : extraHas('open', t.id) ? '<span class="mark">일부</span>' : '<span class="note">닫힘</span>'}</td>
         <td><button class="btn small danger" data-act="delTestAsk" data-id="${t.id}">삭제</button></td></tr>`).join('')}
       </tbody></table>` : `<div class="empty">아직 올라온 회차가 없어요. 위에서 tests.json을 올려 주세요.</div>`}</div>
+    ${S.tpo && S.tpo.words + S.tpo.daily + S.tpo.academic ? `<p class="hint">TPO 연습 (모아 풀기 전용, 늘 열림): 빈칸 ${S.tpo.words} · Daily Life ${S.tpo.daily} · Academic ${S.tpo.academic}지문. 같은 「회차 올리기」로 tpo_tests.json을 올리면 바뀌어요.</p>` : ''}
     ${viewLcTests()}${viewWrTests()}${viewSpTests()}${viewVocSets()}</div>`;
 }
 // 스피킹: 문제 파일(speaking_tests.json) 올리기와 목록. 그림·음성·인터뷰 영상 묶음(sp-N.json)은 위 「음원 올리기」로 리스닝 음원과 같은 드라이브 폴더에 올린다
@@ -609,7 +610,7 @@ document.addEventListener('click', ev => {
     run('upload', async () => {
       let data; try { data = JSON.parse(await file.text()); } catch (e) { throw new Error('JSON 파일이 아니거나 형식이 깨졌어요.'); }
       const j = await call('saveTests', { tests: data });
-      S.tests = j.tests; S.file = null; flash('ok', `추가 ${j.added}회차, 갱신 ${j.updated}회차.`);
+      S.tests = j.tests; S.tpo = j.tpo || S.tpo; S.file = null; flash('ok', `추가 ${j.added}회차, 갱신 ${j.updated}회차.`);
     });
   }
   else if (act === 'csv') {

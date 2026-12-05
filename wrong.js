@@ -74,7 +74,7 @@ function viewWrong() {
       ${done.length ? `<button class="btn" data-act="wReset">처음부터 다시 풀기</button>` : ''}<span class="spacer"></span>${back}</div></div>`;
 }
 function wGroup(g) {
-  const where = g.kind === 'l' ? `${esc(g.title)} · Module ${g.mi + 1}` : `TEST ${esc(g.t)} · Module ${g.mi + 1}`;
+  const where = g.kind === 'l' ? `${esc(g.title)} · Module ${g.mi + 1}` : isTpo(g.t) ? tpoName(g.t) : `TEST ${esc(g.t)} · Module ${g.mi + 1}`;
   if (g.kind === 'w') return wWords(g, where);
   const cards = g.qs.map(q => wCard(g, q)).join('');
   if (g.kind === 'r') return `<div class="split rvsplit"><div class="sheet passage"><div class="eyebrow">${where}${g.sk ? ' · ' + esc(g.sk) : ''}</div>${g.title ? `<h3>${esc(g.title)}</h3>` : ''}${wPassage(g)}</div>
