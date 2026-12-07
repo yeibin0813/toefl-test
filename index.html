@@ -27,6 +27,7 @@ const lsGet = k => { try { return JSON.parse(localStorage.getItem(LS + k)); } ca
 const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(LS + k) : localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LET = ['A', 'B', 'C', 'D'];
+const shuffled = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 // 서버에 보내는 학생 정보: 입장 코드와 반·이름 (반·학생별로 연 회차를 서버가 이것으로 찾는다)
 const me = () => ({ code: S.code.trim(), name: S.name.trim(), cls: S.cls.trim() });
 const PART_LABEL = { '0w': 'M1 Complete the Words', '0r': 'M1 Reading', '1w': 'M2 Complete the Words', '1r': 'M2 Reading', w: 'Complete the Words', d: 'Daily Life', a: 'Academic Passage', s: '동의어', build: '재배열', vw: '단어', vp: '구문', sl: 'Listen and Repeat', si: 'Take an Interview' };
@@ -166,7 +167,11 @@ async function startWords(wrong) {
     const j = await api('getWords', Object.assign(me(), { from, to, sec }, sec === 'syn' ? { all: 1 } : {}, wrong ? { wrong: 1 } : {}));
     const sets = j.sets.map(s => Object.assign({}, s, { type: s.type === 'read' || s.type === 'syn' ? s.type : 'words', kp: s.t + '-' + s.mi }));
     // 동의어 단어 목록은 실제로 받은 단어의 회차 처음~끝 (서버 기록 이름과 같게)
-    if (sets[0] && sets[0].type === 'syn') { const ts = sets[0].items.map(x => x.t); from = Math.min(...ts); to = Math.max(...ts); }
+    if (sets[0] && sets[0].type === 'syn') {
+      const ts = sets[0].items.map(x => x.t); from = Math.min(...ts); to = Math.max(...ts);
+      // 외우지 않게 단어 순서와 보기 순서를 시작할 때마다 섞는다 (o: 보여 줄 보기 순서, 채점은 원래 글자로)
+      sets[0].items = shuffled(sets[0].items).map(it => Object.assign({}, it, { o: shuffled(it.c.map((_, i) => i)) }));
+    }
     S.exam = { kind: 'words', from, to, sec, test: { id: span({ from, to }), modules: [{ name: wrong ? '동의어 틀린 단어' : `${pracSrc() ? 'TPO ' : ''}${PRAC_NAME[sec]} 모음`, sets }] },
       mod: 0, set: 0, answers: {}, startedAt: Date.now(), limit, endsAt: limit > 0 ? Date.now() + limit * 60000 : null, used: [] };
     persist(); S.pick = null; S.screen = 'exam'; S.busy = ''; render(); window.scrollTo(0, 0);
@@ -222,7 +227,9 @@ async function finish() {
     const r = j.result;
     addMine({ id: r.id, testId: r.testId, module: r.module, mod: words ? 'w' : e.both ? null : e.mod, practice: r.practice || null, lc: r.lc || null, wr: r.wr || null, voc: r.voc || null, sp: r.sp || null, secs: r.secs || null,
       score: r.score, total: r.total, finishedAt: r.finishedAt, hidden: !!r.hidden });
-    S.result = { r, showAnswers: j.showAnswers, status: 'ok', onlyWrong: !wr, content: j.content || null };
+    // 동의어는 보기를 섞어 보여 줬으니 결과 표에 글자 대신 고른 단어를 보인다
+    const syn = e.sec === 'syn' ? Object.fromEntries(e.test.modules[0].sets[0].items.map(it => [it.k, it.c])) : null;
+    S.result = { r, showAnswers: j.showAnswers, status: 'ok', onlyWrong: !wr, content: j.content || null, syn };
   } else {
     S.result = { pending: e, status: 'fail', err };
   }
@@ -413,21 +420,22 @@ function viewSynExam(e, m) {
   const items = m.sets[0].items;
   return `<div class="qhead"><h2>Choose the word or phrase closest in meaning</h2><span class="note num">${items.length}문제</span></div>
     <ol class="synlist">${items.map((it, i) => `<li class="synrow" role="radiogroup" aria-labelledby="sw${i}"><span class="sw" id="sw${i}"><span class="num">${i + 1}.</span> ${esc(it.w)}</span>
-      <span class="synopts">${it.c.map((c, ci) => `<label class="opt"><input type="radio" name="q${esc(it.k)}" data-k="${esc(it.k)}" value="${LET[ci]}"${e.answers[it.k] === LET[ci] ? ' checked' : ''}><b>(${LET[ci]})</b><span>${esc(c)}</span></label>`).join('')}</span></li>`).join('')}</ol>
+      <span class="synopts">${(it.o || it.c.map((_, i) => i)).map((ci, di) => `<label class="opt"><input type="radio" name="q${esc(it.k)}" data-k="${esc(it.k)}" value="${LET[ci]}"${e.answers[it.k] === LET[ci] ? ' checked' : ''}><b>(${LET[di]})</b><span>${esc(it.c[ci])}</span></label>`).join('')}</span></li>`).join('')}</ol>
     <div class="navrow"><span></span><button class="btn primary" data-act="askSubmit">${esc(m.name)} 제출</button></div>`;
 }
 function scoreBlock(r) {
   return `<div class="score"><div><div class="eyebrow">${r.sp ? 'Recorded' : '총점'}</div><div class="big">${r.score}<small>/${r.total}</small></div></div>
     <div class="parts">${['0w', '0r', '1w', '1r', 'w', 'd', 'a', 's', 'build', 'vw', 'vp', 'sl', 'si', 'resp', 'conv', 'ann', 'talk'].filter(k => r.parts[k]).map(k => `<div class="part"><div class="lbl">${PART_LABEL[k] || LC_PART[k]}</div><div class="val">${r.parts[k][0]}/${r.parts[k][1]}</div></div>`).join('')}</div></div>`;
 }
-function reviewTable(r, onlyWrong, showAnswers) {
+function reviewTable(r, onlyWrong, showAnswers, syn) {
   const rows = r.rows.filter(x => !onlyWrong || !x.ok);
+  const ans = (x, L) => { const c = syn && syn[x.k], i = LET.indexOf(L); return c && c[i] != null ? c[i] : L; };
   if (!rows.length) return `<div class="tablebox"><div class="empty">틀린 문항이 없어요.</div></div>`;
   return `<div class="tablebox"><table><thead><tr><th>문항</th><th>유형</th><th></th><th>제출한 답</th>${showAnswers ? '<th>정답</th>' : ''}</tr></thead><tbody>
     ${rows.map(x => `<tr class="${x.ok ? '' : 'badrow'}"><td class="num">${rowLabel(x)}</td><td>${x.kind === 'w' ? '단어' : x.kind === 'l' ? LC_TYPE[x.type] || '리스닝' : x.w ? '동의어' : '리딩'}</td>
       <td class="mark ${x.ok ? 'ok' : 'bad'}">${x.ok ? 'O' : 'X'}</td>
-      <td class="given ${x.ok ? '' : (x.given ? 'bad' : 'empty')}">${x.given ? esc(x.given) : '(빈칸)'}</td>
-      ${showAnswers ? `<td>${x.kind === 'w' ? `${esc(x.correct)} <span class="note">(${esc(x.full)})</span>` : esc(x.correct)}</td>` : ''}</tr>`).join('')}
+      <td class="given ${x.ok ? '' : (x.given ? 'bad' : 'empty')}">${x.given ? esc(ans(x, x.given)) : '(빈칸)'}</td>
+      ${showAnswers ? `<td>${x.kind === 'w' ? `${esc(x.correct)} <span class="note">(${esc(x.full)})</span>` : esc(ans(x, x.correct))}</td>` : ''}</tr>`).join('')}
   </tbody></table></div>`;
 }
 function viewResult() {
@@ -447,7 +455,7 @@ function viewResult() {
       ${r.hidden || !r.id ? '' : `<button class="btn" data-act="review" data-id="${esc(r.id)}" data-back="result">문제와 함께 보기</button>`}
       ${S.entered && r.practice && r.practice.sec === 'syn' && !r.hidden && r.rows.some(x => !x.ok && x.given) ? `<button class="btn" data-act="synRedo"${S.busy ? ' disabled' : ''}>틀린 단어 다시 풀기</button>` : ''}
       ${S.pick ? `<button class="btn" data-act="pickAgain">TEST ${r.testId} 다른 모듈 풀기</button>` : ''}${S.lcPick && r.lc ? `<button class="btn" data-act="lcPickAgain">${esc(r.lc.title)} 다른 모듈 풀기</button>` : ''}<button class="btn primary" data-act="home">${r.practice ? '처음 화면으로' : '다른 회차 풀기'}</button></div>
-    ${r.hidden ? '' : r.sp ? spReviewBody({ r, content: R.content }, SP.urls) : r.voc ? vocReviewBody({ r, onlyWrong: R.onlyWrong, seen: new Set() }) : r.wr && R.content ? wrReviewBody({ r, content: R.content, onlyWrong: R.onlyWrong, seen: new Set() }) : reviewTable(r, R.onlyWrong, R.showAnswers)}</div>`;
+    ${r.hidden ? '' : r.sp ? spReviewBody({ r, content: R.content }, SP.urls) : r.voc ? vocReviewBody({ r, onlyWrong: R.onlyWrong, seen: new Set() }) : r.wr && R.content ? wrReviewBody({ r, content: R.content, onlyWrong: R.onlyWrong, seen: new Set() }) : reviewTable(r, R.onlyWrong, R.showAnswers, R.syn)}</div>`;
 }
 
 /* ---------- 다시 보기 ---------- */
