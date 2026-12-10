@@ -1340,8 +1340,8 @@ function saveResult_(rec, attempt, open, show) {
   return prev ? sameAttempt_(JSON.parse(prev), rec) : out;
 }
 // 같은 응시 ID로 다시 보내면 처음 결과를 돌려주는데, 같은 학생·같은 종류·같은 회차·같은 부분일 때만.
-// 다른 회차 이름으로 보내면 부르는 쪽이 그 회차 문제·정답을 붙여 돌려주게 되므로 막는다
-const attKey_ = x => JSON.stringify([x.name || '', x.cls || '', x.testId == null ? null : x.testId, x.module == null ? null : x.module, x.wr ? x.wr.id : null, x.sp ? x.sp.id : null,
+// 다른 회차 이름으로 보내면 부르는 쪽이 그 회차 문제·정답을 붙여 돌려주게 되므로 막는다. 학생은 who_처럼 띄어쓰기·대소문자를 가리지 않는다 (새로 고친 뒤 다시 보내면 반 이름 끝 칸이 빠진다)
+const attKey_ = x => JSON.stringify([norm_(x.name), norm_(x.cls), x.testId == null ? null : x.testId, x.module == null ? null : x.module, x.wr ? x.wr.id : null, x.sp ? x.sp.id : null,
   x.lc ? x.lc.id : null, x.voc ? x.voc.id : null, x.practice ? x.practice.sec : null, x.secs || null]);
 function sameAttempt_(prev, rec) {
   if (!prev || !prev.result || attKey_(prev.result) !== attKey_(rec)) throw new Error('이미 다른 답안에 쓴 제출이에요. 화면을 새로 고친 뒤 다시 풀어 주세요.');
