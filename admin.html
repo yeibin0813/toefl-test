@@ -13,7 +13,7 @@
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=31"></script>
+<script src="review.js?v=32"></script>
 <script src="vocxlsx.js"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,8 +26,8 @@ const LC_TYPE = { response: 'Best Response', conversation: 'Conversation', annou
 const modName = mi => (mi === 0 || mi === 1 ? `M${mi + 1}` : '전체');
 // 모아 풀기 기록은 testId가 없고 practice: { from, to, sec(Daily Life daily · Academic academic · 동의어 syn, 빈칸이면 없음) }가 있다.
 // 리스닝 기록은 lc: { id, title }가 있다.
-const testLabel = a => (a.sp ? `스피킹 ${a.sp.title}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}` : a.lc ? `리스닝 ${a.lc.title}${a.secs && a.secs.length ? ` (${a.secs.map(s => LC_TYPE[s] || s).join(' · ')})` : ''}` : !a.practice ? `TEST ${a.testId}${a.secs && a.secs.length ? ` (${rcSecNames(a.secs)})` : ''}` : `${pracName(a.practice)} ${pracSpan(a.practice)}`);
-const modLabel = a => (a.practice ? pracName(a.practice) : a.sp ? '녹음' : a.voc ? '단어·구문' : a.wr ? '재배열' : modName(a.module));
+const testLabel = a => (a.sp ? `스피킹 ${a.sp.title}${a.secs ? ` (${SP_SEC[a.secs[0]]})` : ''}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}${a.secs ? ' (재배열)' : ''}` : a.lc ? `리스닝 ${a.lc.title}${a.secs && a.secs.length ? ` (${a.secs.map(s => LC_TYPE[s] || s).join(' · ')})` : ''}` : !a.practice ? `TEST ${a.testId}${a.secs && a.secs.length ? ` (${rcSecNames(a.secs)})` : ''}` : `${pracName(a.practice)} ${pracSpan(a.practice)}`);
+const modLabel = a => (a.practice ? pracName(a.practice) : a.sp ? (a.secs ? (a.secs[0] === 'lnr' ? '따라 말하기만' : '인터뷰만') : '녹음') : a.voc ? '단어·구문' : a.wr ? (a.secs ? '재배열만' : '재배열') : modName(a.module));
 const rowLabel = x => (x.w ? x.w : x.kind === 'sl' || x.kind === 'si' ? `${x.n}. ${x.ok ? '녹음함' : '녹음 없음'}` : x.kind === 'v' || x.kind === 'p' ? `${x.n}. ${x.ko || ''}` : x.t != null && isTpo(x.t) ? `${tLabel(x.t)}-${x.n}` : (x.t != null ? `T${x.t} ` : '') + `M${x.mi + 1}-${x.n}`);
 const kindLabel = x => (x.kind === 'sl' ? 'Listen and Repeat' : x.kind === 'si' ? '인터뷰' : x.kind === 'w' ? '단어' : x.kind === 'v' ? '단어' : x.kind === 'p' ? '구문' : x.kind === 'b' ? '재배열' : x.kind === 'l' ? LC_TYPE[x.type] || '리스닝' : x.w ? '동의어' : '리딩');
 // 학생 이름은 띄어쓰기만 다르면 한 사람으로 본다. 이름에 '테스트'·'확인용'이 들어간 기록은 선생님 확인용으로 보고 숨길 수 있다.
@@ -200,11 +200,12 @@ function viewHomework() {
   const order = k => (lc ? [k.startsWith('new') ? 0 : 1, +k.split('-')[1] || 0] : [0, +k || 0]);
   const keys = [...cols.keys()].sort((a, b) => order(a)[0] - order(b)[0] || order(a)[1] - order(b)[1]);
   // 다 푼 회차: Module 1과 2를 모두 냈거나 1 + 2를 이어서 낸 것 (섹션만 골라 푼 기록은 세지 않는다)
-  const full = runs => { if (wr) return runs.length > 0; const m = new Set(runs.filter(a => !(a.secs && a.secs.length)).map(a => a.module)); return m.has(null) || (m.has(0) && m.has(1)); };
-  // 칸: 모듈(리스닝은 섹션만 푼 것도 따로)마다 최고 점수와 낸 횟수
+  const full = runs => { if (wr) return runs.some(a => !(a.secs && a.secs.length));  // 라이팅·스피킹은 한 부분만 푼 기록으로는 다 푼 것이 아니다
+    const m = new Set(runs.filter(a => !(a.secs && a.secs.length)).map(a => a.module)); return m.has(null) || (m.has(0) && m.has(1)); };
+  // 칸: 모듈(리스닝은 섹션만 푼 것도 따로)마다 최고 점수와 낸 횟수. 라이팅·스피킹은 modLabel이 「재배열만」「인터뷰만」처럼 이미 나눈다
   const cell = runs => {
     if (!runs.length) return '<span class="note">–</span>';
-    const g = new Map(); runs.forEach(a => { const k = modLabel(a) + (a.secs && a.secs.length ? ' 일부' : ''); if (!g.has(k)) g.set(k, []); g.get(k).push(a); });
+    const g = new Map(); runs.forEach(a => { const k = modLabel(a) + (a.secs && a.secs.length && !a.wr && !a.sp ? ' 일부' : ''); if (!g.has(k)) g.set(k, []); g.get(k).push(a); });
     return [...g].sort((a, b) => a[0].localeCompare(b[0])).map(([k, rs]) => `<div class="hwc"><span class="note">${esc(k)}</span>${pill(Math.max(...rs.map(pct)))}${rs.length > 1 ? `<span class="note">×${rs.length}</span>` : ''}</div>`).join('');
   };
   return `<div class="stack">${filterBar()}${kindBar}

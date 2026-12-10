@@ -1,7 +1,9 @@
 /* 라이팅: NEW TOEFL 3 라이팅 회차 = 재배열(Build a Sentence) 10문항 → 이메일 → 토론. 파트마다 제한 시간이 있고, 시간이 끝나면 다음 파트로 넘어간다.
    재배열만 서버가 채점하고, 이메일·토론 글은 제출해 선생님이 관리자 화면에서 읽는다. 정답 공개면 결과에 모범 답안이 나온다.
-   S.exam = { kind: 'wr', test, part: 0|1|2, item, pick: { 문항 번호: [빈칸마다 고른 조각 번호 또는 null] }, email, disc, partEnds, partStart, startedAt, used: [초, 초, 초], ask } */
+   재배열만 풀기(secs: ['build'])는 재배열 파트 하나만 풀고 바로 제출한다.
+   S.exam = { kind: 'wr', test, secs?: ['build'], part: 0|1|2, item, pick: { 문항 번호: [빈칸마다 고른 조각 번호 또는 null] }, email, disc, partEnds, partStart, startedAt, used: [초, 초, 초], ask } */
 const WR_PARTS = [['재배열', 410], ['이메일', 420], ['토론', 600]];  // 파트 이름, 제한 시간(초): 6분 50초, 7분, 10분
+const wrLast = e => (e.secs ? 0 : WR_PARTS.length - 1);  // 마지막 파트: 재배열만 풀기면 재배열
 const wrWords = s => (String(s || '').trim().match(/\S+/g) || []).length;
 
 function viewWrList() {
@@ -14,7 +16,8 @@ function viewWrList() {
   return keyList + `<section class="tests">${tests.map(t => `<article class="tcard"><h3>${esc(t.title)}</h3>
     <dl>${WR_PARTS.map(([l, sec], i) => `<dt>${l}</dt><dd>${i === 0 ? `${t.build}문항 · ` : ''}${fmtMin(sec / 60)}</dd>`).join('')}</dl>
     <div class="best">${best(t.id)}</div>
-    <button class="btn primary" data-act="wrStart" data-id="${t.id}"${S.busy ? ' disabled' : ''}>${S.busy === 'wr' + t.id ? '불러오는 중…' : '시작'}</button></article>`).join('')}</section>`;
+    <div class="toolbar"><button class="btn primary" data-act="wrStart" data-id="${t.id}"${S.busy ? ' disabled' : ''}>${S.busy === 'wr' + t.id ? '불러오는 중…' : '시작'}</button>
+      <button class="btn" data-act="wrStart" data-id="${t.id}" data-only="1"${S.busy ? ' disabled' : ''}>${S.busy === 'wrb' + t.id ? '불러오는 중…' : `재배열만 <span class="sr">(Build a Sentence ${t.build}문항만) </span>풀기`}</button></div></article>`).join('')}</section>`;
 }
 // 해설지 화면: S.wrKey = { id, status: 'loading' | 'ok' | 'err', key, err }
 async function openWrKey(id) {
@@ -29,12 +32,13 @@ function viewWrKey() {
   if (K.status === 'err') return `<div class="sheet stack" style="max-width:520px"><h2>해설지를 열 수 없어요</h2><div class="banner bad">${esc(K.err)}</div><div>${back}</div></div>`;
   return `<div class="stack"><div class="qhead"><h2>라이팅 ${esc(K.key.title)} 해설지</h2>${back}</div>${wrKeyBody(K.key)}<div class="toolbar"><span class="spacer"></span>${back}</div></div>`;
 }
-async function startWr(id) {
-  S.err = ''; S.busy = 'wr' + id; render();
+async function startWr(id, only) {
+  S.err = ''; S.busy = (only ? 'wrb' : 'wr') + id; render();
   try {
     const j = await api('getWriting', Object.assign(me(), { id }));
     const now = Date.now();
     S.exam = { kind: 'wr', test: j.test, showAnswers: j.showAnswers, part: 0, item: 0, pick: {}, email: '', disc: '', startedAt: now, partStart: now, partEnds: now + WR_PARTS[0][1] * 1000, used: [] };
+    if (only) S.exam.secs = ['build'];  // finish()가 secs를 함께 보낸다
     persist(); S.screen = 'exam'; window.scrollTo(0, 0);
   } catch (e) { S.err = e.message; }
   S.busy = ''; render();
@@ -44,7 +48,7 @@ function wrNextPart() {
   const e = S.exam; if (!e || e.kind !== 'wr' || e.done) return;
   const now = Date.now();
   e.used[e.part] = Math.round((now - e.partStart) / 1000); e.ask = false;
-  if (e.part >= WR_PARTS.length - 1) { persist(); finish(); return; }
+  if (e.part >= wrLast(e)) { persist(); finish(); return; }
   e.part++; e.item = 0; e.partStart = now; e.partEnds = now + WR_PARTS[e.part][1] * 1000;
   persist(); render(); window.scrollTo(0, 0);
 }
@@ -63,13 +67,13 @@ function wrTick() {
 // 시험 중 위 막대: 회차, 파트, 그 파트의 남은 시간
 function wrTopBar() {
   const e = S.exam;
-  return `<span class="chip num">${esc(e.test.title)}</span><span class="chip">${WR_PARTS[e.part][0]} (${e.part + 1}/3)</span><span class="spacer"></span>
+  return `<span class="chip num">${esc(e.test.title)}</span><span class="chip">${WR_PARTS[e.part][0]}${e.secs ? '만' : ` (${e.part + 1}/3)`}</span><span class="spacer"></span>
     <span class="timer num" id="timer" aria-label="남은 시간">${fmtTime((e.partEnds - Date.now()) / 1000)}</span>`;
 }
 function viewWrExam() {
   const e = S.exam, t = e.test, [name] = WR_PARTS[e.part];
   const head = `<div class="qhead"><h2>${name}</h2><span class="note num">${e.part === 0 ? `Question ${t.build[e.item].n} of ${t.build.length}` : e.part === 1 ? 'Question 11' : 'Question 12'}</span></div>`;
-  const next = e.part < 2 ? `<button class="btn primary" data-act="wrNext">${['이메일로', '토론으로'][e.part]} 넘어가기</button>`
+  const next = e.part < wrLast(e) ? `<button class="btn primary" data-act="wrNext">${['이메일로', '토론으로'][e.part]} 넘어가기</button>`
     : e.ask ? `<span class="note">제출하면 고칠 수 없어요.</span><button class="btn" data-act="wrAsk" data-v="">계속 쓰기</button><button class="btn primary" data-act="wrNext">제출</button>`
     : `<button class="btn primary" data-act="wrAsk" data-v="1">제출하기</button>`;
   if (e.part === 0) {
@@ -146,7 +150,7 @@ document.addEventListener('pointercancel', ev => { if (WD && ev.pointerId === WD
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act;
-  if (act === 'wrStart') { startWr(+b.dataset.id); return; }
+  if (act === 'wrStart') { startWr(+b.dataset.id, !!b.dataset.only); return; }
   if (act === 'wrKey') { openWrKey(+b.dataset.id); return; }
   const e = S.exam; if (!e || e.kind !== 'wr' || S.screen !== 'exam') return;
   if ((act === 'wrPick' || act === 'wrUnpick') && wrSkip) return;  // 끌어 놓은 뒤 따라오는 click

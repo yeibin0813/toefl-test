@@ -2,7 +2,8 @@
    문제(그림·문장 음성·선생님이 만든 인터뷰 영상·삐 소리)는 시작 전에 묶음 하나로 받아 두고 기기 안에서 튼다 (listening.js와 같은 방식).
    문제가 끝나면 삐 소리가 나고 바로 녹음이 시작되며, 정해진 시간이 지나면 저절로 멈추고 다음으로 넘어간다.
    녹음은 이 창의 메모리에만 있다가 다 끝나면 한꺼번에 낸다 (새로고침하면 처음부터 다시). 낸 뒤에는 내 녹음을 다시 들을 수 있다.
-   S.exam (스피킹) = { kind: 'sp', test, showAnswers, step, phase: 'play' | 'beep' | 'rec', recEnds, startedAt, used }
+   한 섹션만 풀기(secs: ['lnr'] 또는 ['iv'])는 그 섹션 안내와 문항만 차례로 풀고 낸다.
+   S.exam (스피킹) = { kind: 'sp', test, secs?, showAnswers, step, phase: 'play' | 'beep' | 'rec', recEnds, startedAt, used }
    SP: 받은 묶음(clips: 이름 → 재생 주소), 재생기, 마이크, 녹음(recs: 키 → Blob) */
 const SP = { key: '', clips: null, loading: false, got: 0, need: 0, err: '', au: null, vid: null, stream: null, mic: '', rec: null, recs: {}, urls: {}, blocked: false, tok: null, wake: null,
   check: null, checkMsg: '', opt: 0, again: {}, note: '', diag: null, ac: null, src: null, bufs: {}, vidWA: false };
@@ -13,10 +14,11 @@ const SP_WA = {};
 // 녹음 파일이 이보다 작으면 소리 없는 빈 껍데기다 (아이폰 사파리 WebM이 5바이트만 남긴 적이 있다)
 const SP_MIN = 1000;
 const SP_MIME = n => (/\.mp4$/.test(n) ? 'video/mp4' : /\.jpg$/.test(n) ? 'image/jpeg' : 'audio/mpeg');
-// 화면 순서: 따라 말하기 안내 → 7문장 → 인터뷰 안내 → 4질문
-function spSteps(t) {
-  return [{ t: 'intro', sec: 'lnr', clip: 'intro1.mp3' }].concat(t.lnr.items.map(x => ({ t: 'q', sec: 'lnr', n: x.n, secs: x.secs, clip: `q${x.n}.mp3`, img: `img${x.n}.jpg`, k: 'l-' + x.n })),
-    [{ t: 'intro', sec: 'iv', clip: 'intro8.mp3' }], t.iv.items.map(x => ({ t: 'q', sec: 'iv', n: x.n, secs: x.secs, clip: `q${x.n}.mp4`, k: 'i-' + x.n })));
+// 화면 순서: 따라 말하기 안내 → 7문장 → 인터뷰 안내 → 4질문. secs(['lnr'] 또는 ['iv'])가 있으면 그 섹션만
+function spSteps(t, secs) {
+  const on = s => !secs || secs.includes(s);
+  return (on('lnr') ? [{ t: 'intro', sec: 'lnr', clip: 'intro1.mp3' }].concat(t.lnr.items.map(x => ({ t: 'q', sec: 'lnr', n: x.n, secs: x.secs, clip: `q${x.n}.mp3`, img: `img${x.n}.jpg`, k: 'l-' + x.n }))) : [])
+    .concat(on('iv') ? [{ t: 'intro', sec: 'iv', clip: 'intro8.mp3' }].concat(t.iv.items.map(x => ({ t: 'q', sec: 'iv', n: x.n, secs: x.secs, clip: `q${x.n}.mp4`, k: 'i-' + x.n }))) : []);
 }
 
 function viewSpList() {
@@ -26,14 +28,16 @@ function viewSpList() {
   return `<section class="tests">${tests.map(t => `<article class="tcard"><h3>${esc(t.title)}</h3>
     <dl><dt>Listen and Repeat</dt><dd>${t.lnr} sentences</dd><dt>Take an Interview</dt><dd>${t.iv} questions</dd></dl>
     <div class="best">${best(t.id)}</div>
-    <button class="btn primary" data-act="spStart" data-id="${t.id}"${S.busy ? ' disabled' : ''}>${S.busy === 'sp' + t.id ? 'Loading…' : 'Start'}</button></article>`).join('')}</section>`;
+    <div class="toolbar"><button class="btn primary" data-act="spStart" data-id="${t.id}"${S.busy ? ' disabled' : ''}>${S.busy === 'sp' + t.id ? 'Loading…' : 'Start'}</button>
+      ${['lnr', 'iv'].map(k => `<button class="btn" data-act="spStart" data-id="${t.id}" data-sec="${k}"${S.busy ? ' disabled' : ''}>${S.busy === 'sp' + k + t.id ? 'Loading…' : `${SP_SEC[k]} only`}</button>`).join('')}</div></article>`).join('')}</section>`;
 }
-async function startSp(id) {
-  S.err = ''; S.busy = 'sp' + id; render();
+async function startSp(id, sec) {
+  S.err = ''; S.busy = 'sp' + (sec || '') + id; render();
   try {
     const j = await api('getSpeaking', Object.assign(me(), { id }));
     spRelease();
     S.exam = { kind: 'sp', test: j.test, showAnswers: j.showAnswers, step: -1, phase: null, recEnds: null, startedAt: null, used: [] };
+    if (sec) S.exam.secs = [sec];  // finish()가 secs를 함께 보낸다
     S.screen = 'exam'; window.scrollTo(0, 0);
     spLoad();
   } catch (e) { S.err = e.message; }
@@ -235,7 +239,7 @@ function spVideo() {
 }
 // 기기가 재생을 멈추면(이어폰이 빠짐, 전화, 이어폰 버튼) ▶ 버튼을 보여 준다. 끝까지 들어서 멈춘 것과 다음 음원으로 바뀌며 멈춘 것은 빼고
 function spPaused(el) {
-  const e = S.exam, st = e && e.kind === 'sp' && S.screen === 'exam' && e.step >= 0 && spSteps(e.test)[e.step];
+  const e = S.exam, st = e && e.kind === 'sp' && S.screen === 'exam' && e.step >= 0 && spSteps(e.test, e.secs)[e.step];
   if (!st || el.ended || (e.phase !== 'play' && e.phase !== 'beep') || !SP.clips || el.src !== SP.clips[e.phase === 'beep' ? 'beep.mp3' : st.clip]) return;
   SP.blocked = true; render();
 }
@@ -276,7 +280,7 @@ function spRecheck(why) {
   SP.check = null; SP.mic = 'The microphone was turned off. Please check the microphone again, then press Start.'; render();
 }
 async function spEnter() {
-  const e = S.exam, step = e.step, st = spSteps(e.test)[step];
+  const e = S.exam, step = e.step, st = spSteps(e.test, e.secs)[step];
   if (!st) { spDone(); return; }
   e.phase = 'play'; e.recEnds = null; SP.blocked = false; if (!SP.again[st.k]) SP.note = ''; render(); window.scrollTo(0, 0);
   // 마이크가 끊겼으면 문제를 틀기 전에 다시 켠다 (삐 소리 뒤에 켜면 대답 앞부분이 잘린다). 안내 단계는 시작 버튼 클릭 안에서 바로 틀어야 해서 기다리지 않는다
@@ -307,13 +311,13 @@ function spPlayBuf(buf) {
   if (ac.state !== 'running') { SP.blocked = 'ac'; render(); }  // 소리가 잠겨 있으면 ▶ Play
   // 아이폰은 끊겼다 돌아오면 소리 장치가 '켜짐'인 채 멈춰 버리기도 한다: 끝날 때가 한참 지나도 안 끝나면 ▶ Play
   setTimeout(() => { if (SP.src === s && !SP.blocked) { SP.blocked = true; render(); } }, (buf.duration + 3) * 1000);
-  const e = S.exam, nx = e && spSteps(e.test)[e.step + 1]; if (nx) spBuf(spSnd(nx.clip)).catch(() => {});  // 다음 음원을 미리 풀어 둔다
+  const e = S.exam, nx = e && spSteps(e.test, e.secs)[e.step + 1]; if (nx) spBuf(spSnd(nx.clip)).catch(() => {});  // 다음 음원을 미리 풀어 둔다
 }
 // 화면을 다시 그리면 영상 자리(#spv)가 새로 생기므로 같은 영상 요소를 다시 넣는다 (재생이 끊기지 않게)
 function spPlaceVideo() { const box = document.getElementById('spv'); if (box && SP.vid && SP.vid.parentNode !== box) box.appendChild(SP.vid); }
 function spMediaDone(el) {
   const e = S.exam; if (!e || e.kind !== 'sp' || S.screen !== 'exam') return;
-  const st = spSteps(e.test)[e.step]; if (!st) return;
+  const st = spSteps(e.test, e.secs)[e.step]; if (!st) return;
   if (e.phase === 'play') { if (st.t === 'intro') { e.step++; spEnter(); return; } if (SP.vidWA && SP.vid) SP.vid.pause(); e.phase = 'beep'; render(); spPlay('beep.mp3'); return; }
   if (e.phase === 'beep' && el !== SP.vid) spRecord(st);  // 영상이 늦게 끝난 신호로는 녹음을 시작하지 않는다
 }
@@ -357,7 +361,7 @@ function spTick() {
   const e = S.exam; if (e.phase !== 'rec' || !e.recEnds) return;
   const left = (e.recEnds - Date.now()) / 1000, el = document.getElementById('timer'), bar = document.getElementById('sprecbar');
   if (el) { el.textContent = fmtTime(Math.ceil(Math.max(0, left))); el.classList.toggle('low', left <= 5); }
-  if (bar) { const st = spSteps(e.test)[e.step]; bar.style.width = Math.max(0, Math.min(100, (1 - left / st.secs) * 100)) + '%'; }
+  if (bar) { const st = spSteps(e.test, e.secs)[e.step]; bar.style.width = Math.max(0, Math.min(100, (1 - left / st.secs) * 100)) + '%'; }
   if (left <= 0) spStop();
 }
 function spDone() {
@@ -381,7 +385,7 @@ async function spRecsB64() {
 
 /* ---------- 화면 ---------- */
 function spTopBar() {
-  const e = S.exam, st = e.step >= 0 && spSteps(e.test)[e.step];
+  const e = S.exam, st = e.step >= 0 && spSteps(e.test, e.secs)[e.step];
   const sec = st ? (st.sec === 'lnr' ? 'Listen and Repeat' : 'Take an Interview') : 'Speaking';
   const timer = e.phase === 'rec' && e.recEnds ? `<span class="timer num" id="timer" aria-label="Recording time left">${fmtTime(Math.ceil((e.recEnds - Date.now()) / 1000))}</span>`
     : `<span class="timer num up" id="timer">${e.phase === 'beep' ? 'Beep' : e.phase === 'mic' || e.phase === 'fix' ? 'Paused' : e.step >= 0 ? 'Listening' : '--:--'}</span>`;
@@ -401,9 +405,10 @@ function viewSpExam() {
       : `${SP.mic && SP.mic !== 'ok' ? `<div class="banner bad">${esc(SP.mic)}</div>` : ''}${c === 'fail' ? '<div class="banner bad">Your voice could not be recorded. Close other apps that use the microphone, reload this page and try again. If it still fails, try another device.</div>' : ''}
         <div class="note">Microphone check: tap the button, and after the beep say one sentence (about 3 seconds).</div>
         <div><button class="btn" data-act="spMic"${SP.clips ? '' : ' disabled'}>${c === 'fail' ? 'Try again' : 'Check the microphone'}</button></div>`;
-    return `<div class="sheet stack lcintro"><div class="eyebrow">Speaking</div><h2>Speaking ${esc(t.title)}</h2>
-      <ul class="note lcrules"><li><b>Listen and Repeat</b> (${t.lnr.items.length} sentences): Look at the picture and listen. After the <b>beep</b>, repeat exactly what you heard.</li>
-        <li><b>Take an Interview</b> (${t.iv.items.length} questions): Watch the interviewer. After the beep, answer each question for 45 seconds.</li>
+    const on = s => !e.secs || e.secs.includes(s);
+    return `<div class="sheet stack lcintro"><div class="eyebrow">Speaking</div><h2>Speaking ${esc(t.title)}${e.secs ? ` · ${SP_SEC[e.secs[0]]} only` : ''}</h2>
+      <ul class="note lcrules">${on('lnr') ? `<li><b>Listen and Repeat</b> (${t.lnr.items.length} sentences): Look at the picture and listen. After the <b>beep</b>, repeat exactly what you heard.</li>` : ''}
+        ${on('iv') ? `<li><b>Take an Interview</b> (${t.iv.items.length} questions): Watch the interviewer. After the beep, answer each question for 45 seconds.</li>` : ''}
         <li>Recording stops automatically when time is up, and the test moves on. Each question plays only once.</li>
         <li>Use earphones in a quiet place. Do not refresh the page during the test, or your recordings will be lost.</li>
         <li>Keep this page open and the screen on until the end. If you lock the phone, switch apps or take a call, the microphone stops.</li></ul>
@@ -411,7 +416,7 @@ function viewSpExam() {
       ${pack}${mic}
       <div class="toolbar"><button class="btn primary" data-act="spBegin"${ready ? '' : ' disabled'}>Start</button><button class="btn" data-act="spQuit">Back</button><span class="spacer"></span><span class="note num">v${esc(SP_VER)}</span></div></div>`;
   }
-  const st = spSteps(t)[e.step]; if (!st) return '<div class="sheet"><h2>Sending your recordings…</h2></div>';
+  const st = spSteps(t, e.secs)[e.step]; if (!st) return '<div class="sheet"><h2>Sending your recordings…</h2></div>';
   const blocked = (SP.note ? `<div class="banner">${esc(SP.note)}</div>` : '') + (SP.blocked ? `<div><button class="btn primary" data-act="spPlay">▶ Play</button></div>` : '');
   if (st.t === 'intro') {
     const lnr = st.sec === 'lnr';
@@ -431,7 +436,7 @@ function viewSpExam() {
 }
 // 멈춘 문제에서 「마이크 다시 켜기」: 탭 안에서 마이크를 새로 켜고 같은 문제를 처음부터 다시
 async function spMicFix() {
-  const e = S.exam, step = e && e.step, st = e && e.phase === 'mic' && spSteps(e.test)[step]; if (!st) return;
+  const e = S.exam, step = e && e.step, st = e && e.phase === 'mic' && spSteps(e.test, e.secs)[step]; if (!st) return;
   e.phase = 'fix'; SP.mic = ''; render();  // 두 번 눌러도 한 번만 (버튼이 사라진다)
   if (!spCtx()) { const au = spAudio(); au.src = lcSilent(); au.play().catch(() => {}); }  // 이 탭으로 소리도 깨운다 (지난 삐 소리를 다시 틀지 않게)
   spLog('fix');
@@ -445,16 +450,16 @@ function spAfterRender() { if (S.exam && S.exam.kind === 'sp' && S.screen === 'e
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act;
-  if (act === 'spStart') startSp(+b.dataset.id);
+  if (act === 'spStart') startSp(+b.dataset.id, b.dataset.sec);
   else if (act === 'spMic') spCheck();
   else if (act === 'spMicFix') spMicFix();
   else if (act === 'spCheckPlay') { const c = SP.check; if (c && c.buf && spCtx()) { if (SP.src) { SP.src.onended = null; try { SP.src.stop(); } catch (x) {} } const s = SP.src = SP.ac.createBufferSource(); s.buffer = c.buf; s.connect(SP.ac.destination); s.onended = () => { if (SP.src === s) SP.src = null; }; s.start(); } }
-  else if (act === 'spSkip') { const e = S.exam, st = e && e.phase === 'mic' && spSteps(e.test)[e.step]; if (!st) return; delete SP.again[st.k]; spLog('skip'); e.step++; spEnter(); }
+  else if (act === 'spSkip') { const e = S.exam, st = e && e.phase === 'mic' && spSteps(e.test, e.secs)[e.step]; if (!st) return; delete SP.again[st.k]; spLog('skip'); e.step++; spEnter(); }
   else if (act === 'spRetry') spLoad();
   else if (act === 'spBegin') spBegin();
   else if (act === 'spQuit') spQuit();
   else if (act === 'spPlay') {  // 휴대폰이 재생을 막았을 때: 누르면 그 자리부터 다시 튼다
-    const e = S.exam, st = e && (e.phase === 'play' || e.phase === 'beep') && spSteps(e.test)[e.step];
+    const e = S.exam, st = e && (e.phase === 'play' || e.phase === 'beep') && spSteps(e.test, e.secs)[e.step];
     SP.blocked = false; render(); if (!st) return;  // 문제·삐 소리가 나올 때만 (녹음 중에 눌러 문제가 다시 나오지 않게)
     if (e.phase === 'beep' && SP.ac && !SP.src) return;  // 삐 소리는 이미 끝났고 녹음을 준비하는 중
     // 아이폰은 끊겼다 돌아오면 resume()이 끝나지 않기도 한다: 소리 장치를 탭 안에서 새로 만들고 지금 음원을 처음부터 (푼 음원은 그대로 쓴다)

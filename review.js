@@ -10,6 +10,8 @@ document.addEventListener('toggle', ev => { const d = ev.target; if (d.dataset &
 // 리딩 섹션 이름 (서버 RC_SEC_NAME과 같다). 섹션만 골라 푼 예전 기록의 이름에 쓴다
 const RC_SEC = { words: 'Complete the Words', daily: 'Daily Life', academic: 'Academic Passage' };
 const rcSecNames = secs => (secs || []).map(s => RC_SEC[s] || s).join(' · ');
+// 스피킹 섹션 이름 (서버 SP_SEC_NAME과 같다). 한 섹션만 푼 기록의 이름에 쓴다
+const SP_SEC = { lnr: 'Listen and Repeat', iv: 'Take an Interview' };
 // 모아 풀기 (서버 PRAC_NAME과 같다). practice.sec이 없으면 빈칸
 const PRAC_NAME = { words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' };
 const pracName = p => PRAC_NAME[(p && p.sec) || 'words'] || '빈칸';
@@ -172,7 +174,7 @@ function lcReviewItems(V, player) {
 const wrEmail = m => `<p class="wrq">${esc(m.situation)}</p><p class="wrq">${esc(m.task)}</p>`;
 const wrDisc = d => `<p class="wrq">${esc(d.question)}</p><div class="wrpost prof"><b>${esc(d.prof.name)}</b><p>${esc(d.prof.text)}</p></div>
   ${d.students.map(s => `<div class="wrpost"><b>${esc(s.name)}</b><p>${esc(s.text)}</p></div>`).join('')}`;
-// 라이팅 다시 보기: 재배열은 앞 문장·만든 문장·정답(정답 공개일 때), 이메일·토론은 문제·쓴 글·모범 답안(정답 공개일 때)
+// 라이팅 다시 보기: 재배열은 앞 문장·만든 문장·정답(정답 공개일 때), 이메일·토론은 문제·쓴 글·모범 답안(정답 공개일 때). 재배열만 푼 기록(secs)은 재배열만
 function wrReviewBody(V) {
   const by = rowMap(V.r.rows), w = V.content.wr, es = V.content.essays || {}, mine = RV_MINE === '내 답' ? '내 글' : '학생 글';
   const build = w.build.map(b => {
@@ -189,7 +191,7 @@ function wrReviewBody(V) {
     ${model ? `<div class="wrbox model"><div class="eyebrow">모범 답안</div><p>${esc(model)}</p></div>${wrModelX(xo)}` : ''}</section>`;
   const x = w.x || {};
   return `<section class="stack"><h3 class="rvmod">재배열</h3>${build || '<div class="tablebox"><div class="empty">틀린 문항이 없어요.</div></div>'}</section>`
-    + essay('이메일', wrEmail(w.email), es.email, w.email.model, x.email) + essay('토론', wrDisc(w.disc), es.disc, w.disc.model, x.disc);
+    + (V.r.secs ? '' : essay('이메일', wrEmail(w.email), es.email, w.email.model, x.email) + essay('토론', wrDisc(w.disc), es.disc, w.disc.model, x.disc));
 }
 // 라이팅 해설 (해설지가 열렸을 때만 서버가 보낸다): 재배열 한 문항의 해설, 모범 답안의 해석·구성·핵심 표현
 const wrBuildX = (x, n) => { const t = x && x.build && x.build[n]; return t ? `<div class="rvx"><b>해설</b><p>${esc(t)}</p></div>` : ''; };
@@ -221,8 +223,10 @@ function spReviewBody(V, urls) {
   const iv = c.iv.items.map(x => { const k = 'i-' + x.n; V.seen && V.seen.add(k); const r = by[k];
     return `<div class="sheet rvq"><div class="rvqh"><span class="num">${x.n}.</span><span>${esc(x.script)}</span></div>${r ? rec(k) : ''}
       ${x.model ? `<div class="wrbox model"><div class="eyebrow">${model}</div><p>${esc(x.model)}</p></div>` : ''}</div>`; }).join('');
-  return `<section class="stack"><h3 class="rvmod">Listen and Repeat</h3><p class="note" style="margin:0">${esc(c.lnr.situation)}</p>${lnr}</section>
-    <section class="stack"><h3 class="rvmod">Take an Interview</h3><p class="note" style="margin:0">${esc(c.iv.situation)}</p>${iv}</section>`;
+  // 한 섹션만 푼 기록(secs)은 그 섹션만
+  const on = s => !V.r || !V.r.secs || V.r.secs.includes(s);
+  return (on('lnr') ? `<section class="stack"><h3 class="rvmod">Listen and Repeat</h3><p class="note" style="margin:0">${esc(c.lnr.situation)}</p>${lnr}</section>` : '')
+    + (on('iv') ? `<section class="stack"><h3 class="rvmod">Take an Interview</h3><p class="note" style="margin:0">${esc(c.iv.situation)}</p>${iv}</section>` : '');
 }
 // 녹음 묶음({ clips: { 'l-1': { mime, data } } })을 재생 주소로
 function spRecUrls(pack) {
