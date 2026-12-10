@@ -14,6 +14,7 @@ const LC_SET_NAME = { new: 'NEW TOEFL 3', tpo: 'TPO' };
 // 리스닝 섹션 이름 (학생이 섹션만 골라 풀 때 기록에 붙인다)
 const LC_TYPE_NAME = { response: 'Best Response', conversation: 'Conversation', announcement: 'Announcement', talk: 'Academic Talk' };
 // 리딩 섹션: 빈칸(Complete the Words), 일상 글(Read in Daily Life), 학술 지문(Read an Academic Passage). 학생 페이지 review.js의 RC_SEC와 같다
+const SP_SEC_NAME = { lnr: 'Listen and Repeat', iv: 'Take an Interview' };  // 스피킹 한 섹션만 푼 기록의 이름
 const RC_SEC_NAME = { words: 'Complete the Words', daily: 'Daily Life', academic: 'Academic Passage' };
 const rcSecOf_ = set => (set.type === 'words' ? 'words' : /academic/i.test(set.kind || '') ? 'academic' : 'daily');
 // 모아 풀기 섹션과 기록 이름 ("빈칸 TEST 1-10", "Daily Life TEST 1-10", "Academic TEST 1-10", "동의어 TEST 1-10"). sec가 없으면 빈칸이다 (예전 기록)
@@ -169,15 +170,15 @@ const API = {
     if (!t || !wrKeyOpen_(openNow_(r), t.id)) throw new Error('이 회차 해설지는 아직 열리지 않았어요.');
     return { key: wrKey_(t) };
   },
-  // 재배열만 채점한다. 이메일·토론 글은 기록에 남기고, 그 회차 해설지가 열려 있으면 정답·모범 답안·해설을 함께 돌려준다 (정답 공개 설정과 따로)
+  // 재배열만 채점한다. secs가 ['build']면 재배열만 푼 기록 (이메일·토론 글 없음). 이메일·토론 글은 기록에 남기고, 그 회차 해설지가 열려 있으면 정답·모범 답안·해설을 함께 돌려준다 (정답 공개 설정과 따로)
   submitWriting(r) {
     checkCode_(r.code);
     const t = loadWr_(r.id);
     if (!t) throw new Error('회차를 찾을 수 없어요.');
-    const a = r.answers || {}, rows = gradeWr_(t, a.build), score = rows.filter(x => x.ok).length;
-    const essays = { email: String(a.email || '').slice(0, 8000), disc: String(a.disc || '').slice(0, 8000) };
+    const a = r.answers || {}, rows = gradeWr_(t, a.build), score = rows.filter(x => x.ok).length, only = Array.isArray(r.secs) && r.secs.length === 1 && r.secs[0] === 'build';
+    const essays = only ? {} : { email: String(a.email || '').slice(0, 8000), disc: String(a.disc || '').slice(0, 8000) };
     const rec = {
-      id: newId_(), name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, wr: { id: t.id, title: wrTitle_(t.id) }, module: null, limit: 0,
+      id: newId_(), name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, wr: { id: t.id, title: wrTitle_(t.id) }, secs: only ? ['build'] : null, module: null, limit: 0,
       finishedAt: Date.now(), used: (r.used || []).map(Number), score, total: rows.length, parts: { build: [score, rows.length] }, rows, essays
     };
     const open = openNow_(r), out = saveResult_(rec, r.attempt, wrOpen_(open, t.id), wrKeyOpen_(open, t.id));
@@ -222,7 +223,7 @@ const API = {
     if (!t || !spOpen_(openNow_(r), t.id)) throw new Error('지금은 열려 있지 않은 회차예요.');
     return { rawPack: lcFile_('sp-' + t.id + '.json').getBlob().getDataAsString() };
   },
-  // 녹음 제출: recs = { "l-1": { mime, data: base64 }, ..., "i-8": ... }. 녹음은 드라이브 "토플 스피킹 녹음" 폴더에 기록 하나당 파일 하나로 둔다
+  // 녹음 제출: recs = { "l-1": { mime, data: base64 }, ..., "i-8": ... }. secs가 ['lnr'] 또는 ['iv']면 그 섹션만 푼 기록 (그 섹션 문항만 센다). 녹음은 드라이브 "토플 스피킹 녹음" 폴더에 기록 하나당 파일 하나로 둔다
   submitSpeaking(r) {
     checkCode_(r.code);
     const t = loadSp_(r.id);
@@ -230,13 +231,15 @@ const API = {
     // 다시 보내기(같은 응시 ID)면 녹음을 또 저장하지 않고 처음 결과를 돌려준다
     const att = String(r.attempt || '').replace(/[^\w-]/g, '').slice(0, 40), prev = att && CacheService.getScriptCache().get('att:' + att);
     if (prev) { const o = JSON.parse(prev); if (!o.result.hidden) o.content = spContent_(t, o.showAnswers); return o; }
-    const recs = spRecs_(t, r.recs), rows = spItems_(t).map(x => ({ k: x.k, kind: x.kind, n: x.n, ok: !!recs[x.k] }));
+    const sec = Array.isArray(r.secs) && r.secs.length === 1 && ['lnr', 'iv'].includes(r.secs[0]) ? r.secs[0] : null;
+    const items = spItems_(t).filter(x => !sec || x.kind === (sec === 'lnr' ? 'sl' : 'si'));
+    const recs = spRecs_(t, r.recs, items), rows = items.map(x => ({ k: x.k, kind: x.kind, n: x.n, ok: !!recs[x.k] }));
     // diag: 기기·녹음 형식·파일 크기 기록 (녹음이 안 될 때 원인을 보려고 녹음 파일에만 둔다)
     const diag = r.diag && typeof r.diag === 'object' ? clip_(JSON.stringify(r.diag), 4000) : '';
     const id = newId_(), file = spRecFolder_().createFile(id + '.json', JSON.stringify({ id, clips: recs, diag }), 'application/json');
     const score = rows.filter(x => x.ok).length;
     const rec = {
-      id, name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, sp: { id: t.id, title: spTitle_(t.id), file: file.getId() }, module: null, limit: 0,
+      id, name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, sp: { id: t.id, title: spTitle_(t.id), file: file.getId() }, secs: sec ? [sec] : null, module: null, limit: 0,
       finishedAt: Date.now(), used: (r.used || []).map(Number), score, total: rows.length, parts: partsOf_(rows, null), rows
     };
     const open = openNow_(r), out = saveResult_(rec, r.attempt, spOpen_(open, t.id));
@@ -863,9 +866,9 @@ function spContent_(t, withAnswers) {
 }
 // 녹음 키: 따라 말하기 "l-번호", 인터뷰 "i-번호"
 const spItems_ = t => t.lnr.items.map(x => ({ k: 'l-' + x.n, kind: 'sl', n: x.n })).concat(t.iv.items.map(x => ({ k: 'i-' + x.n, kind: 'si', n: x.n })));
-// 받은 녹음 다듬기: 이 회차의 문항 키만, 소리 형식(mime)과 base64만, 하나에 4MB·모두 20MB까지
-function spRecs_(t, raw) {
-  const out = {}, keys = new Set(spItems_(t).map(x => x.k));
+// 받은 녹음 다듬기: 이 회차의 문항 키만 (items를 주면 그 문항만), 소리 형식(mime)과 base64만, 하나에 4MB·모두 20MB까지
+function spRecs_(t, raw, items) {
+  const out = {}, keys = new Set((items || spItems_(t)).map(x => x.k));
   let total = 0;
   Object.keys(raw && typeof raw === 'object' ? raw : {}).forEach(k => {
     const x = raw[k];
@@ -1291,9 +1294,9 @@ function appendResult_(rec) {
       : rec.lc ? (rec.module != null ? 'M' + (rec.module + 1) + ' ' : '') + fmt(rec.used[0])
       : rec.module != null ? 'M' + (rec.module + 1) + ' ' + fmt(rec.used[0]) + lim
       : rec.used.map(fmt).join(' + ');
-    const label = rec.sp ? '스피킹 ' + rec.sp.title
+    const label = rec.sp ? '스피킹 ' + rec.sp.title + (rec.secs ? ' (' + SP_SEC_NAME[rec.secs[0]] + ')' : '')
       : rec.voc ? '구문단어 ' + rec.voc.id + ' · ' + rec.voc.title
-      : rec.wr ? '라이팅 ' + rec.wr.title
+      : rec.wr ? '라이팅 ' + rec.wr.title + (rec.secs ? ' (재배열)' : '')
       : rec.practice ? PRAC_NAME[pracSec_(rec.practice.sec)] + ' ' + pracSpan_(rec.practice)
       : rec.lc ? '리스닝 ' + rec.lc.title + (rec.module != null ? ' M' + (rec.module + 1) : '') + (rec.secs ? ' (' + rec.secs.map(s => LC_TYPE_NAME[s]).join(' · ') + ')' : '')
       : 'TEST ' + rec.testId + (rec.module != null ? ' M' + (rec.module + 1) : '') + (rec.secs ? ' (' + rec.secs.map(s => RC_SEC_NAME[s]).join(' · ') + ')' : '');
@@ -1334,14 +1337,14 @@ function who_(r) {
 }
 function mine_(who, name, cls) { const c = norm_(cls); return norm_(name) === who.name && (c === who.cls || !c); }
 function time_(v) { return v instanceof Date ? v.getTime() : Number(v) || 0; }
-// 결과 시트의 회차 칸("TEST 5 M1", "TEST 5 M1 (Daily Life · Academic Passage)", "빈칸 TEST 1-10", "Academic TEST 1-10", "빈칸 TPO 1-10", "리스닝 NEW TOEFL 3 TEST 1 M2 (Best Response · Conversation)")에서 기록 종류를 읽는다
+// 결과 시트의 회차 칸("TEST 5 M1", "라이팅 NEW TOEFL 3 TEST 2 (재배열)", "스피킹 NEW TOEFL 3 TEST 1 (Listen and Repeat)", "TEST 5 M1 (Daily Life · Academic Passage)", "빈칸 TEST 1-10", "Academic TEST 1-10", "빈칸 TPO 1-10", "리스닝 NEW TOEFL 3 TEST 1 M2 (Best Response · Conversation)")에서 기록 종류를 읽는다
 // 리스닝 Module 1 + 2 이어 풀기는 M이 없다 ("리스닝 NEW TOEFL 3 TEST 1 (Conversation)")
 function labelInfo_(label) {
   const s = String(label == null ? '' : label).trim(), out = { testId: null, module: null, practice: null, lc: null, secs: null, wr: null, voc: null, sp: null };
   let m;
-  if ((m = s.match(/^라이팅 (NEW TOEFL 3 TEST (\d+))$/))) return Object.assign(out, { wr: { id: +m[2], title: m[1] } });
+  if ((m = s.match(/^라이팅 (NEW TOEFL 3 TEST (\d+))( \(재배열\))?$/))) return Object.assign(out, { wr: { id: +m[2], title: m[1] }, secs: m[3] ? ['build'] : null });
   if ((m = s.match(/^구문단어 (\d+) · (.+)$/))) return Object.assign(out, { voc: { id: +m[1], title: m[2] } });
-  if ((m = s.match(/^스피킹 (NEW TOEFL 3 TEST (\d+))$/))) return Object.assign(out, { sp: { id: +m[2], title: m[1] } });
+  if ((m = s.match(/^스피킹 (NEW TOEFL 3 TEST (\d+))(?: \((Listen and Repeat|Take an Interview)\))?$/))) return Object.assign(out, { sp: { id: +m[2], title: m[1] }, secs: m[3] ? [m[3] === 'Listen and Repeat' ? 'lnr' : 'iv'] : null });
   if ((m = s.match(/^(빈칸|Daily Life|Academic|동의어) (TEST|TPO) (\d+)(?:-(\d+))?$/))) {
     const sec = Object.keys(PRAC_NAME).find(k => PRAC_NAME[k] === m[1]), base = m[2] === 'TPO' ? TPO_BASE[sec] || 0 : 0;
     return Object.assign(out, { practice: Object.assign({ from: base + +m[3], to: base + +(m[4] || m[3]) }, sec === 'words' ? {} : { sec }) });
