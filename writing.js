@@ -14,7 +14,7 @@ function viewWrList() {
   if (!tests.length) return `<div class="banner">지금 열려 있는 라이팅 회차가 없어요. 선생님께 문의하세요.</div>${keyList}`;
   const all = mineList(), best = id => bestText(all && all.filter(a => a.wr && a.wr.id === id), () => '재배열 ');
   // 틀린 재배열 문항이 있는 기록이 하나라도 있으면 (점수를 받은 기록만 안다)
-  const redo = all && all.some(a => a.wr && a.score != null && a.score < a.total) ? `<section class="sheet stack"><div><h2 style="font-size:18px">재배열 틀린 문제</h2><p class="note" style="margin:4px 0 0">지금 열린 회차에서 마지막으로 낸 답이 틀린 재배열 문항을 모아 다시 풀어요. 순서는 섞이고, 문항마다 41초예요.</p></div>
+  const redo = all && all.some(a => a.wr && a.score != null && a.score < a.total) ? `<section class="sheet stack"><div><h2 style="font-size:18px">재배열 틀린 문제</h2><p class="note" style="margin:4px 0 0">지금 열린 회차에서 마지막으로 낸 답이 틀린 재배열 문항을 모아 다시 풀어요. 순서는 섞이고, 한 번에 30문항까지, 문항마다 41초예요.</p></div>
     <div><button class="btn" data-act="wrWrong"${S.busy ? ' disabled' : ''}>${S.busy === 'wrWrong' ? '불러오는 중…' : '틀린 문제 다시 풀기'}</button></div></section>` : '';
   return keyList + redo + `<section class="tests">${tests.map(t => `<article class="tcard"><h3>${esc(t.title)}</h3>
     <dl>${WR_PARTS.map(([l, sec], i) => `<dt>${l}</dt><dd>${i === 0 ? `${t.build}문항 · ` : ''}${fmtMin(sec / 60)}</dd>`).join('')}</dl>
