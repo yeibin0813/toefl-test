@@ -102,6 +102,7 @@ const API = {
     // 동의어는 학생이 받은 문항(keys)만 채점한다: 시작한 뒤 회차를 새로 올렸거나 예전 화면에서 시작한 답안도 받은 문항 그대로. 정답은 서버 것으로
     const sec = pracSec_(r.sec), keys = sec === 'syn' && Array.isArray(r.keys) ? new Set(r.keys.slice(0, 2000).map(String)) : null;
     const sets = pracSets_(r.from, r.to, openNow_(r), sec, !!keys, keys), answers = r.answers || {}, rows = [];
+    const order = keys && r.order && typeof r.order === 'object' ? r.order : {};
     sets.forEach(s => {
       if (s.type === 'words') blanks_(s).forEach(b => {
         const k = s.t + '-' + s.mi + '-' + b.n;
@@ -109,9 +110,11 @@ const API = {
       });
       else s.questions.forEach(q => {
         const k = s.t + '-' + s.mi + '-' + q.n, given = String(answers[k] || '');
-        rows.push(Object.assign({ k, t: s.t, mi: s.mi, n: q.n, kind: 'r', given, correct: q.a, ok: given === q.a }, sec === 'syn' ? { w: synWord_(q) } : {}));
+        rows.push(Object.assign({ k, t: s.t, mi: s.mi, n: q.n, kind: 'r', given, correct: q.a, ok: given === q.a }, sec === 'syn' ? synRow_(q, given, order[k]) : {}));
       });
     });
+    // 동의어는 학생이 푼 순서(keys)대로 둔다: 결과 표와 다시 보기 번호가 시험 화면과 같게
+    if (keys) { const pos = new Map(r.keys.slice(0, 2000).map((k, i) => [String(k), i])); rows.sort((a, b) => pos.get(a.k) - pos.get(b.k)); }
     const score = rows.filter(x => x.ok).length, ts = sets.map(s => s.t);
     const practice = Object.assign(keys ? { from: Math.min(...ts), to: Math.max(...ts) } : { from: Number(r.from), to: Number(r.to) }, sec === 'words' ? {} : { sec });
     const rec = {
@@ -295,7 +298,7 @@ const API = {
     // 라이팅은 정답 공개 대신 그 회차 해설지가 열렸는지로 정답·모범 답안을 보여 준다
     const show = rec.wr ? wrKeyOpen_(open, rec.wr.id) : open.showAnswers;
     const content = reviewContent_(rec, rows, open);
-    if (!show) rows = rows.map(x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, w: x.w, given: x.given, ok: x.ok }));
+    if (!show) rows = rows.map(noAnswer_);
     const score = rows.filter(x => x.ok).length;
     return { result: Object.assign(rec, { score, total: rows.length, parts: rec.wr ? { build: [score, rows.length] } : partsOf_(rows, rec.practice), rows, cut }), showAnswers: show, content };
   },
@@ -765,6 +768,14 @@ function testSummary_(t) {
 function secCount_(m, sec) { const ss = m.sets.filter(s => rcSecOf_(s) === sec); return [ss.length, ss.reduce((n, s) => n + s.questions.length, 0)]; }
 // 동의어 문제의 단어: The word “dramatic” in the passage is closest in meaning to → dramatic
 const synWord_ = q => (String(q.q).match(/["“]([^"”]+)["”]/) || [])[1] || String(q.q);
+// 동의어 채점 줄에 붙일 것: 단어(w), 고른 단어(gw)와 정답 단어(cw), 화면에 보인 보기 순서(o: 원래 글자를 보인 순서대로, 예 "CADB").
+// 보기를 학생마다 섞어 보여 주므로 글자(given·correct)는 원래 글자 그대로 채점에 쓰고, 사람에게는 단어와 o로 보인다. o가 보기 수만큼의 순열이 아니면 버린다
+function synRow_(q, given, o) {
+  const c = q.c || [], gw = c[LET.indexOf(given)], cw = c[LET.indexOf(q.a)];
+  o = typeof o === 'string' ? o : '';
+  const okO = o.length === c.length && o.split('').sort().join('') === LET.slice(0, c.length).join('');
+  return Object.assign({ w: synWord_(q) }, gw != null ? { gw } : {}, cw != null ? { cw } : {}, okO ? { o } : {});
+}
 // 동의어 모아 풀기 목록: 지문 없이 단어와 보기만 (정답 없음). k는 답 키 "회차-모듈-번호"
 const synItems_ = sets => sets.flatMap(s => s.questions.map(q => ({ k: s.t + '-' + s.mi + '-' + q.n, t: s.t, mi: s.mi, n: q.n, w: synWord_(q), c: q.c })));
 // 동의어 틀린 단어의 답 키: 내 동의어 모아 풀기 기록(오래된 것부터)에서 문항마다 마지막으로 고른 답이 틀린 것.
@@ -1247,13 +1258,15 @@ function blankOk_(b, raw) {
 // 기록을 남기고, 정답을 숨기는 설정이면 학생에게 돌려줄 답안에서 정답을 뺀다.
 // 닫힌 회차(open이 false)면 점수·맞고 틀린 것도 돌려주지 않는다. 맞고 틀린 것만 보여도 A~D를 바꿔 내 보며 정답을 알아낼 수 있어서다.
 // attempt(학생 기기에서 만든 응시 ID)가 같은 제출이 다시 오면(다시 보내기) 새로 기록하지 않고 처음 결과를 돌려준다.
+// 정답 공개가 꺼졌을 때 학생에게 보내는 채점 줄: 정답(correct·full·cw)은 빼고 내 답과 맞았는지, 동의어 보기 순서(o)와 고른 단어(gw)만
+const noAnswer_ = x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, w: x.w, given: x.given, ok: x.ok, o: x.o, gw: x.gw });
 // show를 주면 정답 공개 설정 대신 그것으로 정답을 보여 줄지 정한다 (라이팅: 그 회차 해설지가 열렸는지)
 function saveResult_(rec, attempt, open, show) {
   const att = String(attempt || '').replace(/[^\w-]/g, '').slice(0, 40), cache = CacheService.getScriptCache();
   const closed = open === false, showAnswers = !closed && (show != null ? !!show : setting_('정답공개') !== 'N');
   // 유형(type)은 정답이 아니라서 남긴다
   const shown = closed ? Object.assign({}, rec, { hidden: true, score: null, parts: {}, rows: [] })
-    : showAnswers ? rec : Object.assign({}, rec, { rows: rec.rows.map(x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, w: x.w, given: x.given, ok: x.ok })) });
+    : showAnswers ? rec : Object.assign({}, rec, { rows: rec.rows.map(noAnswer_) });
   const out = { result: shown, showAnswers };
   let prev = null;
   withLock_(() => {
@@ -1294,7 +1307,8 @@ function appendResult_(rec) {
       new Date(rec.finishedAt), rec.name, label, rec.score, rec.total,
       part('0w'), part('0r'), part('1w'), part('1r'), used,
       clip_(wrong.map(where).join(', '), 5000),
-      clip_(wrong.map(x => where(x) + (x.kind === 'sl' || x.kind === 'si' ? ': (녹음 없음)' : ': ' + (x.given || '(빈칸)') + ' → ' + (x.kind === 'w' ? x.full : x.correct))).join('; '), 5000),
+      // 동의어는 보기를 섞어 보여 주니 글자 대신 단어로: "T19 M2-11 harness: release → exploit"
+      clip_(wrong.map(x => where(x) + (x.kind === 'sl' || x.kind === 'si' ? ': (녹음 없음)' : x.cw ? ' ' + x.w + ': ' + (x.gw || x.given || '(빈칸)') + ' → ' + x.cw : ': ' + (x.given || '(빈칸)') + ' → ' + (x.kind === 'w' ? x.full : x.correct))).join('; '), 5000),
       JSON.stringify({ used: rec.used, rows: rec.rows, module: rec.module, limit: rec.limit, practice: rec.practice || null, lc: rec.lc || null, secs: rec.secs || undefined, parts: rec.lc || rec.wr || rec.voc || rec.sp ? rec.parts : undefined, wr: rec.wr || undefined, voc: rec.voc || undefined, sp: rec.sp || undefined, essays: rec.essays || undefined }), rec.id,
       rec.period || '', rec.cls || ''
     ]);
