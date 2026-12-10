@@ -178,13 +178,13 @@ const wrDisc = d => `<p class="wrq">${esc(d.question)}</p><div class="wrpost pro
 function wrReviewBody(V) {
   const by = rowMap(V.r.rows), w = V.content.wr, es = V.content.essays || {}, mine = RV_MINE === '내 답' ? '내 글' : '학생 글';
   const build = w.build.map(b => {
-    const x = by['0-' + b.n]; if (!x) return ''; V.seen.add(x.k);
+    const x = by[b.k || '0-' + b.n]; if (!x) return ''; V.seen.add(x.k);  // 틀린 문제 다시 풀기는 문항 키가 "회차-번호"
     if (V.onlyWrong && x.ok) return '';
     return `<div class="sheet rvq${x.ok ? '' : ' wrong'}"><div class="rvqh"><span class="mark ${x.ok ? 'ok' : 'bad'}">${x.ok ? 'O' : 'X'}<span class="sr">${x.ok ? ' 맞음' : ' 틀림'}</span></span>
       <span><span class="num">${b.n}.</span> ${esc(b.ctx)}</span></div>
       <div class="wrsent"><span class="tag">${RV_MINE}</span>${x.given ? esc(x.given) : '<span class="note">문장을 만들지 않았어요.</span>'}</div>
       ${x.correct && !x.ok ? `<div class="wrsent ok"><span class="tag ok">정답</span>${esc(x.correct)}</div>` : ''}
-      ${wrBuildX(w.x, b.n)}</div>`;
+      ${b.x ? `<div class="rvx"><b>해설</b><p>${esc(b.x)}</p></div>` : wrBuildX(w.x, b.n)}</div>`;
   }).join('');
   const essay = (title, prompt, text, model, xo) => `<section class="stack"><h3 class="rvmod">${title}</h3><div class="sheet stack">${prompt}</div>
     <div class="wrbox"><div class="eyebrow">${mine} · ${(String(text || '').trim().match(/\S+/g) || []).length}단어</div><p>${text ? esc(text) : '<span class="note">쓰지 않았어요.</span>'}</p></div>

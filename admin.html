@@ -13,7 +13,7 @@
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=32"></script>
+<script src="review.js?v=33"></script>
 <script src="vocxlsx.js"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -188,7 +188,7 @@ function viewHomework() {
   // voc(구문단어)는 라이팅처럼 세트마다 한 칸, 한 번이라도 냈으면 다 푼 것
   // voc(구문단어)·sp(스피킹)는 라이팅처럼 회차마다 한 칸, 한 번이라도 냈으면 다 푼 것
   const lc = S.hwKind === 'lc', voc = S.hwKind === 'voc', sp = S.hwKind === 'sp', wr = S.hwKind === 'wr' || voc || sp;
-  const list = S.results.filter(a => inFilter(a) && !a.practice && (voc ? !!a.voc : sp ? !!a.sp : wr ? !!a.wr : lc ? !!a.lc : !a.lc && !a.wr && !a.voc && !a.sp)), st = students(list);
+  const list = S.results.filter(a => inFilter(a) && !a.practice && (voc ? !!a.voc : sp ? !!a.sp : wr ? !!a.wr && !a.wr.wrong : lc ? !!a.lc : !a.lc && !a.wr && !a.voc && !a.sp)), st = students(list);
   const colOf = a => (voc ? String(a.voc.id) : sp ? String(a.sp.id) : wr ? String(a.wr.id) : lc ? a.lc.id : String(a.testId));
   const cols = new Map();
   if (voc) (S.voc || []).filter(t => isOpen(t.id, 'voc') || extraHas('voc', t.id, S.cls)).forEach(t => cols.set(String(t.id), t.title));
@@ -224,7 +224,7 @@ function viewHard() {
   if (!S.results) return noResults();
   const m = new Map();
   S.results.filter(a => inFilter(a) && !a.sp).forEach(a => (a.rows || []).forEach(x => {
-    const test = a.voc ? '구문단어 ' + a.voc.title : a.wr ? '라이팅 ' + a.wr.title : a.lc ? '리스닝 ' + a.lc.title : x.t != null && isTpo(x.t) ? tpoName(x.t) : `TEST ${x.t != null ? x.t : a.testId}`, k = [test, x.mi, x.n, x.kind].join('|');
+    const test = a.voc ? '구문단어 ' + a.voc.title : a.wr ? '라이팅 ' + (x.t != null ? 'NEW TOEFL 3 TEST ' + x.t : a.wr.title) : a.lc ? '리스닝 ' + a.lc.title : x.t != null && isTpo(x.t) ? tpoName(x.t) : `TEST ${x.t != null ? x.t : a.testId}`, k = [test, x.mi, x.n, x.kind].join('|');
     if (!m.has(k)) m.set(k, { test, x, tries: 0, ok: 0, wrong: {} });
     const o = m.get(k); o.tries++; if (x.ok) o.ok++; else { const g = x.given || '(빈칸)'; o.wrong[g] = (o.wrong[g] || 0) + 1; }
     // 동의어는 학생마다 보기를 섞어 보여 주니 글자 대신 단어로 보인다 (채점 글자는 원래 글자라 글자로 모아도 같은 보기다)

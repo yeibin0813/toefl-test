@@ -1,6 +1,6 @@
 /* 라이팅: NEW TOEFL 3 라이팅 회차 = 재배열(Build a Sentence) 10문항 → 이메일 → 토론. 파트마다 제한 시간이 있고, 시간이 끝나면 다음 파트로 넘어간다.
    재배열만 서버가 채점하고, 이메일·토론 글은 제출해 선생님이 관리자 화면에서 읽는다. 정답 공개면 결과에 모범 답안이 나온다.
-   재배열만 풀기(secs: ['build'])는 재배열 파트 하나만 풀고 바로 제출한다.
+   재배열만 풀기(secs: ['build'])는 재배열 파트 하나만 풀고 바로 제출한다. 틀린 문제 다시 풀기는 test.wrong: 여러 회차의 문항(b.k = "회차-번호")을 재배열만 풀기처럼 푼다.
    S.exam = { kind: 'wr', test, secs?: ['build'], part: 0|1|2, item, pick: { 문항 번호: [빈칸마다 고른 조각 번호 또는 null] }, email, disc, partEnds, partStart, startedAt, used: [초, 초, 초], ask } */
 const WR_PARTS = [['재배열', 410], ['이메일', 420], ['토론', 600]];  // 파트 이름, 제한 시간(초): 6분 50초, 7분, 10분
 const wrLast = e => (e.secs ? 0 : WR_PARTS.length - 1);  // 마지막 파트: 재배열만 풀기면 재배열
@@ -13,7 +13,10 @@ function viewWrList() {
     <div class="toolbar">${keys.map(k => `<button class="btn small" data-act="wrKey" data-id="${k.id}">${esc(k.title)} 해설지</button>`).join('')}</div></section>` : '';
   if (!tests.length) return `<div class="banner">지금 열려 있는 라이팅 회차가 없어요. 선생님께 문의하세요.</div>${keyList}`;
   const all = mineList(), best = id => bestText(all && all.filter(a => a.wr && a.wr.id === id), () => '재배열 ');
-  return keyList + `<section class="tests">${tests.map(t => `<article class="tcard"><h3>${esc(t.title)}</h3>
+  // 틀린 재배열 문항이 있는 기록이 하나라도 있으면 (점수를 받은 기록만 안다)
+  const redo = all && all.some(a => a.wr && a.score != null && a.score < a.total) ? `<section class="sheet stack"><div><h2 style="font-size:18px">재배열 틀린 문제</h2><p class="note" style="margin:4px 0 0">지금 열린 회차에서 마지막으로 낸 답이 틀린 재배열 문항을 모아 다시 풀어요. 순서는 섞이고, 문항마다 41초예요.</p></div>
+    <div><button class="btn" data-act="wrWrong"${S.busy ? ' disabled' : ''}>${S.busy === 'wrWrong' ? '불러오는 중…' : '틀린 문제 다시 풀기'}</button></div></section>` : '';
+  return keyList + redo + `<section class="tests">${tests.map(t => `<article class="tcard"><h3>${esc(t.title)}</h3>
     <dl>${WR_PARTS.map(([l, sec], i) => `<dt>${l}</dt><dd>${i === 0 ? `${t.build}문항 · ` : ''}${fmtMin(sec / 60)}</dd>`).join('')}</dl>
     <div class="best">${best(t.id)}</div>
     <div class="toolbar"><button class="btn primary" data-act="wrStart" data-id="${t.id}"${S.busy ? ' disabled' : ''}>${S.busy === 'wr' + t.id ? '불러오는 중…' : '시작'}</button>
@@ -32,13 +35,14 @@ function viewWrKey() {
   if (K.status === 'err') return `<div class="sheet stack" style="max-width:520px"><h2>해설지를 열 수 없어요</h2><div class="banner bad">${esc(K.err)}</div><div>${back}</div></div>`;
   return `<div class="stack"><div class="qhead"><h2>라이팅 ${esc(K.key.title)} 해설지</h2>${back}</div>${wrKeyBody(K.key)}<div class="toolbar"><span class="spacer"></span>${back}</div></div>`;
 }
-async function startWr(id, only) {
-  S.err = ''; S.busy = (only ? 'wrb' : 'wr') + id; render();
+// only: 재배열만, wrong: 틀린 문제 다시 풀기 (id 없이 서버가 문항을 모아 준다)
+async function startWr(id, only, wrong) {
+  S.err = ''; S.busy = wrong ? 'wrWrong' : (only ? 'wrb' : 'wr') + id; render();
   try {
-    const j = await api('getWriting', Object.assign(me(), { id }));
-    const now = Date.now();
-    S.exam = { kind: 'wr', test: j.test, showAnswers: j.showAnswers, part: 0, item: 0, pick: {}, email: '', disc: '', startedAt: now, partStart: now, partEnds: now + WR_PARTS[0][1] * 1000, used: [] };
-    if (only) S.exam.secs = ['build'];  // finish()가 secs를 함께 보낸다
+    const j = await api('getWriting', Object.assign(me(), wrong ? { wrong: 1 } : { id }));
+    const now = Date.now(), secs = wrong ? Math.ceil(WR_PARTS[0][1] * j.test.build.length / 10) : WR_PARTS[0][1];  // 실제 시험처럼 10문항에 6분 50초 빠르기
+    S.exam = { kind: 'wr', test: j.test, showAnswers: j.showAnswers, part: 0, item: 0, pick: {}, email: '', disc: '', startedAt: now, partStart: now, partEnds: now + secs * 1000, used: [] };
+    if (only || wrong) S.exam.secs = ['build'];  // finish()가 secs를 함께 보낸다
     persist(); S.screen = 'exam'; window.scrollTo(0, 0);
   } catch (e) { S.err = e.message; }
   S.busy = ''; render();
@@ -55,7 +59,7 @@ function wrNextPart() {
 // 제출할 답: 재배열은 빈칸 순서대로 고른 조각의 글자
 function wrAnswers(e) {
   const build = {};
-  e.test.build.forEach(b => { const p = e.pick[b.n]; if (p && p.some(v => v != null)) build[b.n] = p.map(v => (v == null ? '' : b.bank[v])); });
+  e.test.build.forEach(b => { const p = e.pick[b.n]; if (p && p.some(v => v != null)) build[b.k || b.n] = p.map(v => (v == null ? '' : b.bank[v])); });
   return { build, email: e.email, disc: e.disc };
 }
 function wrTick() {
@@ -152,6 +156,7 @@ document.addEventListener('click', ev => {
   const act = b.dataset.act;
   if (act === 'wrStart') { startWr(+b.dataset.id, !!b.dataset.only); return; }
   if (act === 'wrKey') { openWrKey(+b.dataset.id); return; }
+  if (act === 'wrWrong') { startWr(0, true, true); return; }
   const e = S.exam; if (!e || e.kind !== 'wr' || S.screen !== 'exam') return;
   if ((act === 'wrPick' || act === 'wrUnpick') && wrSkip) return;  // 끌어 놓은 뒤 따라오는 click
   const item = e.test.build[e.item], blanks = item ? item.slots.filter(x => x.w == null).length : 0;
