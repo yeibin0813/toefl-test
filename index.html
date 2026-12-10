@@ -15,7 +15,7 @@
 <script src="https://yeibin0813.github.io/dictation/classes.js"></script>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=30"></script>
+<script src="review.js?v=31"></script>
 <script src="listening.js"></script>
 <script src="wrong.js?v=30"></script>
 <script src="writing.js"></script>
@@ -213,7 +213,8 @@ async function finish() {
   const body = Object.assign(sp ? { code: S.code.trim(), id: e.test.id, recs, used: e.used, startedAt: e.startedAt, diag: Object.assign({ opts: spRecOpts().map(spOptName), opt: SP.opt }, SP.diag) } : voc ? { code: S.code.trim(), id: e.set.id, answers: e.answers, used: e.used, startedAt: e.startedAt, ko: e.set.words.concat(e.set.phrases).map(x => x.ko) }
     : wr ? { code: S.code.trim(), id: e.test.id, answers: wrAnswers(e), used: e.used, startedAt: e.startedAt } : words
     ? Object.assign({ code: S.code.trim(), from: e.from, to: e.to, sec: e.sec || 'words', limit: e.limit, answers: e.answers, used: e.used, startedAt: e.startedAt },
-      e.sec === 'syn' ? { keys: e.test.modules[0].sets.flatMap(s => keysOfSet(0, s)) } : {}) // 동의어는 받은 문항만 채점
+      // 동의어는 받은 문항만 채점. order: 문항마다 화면에 보인 보기 순서 (원래 글자, 예 "CADB") — 다시 보기가 학생이 본 순서·글자로 보이게
+      e.sec === 'syn' ? { keys: e.test.modules[0].sets.flatMap(s => keysOfSet(0, s)), order: Object.fromEntries((e.test.modules[0].sets[0].items || []).filter(it => it.o).map(it => [it.k, it.o.map(i => LET[i]).join('')])) } : {})
     : { code: S.code.trim(), id: e.test.id, module: e.both ? 'both' : e.mod, limit: e.limit, answers: e.answers, used: e.used, startedAt: e.startedAt }, who, { attempt: e.attempt }, e.secs ? { secs: e.secs } : {});
   let j = null, err = '';
   for (let i = 0; i < 3 && !j; i++) {
@@ -228,7 +229,8 @@ async function finish() {
     addMine({ id: r.id, testId: r.testId, module: r.module, mod: words ? 'w' : e.both ? null : e.mod, practice: r.practice || null, lc: r.lc || null, wr: r.wr || null, voc: r.voc || null, sp: r.sp || null, secs: r.secs || null,
       score: r.score, total: r.total, finishedAt: r.finishedAt, hidden: !!r.hidden });
     // 동의어는 보기를 섞어 보여 줬으니 결과 표에 글자 대신 고른 단어를 보인다
-    const syn = e.sec === 'syn' ? Object.fromEntries(e.test.modules[0].sets[0].items.map(it => [it.k, it.c])) : null;
+    // 11-29~12-04 화면에서 시작해 저장된 동의어 답안은 지문(read) 묶음이라 items가 없다
+    const syn = e.sec === 'syn' ? Object.fromEntries((e.test.modules[0].sets[0].items || []).map(it => [it.k, it.c])) : null;
     S.result = { r, showAnswers: j.showAnswers, status: 'ok', onlyWrong: !wr, content: j.content || null, syn };
   } else {
     S.result = { pending: e, status: 'fail', err };
@@ -429,13 +431,14 @@ function scoreBlock(r) {
 }
 function reviewTable(r, onlyWrong, showAnswers, syn) {
   const rows = r.rows.filter(x => !onlyWrong || !x.ok);
-  const ans = (x, L) => { const c = syn && syn[x.k], i = LET.indexOf(L); return c && c[i] != null ? c[i] : L; };
+  // 동의어는 글자 대신 단어: 방금 푼 보기(syn) 또는 기록에 적힌 단어(gw 고른 단어, cw 정답 단어)
+  const ans = (x, L, w) => { const c = syn && syn[x.k], i = LET.indexOf(L); return c && c[i] != null ? c[i] : w || L; };
   if (!rows.length) return `<div class="tablebox"><div class="empty">틀린 문항이 없어요.</div></div>`;
   return `<div class="tablebox"><table><thead><tr><th>문항</th><th>유형</th><th></th><th>제출한 답</th>${showAnswers ? '<th>정답</th>' : ''}</tr></thead><tbody>
     ${rows.map(x => `<tr class="${x.ok ? '' : 'badrow'}"><td class="num">${rowLabel(x)}</td><td>${x.kind === 'w' ? '단어' : x.kind === 'l' ? LC_TYPE[x.type] || '리스닝' : x.w ? '동의어' : '리딩'}</td>
       <td class="mark ${x.ok ? 'ok' : 'bad'}">${x.ok ? 'O' : 'X'}</td>
-      <td class="given ${x.ok ? '' : (x.given ? 'bad' : 'empty')}">${x.given ? esc(ans(x, x.given)) : '(빈칸)'}</td>
-      ${showAnswers ? `<td>${x.kind === 'w' ? `${esc(x.correct)} <span class="note">(${esc(x.full)})</span>` : esc(ans(x, x.correct))}</td>` : ''}</tr>`).join('')}
+      <td class="given ${x.ok ? '' : (x.given ? 'bad' : 'empty')}">${x.given ? esc(ans(x, x.given, x.gw)) : '(빈칸)'}</td>
+      ${showAnswers ? `<td>${x.kind === 'w' ? `${esc(x.correct)} <span class="note">(${esc(x.full)})</span>` : esc(ans(x, x.correct, x.cw))}</td>` : ''}</tr>`).join('')}
   </tbody></table></div>`;
 }
 function viewResult() {

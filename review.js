@@ -53,9 +53,15 @@ function wordsReviewBody(V) {
     return s.type === 'syn' ? rvSyn(s, by, V) : s.type === 'read' ? rvRead(s, kp, by, V, where) : rvWords(s, kp, by, V, where); }).join('');
 }
 // 동의어 모아 풀기: 단어와 보기 넷, 내 답·정답·해설 (지문 없음)
+// 학생이 본 그대로: 문항은 기록 순서(푼 순서), 보기는 x.o 순서(원래 글자를 보인 순서대로, 예 "CADB")에 글자를 다시 붙이고 해설의 (A)~(D)도 그 글자로. o가 없는 예전 기록은 원래 순서
 function rvSyn(set, by, V) {
-  return set.items.map((it, i) => { const x = by[it.k]; if (!x) return ''; V.seen.add(x.k);
-    return !V.onlyWrong || !x.ok ? rvChoice(i + 1, it.w, it.c, x, '', rvX(V, it.k)) : ''; }).join('');
+  const pos = new Map(V.r.rows.map((x, i) => [x.k, i]));
+  return set.items.slice().sort((a, b) => (pos.get(a.k) ?? 1e9) - (pos.get(b.k) ?? 1e9)).map((it, i) => { const x = by[it.k]; if (!x) return ''; V.seen.add(x.k);
+    if (V.onlyWrong && x.ok) return '';
+    const o = x.o && x.o.length === it.c.length ? x.o.split('') : LET.slice(0, it.c.length), to = L => (o.includes(L) ? LET[o.indexOf(L)] : L), ex = rvX(V, it.k);
+    return rvChoice(i + 1, it.w, o.map(L => it.c[LET.indexOf(L)]), Object.assign({}, x, { given: x.given && to(x.given), correct: x.correct && to(x.correct) }), '',
+      // 해설은 "(B)" 말고도 "exciting(흥미진진한, B)" "(D, 감당할 만한)"처럼 괄호 속 뜻풀이 옆에 글자를 쓴다: 괄호나 쉼표 바로 뒤, 쉼표나 닫는 괄호 바로 앞의 글자 하나만 바꾼다
+      ex && { exp: ex.exp.replace(/([(,]\s*)([A-D])(?=\s*[,)])/g, (m, pre, L) => pre + to(L)) }); }).join('');
 }
 // 리딩 해설 (서버가 정답 공개일 때, 푼 문항 것만 답 키로 보낸다)
 const rvX = (V, k) => { const t = V.content && V.content.x && V.content.x[k]; return t ? { exp: t } : null; };
