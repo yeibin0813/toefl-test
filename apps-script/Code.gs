@@ -159,6 +159,7 @@ const API = {
   // ---------- 라이팅 ----------
   getWriting(r) {
     checkCode_(r.code);
+    if (r.wrong) return { test: wrWrongTest_(r, openNow_(r)), showAnswers: false };
     const t = loadWr_(r.id), open = openNow_(r);
     if (!t || !wrOpen_(open, t.id)) throw new Error('지금은 열려 있지 않은 회차예요.');
     return { test: stripWr_(t), showAnswers: wrKeyOpen_(open, t.id) };
@@ -173,6 +174,7 @@ const API = {
   // 재배열만 채점한다. secs가 ['build']면 재배열만 푼 기록 (이메일·토론 글 없음). 이메일·토론 글은 기록에 남기고, 그 회차 해설지가 열려 있으면 정답·모범 답안·해설을 함께 돌려준다 (정답 공개 설정과 따로)
   submitWriting(r) {
     checkCode_(r.code);
+    if (r.wrong) return submitWrWrong_(r);
     const t = loadWr_(r.id);
     if (!t) throw new Error('회차를 찾을 수 없어요.');
     const a = r.answers || {}, rows = gradeWr_(t, a.build), score = rows.filter(x => x.ok).length, only = Array.isArray(r.secs) && r.secs.length === 1 && r.secs[0] === 'build';
@@ -290,16 +292,16 @@ const API = {
     const hidden = () => ({ result: Object.assign(rec, { hidden: true, score: null, total: Number(row[4]) || 0, parts: {}, rows: [] }), showAnswers: false, content: null });
     if (!recOpen_(rec, open)) return hidden();
     let rows = Array.isArray(d.rows) ? d.rows : [], cut = 0;
-    if (rec.practice && rec.practice.sec !== 'syn') {
+    if ((rec.practice && rec.practice.sec !== 'syn') || (rec.wr && rec.wr.wrong)) {
       const before = rows.length;
-      rows = rows.filter(x => rcOpen_(open, x.t));
+      rows = rows.filter(x => (rec.wr ? wrOpen_(open, x.t) : rcOpen_(open, x.t)));
       cut = before - rows.length;
       // 고른 회차가 지금 모두 닫혔으면 닫힌 회차 기록처럼 숨긴다
       if (!rows.length) return hidden();
       if (cut) rec.orig = { score: Number(row[3]) || 0, total: Number(row[4]) || 0 };
     }
     // 라이팅은 정답 공개 대신 그 회차 해설지가 열렸는지로 정답·모범 답안을 보여 준다
-    const show = rec.wr ? wrKeyOpen_(open, rec.wr.id) : open.showAnswers;
+    const show = rec.wr ? (rec.wr.wrong ? wrWrongShow_(open, rows) : wrKeyOpen_(open, rec.wr.id)) : open.showAnswers;
     const content = reviewContent_(rec, rows, open);
     if (!show) rows = rows.map(noAnswer_);
     const score = rows.filter(x => x.ok).length;
@@ -783,18 +785,20 @@ function synRow_(q, given, o) {
 const synItems_ = sets => sets.flatMap(s => s.questions.map(q => ({ k: s.t + '-' + s.mi + '-' + q.n, t: s.t, mi: s.mi, n: q.n, w: synWord_(q), c: q.c })));
 // 동의어 틀린 단어의 답 키: 내 동의어 모아 풀기 기록(오래된 것부터)에서 문항마다 마지막으로 고른 답이 틀린 것.
 // 답을 고르지 않은 문항은 세지 않는다. 다시 풀어 맞히면 목록에서 빠진다
-function synWrongKeys_(r) {
+const synWrongKeys_ = r => lastWrong_(r, info => info.practice && info.practice.sec === 'syn', y => y.k);
+// 내 기록(고른 종류, pick(회차 칸으로 읽은 기록 종류))에서 문항마다 마지막으로 낸 답이 틀린 문항의 키 (keyOf(줄, 기록 종류)). 답을 비운 문항은 세지 않는다
+function lastWrong_(r, pick, keyOf) {
   const who = who_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, last = {};
   if (n < 1) return [];
   const head = sheet.getRange(2, 1, n, 3).getValues(), cls = sheet.getRange(2, 16, n, 1).getValues(), mine = [];
   for (let i = 0; i < n; i++) {
     if (!mine_(who, head[i][1], cls[i][0])) continue;
-    const p = labelInfo_(head[i][2]).practice;
-    if (p && p.sec === 'syn') mine.push({ i, at: time_(head[i][0]) });
+    const info = labelInfo_(head[i][2]);
+    if (pick(info)) mine.push({ i, info, at: time_(head[i][0]) });
   }
   mine.sort((a, b) => a.at - b.at).forEach(x => {
     let d = null; try { d = JSON.parse(sheet.getRange(x.i + 2, 13).getValue()); } catch (e) {}
-    (d && Array.isArray(d.rows) ? d.rows : []).forEach(y => { if (y && y.k && String(y.given || '')) last[y.k] = !!y.ok; });
+    (d && Array.isArray(d.rows) ? d.rows : []).forEach(y => { const k = y && String(y.given || '') && keyOf(y, x.info); if (k) last[k] = !!y.ok; });
   });
   return Object.keys(last).filter(k => !last[k]);
 }
@@ -968,10 +972,11 @@ function validateWr_(t) {
   if (t.x != null && (typeof t.x !== 'object' || Array.isArray(t.x) || typeof t.x.build !== 'object')) throw new Error('TEST ' + t.id + ': 해설(x) 형식이 잘못됐어요.');
 }
 // 학생에게 보낼 문제: 재배열은 고정 조각과 빈칸 자리만 두고, 옮길 조각은 쓰지 않는 조각과 섞어 보낸다 (정답 순서가 드러나지 않게). 정답·모범 답안은 뺀다
+const mix_ = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const stripBuild_ = b => ({ n: b.n, ctx: b.ctx, slots: b.slots.map(x => (x.fixed ? { w: x.w, end: x.end } : { end: x.end })), bank: mix_(b.slots.filter(x => !x.fixed).map(x => x.w).concat(b.extra || [])) });
 function stripWr_(t) {
-  const mix = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   return { id: t.id, title: wrTitle_(t.id),
-    build: t.build.map(b => ({ n: b.n, ctx: b.ctx, slots: b.slots.map(x => (x.fixed ? { w: x.w, end: x.end } : { end: x.end })), bank: mix(b.slots.filter(x => !x.fixed).map(x => x.w).concat(b.extra || [])) })),
+    build: t.build.map(stripBuild_),
     email: { n: t.email.n, situation: t.email.situation, task: t.email.task },
     disc: { n: t.disc.n, prof: t.disc.prof, students: t.disc.students, question: t.disc.question } };
 }
@@ -990,6 +995,50 @@ function wrContent_(t, withModels, essays) {
   return { wr: { id: t.id, title: wrTitle_(t.id), build: t.build.map(b => ({ n: b.n, ctx: b.ctx })), x: withModels && t.x ? t.x : null,
     email: { situation: t.email.situation, task: t.email.task, model: withModels ? t.email.model : '' },
     disc: { prof: t.disc.prof, students: t.disc.students, question: t.disc.question, model: withModels ? t.disc.model : '' } }, essays: essays || {} };
+}
+
+// ---------- 재배열 틀린 문제 다시 풀기 ----------
+// 내 라이팅 기록(틀린 문제 다시 풀기 기록 포함)에서 마지막으로 낸 답이 틀린 재배열 문항을, 지금 열린 회차 것만 모아 섞어 푼다.
+// 문항 키는 "회차-번호". 기록은 wr: { id: 0, title: WR_WRONG_TITLE, wrong: true }, secs: ['build'], 줄마다 t(회차)가 붙는다
+const WR_WRONG_TITLE = '틀린 문제';
+const wrWrongKeys_ = r => lastWrong_(r, info => info.wr, (y, info) => y.kind === 'b' && (y.t != null ? y.t : info.wr.id) + '-' + y.n);
+// "회차-번호" 키 → { t, n, b(문제), w(회차) }. 없는 문항·닫힌 회차는 뺀다
+function wrItems_(keys, open) {
+  const byT = {}, out = [], seen = new Set();
+  keys.forEach(k => {
+    const m = /^(\d+)-(\d+)$/.exec(String(k)); if (!m || seen.has(m[0])) return; seen.add(m[0]);
+    const t = +m[1], n = +m[2], w = t in byT ? byT[t] : (byT[t] = loadWr_(t)), b = w && w.build.find(x => x.n === n);
+    if (b && wrOpen_(open, t)) out.push({ k: m[0], t, n, b, w });
+  });
+  return out;
+}
+function wrWrongTest_(r, open) {
+  const items = mix_(wrItems_(wrWrongKeys_(r), open));
+  if (!items.length) throw new Error('다시 풀 재배열 틀린 문제가 없어요. 지금 열린 회차에서 틀린 문항만 모아요.');
+  return { id: 0, title: WR_WRONG_TITLE, wrong: true, build: items.map((x, i) => Object.assign(stripBuild_(x.b), { n: i + 1, k: x.k, t: x.t })) };
+}
+// 채점: keys는 받은 문항 키 (답을 비운 문항도 틀림으로 센다), answers.build는 { 키: [빈칸 순서대로 고른 조각] }
+function submitWrWrong_(r) {
+  const a = r.answers || {}, build = a.build && typeof a.build === 'object' ? a.build : {}, open = openNow_(r);
+  const items = wrItems_((Array.isArray(r.keys) ? r.keys : Object.keys(build)).slice(0, 300), open);
+  if (!items.length) throw new Error('채점할 문항이 없어요. 회차가 닫혔을 수 있어요.');
+  const rows = items.map(x => Object.assign(gradeWr_({ build: [x.b] }, { [x.n]: build[x.k] })[0], { k: x.k, t: x.t })), score = rows.filter(x => x.ok).length;
+  const rec = {
+    id: newId_(), name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, wr: { id: 0, title: WR_WRONG_TITLE, wrong: true }, secs: ['build'], module: null, limit: 0,
+    finishedAt: Date.now(), used: (r.used || []).map(Number), score, total: rows.length, parts: { build: [score, rows.length] }, rows
+  };
+  const out = saveResult_(rec, r.attempt, true, wrWrongShow_(open, rows));
+  if (!out.result.hidden) out.content = wrWrongContent_(rows, open);
+  return out;
+}
+// 정답은 문항이 나온 회차의 해설지가 모두 열렸을 때만
+const wrWrongShow_ = (open, rows) => rows.every(x => wrKeyOpen_(open, x.t));
+// 다시 보기: 문항마다 앞 문장과 (그 회차 해설지가 열렸으면) 해설. open이 없으면 관리자 화면
+function wrWrongContent_(rows, open) {
+  const items = wrItems_(rows.map(x => x.k), open || { wr: { has: () => true } }), by = {};
+  items.forEach(x => { by[x.k] = x; });
+  return { wr: { id: 0, title: WR_WRONG_TITLE, x: null, email: null, disc: null,
+    build: rows.map((y, i) => { const x = by[y.k]; return { n: i + 1, k: y.k, ctx: x ? x.b.ctx : '', x: x && (!open || wrKeyOpen_(open, x.t)) && x.w.x && x.w.x.build ? x.w.x.build[x.n] || '' : '' }; }) }, essays: {} };
 }
 
 // ---------- 리스닝 문제 ----------
@@ -1132,6 +1181,7 @@ function reviewContent_(rec, rows, open) {
     return { sp: { id: rec.sp.id, title: rec.sp.title, lnr: { situation: '', items: only('sl') }, iv: { situation: '', items: only('si') } } };
   }
   if (rec.wr) {
+    if (rec.wr.wrong) return wrWrongContent_(rows, open);
     const t = loadWr_(rec.wr.id);
     return t ? wrContent_(t, !open || wrKeyOpen_(open, t.id), rec.essays || {}) : null;
   }
@@ -1342,6 +1392,7 @@ function time_(v) { return v instanceof Date ? v.getTime() : Number(v) || 0; }
 function labelInfo_(label) {
   const s = String(label == null ? '' : label).trim(), out = { testId: null, module: null, practice: null, lc: null, secs: null, wr: null, voc: null, sp: null };
   let m;
+  if (s === '라이팅 ' + WR_WRONG_TITLE + ' (재배열)') return Object.assign(out, { wr: { id: 0, title: WR_WRONG_TITLE, wrong: true }, secs: ['build'] });
   if ((m = s.match(/^라이팅 (NEW TOEFL 3 TEST (\d+))( \(재배열\))?$/))) return Object.assign(out, { wr: { id: +m[2], title: m[1] }, secs: m[3] ? ['build'] : null });
   if ((m = s.match(/^구문단어 (\d+) · (.+)$/))) return Object.assign(out, { voc: { id: +m[1], title: m[2] } });
   if ((m = s.match(/^스피킹 (NEW TOEFL 3 TEST (\d+))(?: \((Listen and Repeat|Take an Interview)\))?$/))) return Object.assign(out, { sp: { id: +m[2], title: m[1] }, secs: m[3] ? [m[3] === 'Listen and Repeat' ? 'lnr' : 'iv'] : null });
@@ -1367,7 +1418,7 @@ function labelInfo_(label) {
 // 모아 풀기는 낼 때 열린 회차(동의어는 모든 회차)만 채점하므로 점수는 보여 준다 (문항은 myResult가 지금 열린 회차 것만 보낸다).
 function recOpen_(info, open) {
   if (info.practice) return true;
-  if (info.wr) return wrOpen_(open, info.wr.id);
+  if (info.wr) return info.wr.wrong || wrOpen_(open, info.wr.id);  // 틀린 문제 다시 풀기는 모아 풀기처럼 (문항은 myResult가 열린 회차 것만)
   if (info.voc) return vocOpen_(open, info.voc.id);
   if (info.sp) return spOpen_(open, info.sp.id);
   if (info.testId != null) return !open.rc || open.rc.has(Number(info.testId));
