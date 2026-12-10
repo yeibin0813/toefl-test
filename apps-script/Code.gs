@@ -232,8 +232,12 @@ const API = {
     if (!t) throw new Error('회차를 찾을 수 없어요.');
     // 다시 보내기(같은 응시 ID)면 녹음을 또 저장하지 않고 처음 결과를 돌려준다
     const att = String(r.attempt || '').replace(/[^\w-]/g, '').slice(0, 40), prev = att && CacheService.getScriptCache().get('att:' + att);
-    if (prev) { const o = JSON.parse(prev); if (!o.result.hidden) o.content = spContent_(t, o.showAnswers); return o; }
     const sec = Array.isArray(r.secs) && r.secs.length === 1 && ['lnr', 'iv'].includes(r.secs[0]) ? r.secs[0] : null;
+    if (prev) {
+      const o = sameAttempt_(JSON.parse(prev), { name: clip_(r.name, 60), cls: clip_(r.cls, 60), sp: { id: t.id }, secs: sec ? [sec] : null });
+      if (!o.result.hidden) o.content = spContent_(t, o.showAnswers);
+      return o;
+    }
     const items = spItems_(t).filter(x => !sec || x.kind === (sec === 'lnr' ? 'sl' : 'si'));
     const recs = spRecs_(t, r.recs, items), rows = items.map(x => ({ k: x.k, kind: x.kind, n: x.n, ok: !!recs[x.k] }));
     // diag: 기기·녹음 형식·파일 크기 기록 (녹음이 안 될 때 원인을 보려고 녹음 파일에만 둔다)
@@ -828,8 +832,8 @@ function allWr_() {
   for (let i = 1; i < rows.length; i++) { try { out.push(JSON.parse(rows[i][3])); } catch (e) {} }
   return out.sort((a, b) => a.id - b.id);
 }
-function loadWr_(id) {
-  const rows = sheet_(SH.wr).getDataRange().getValues();
+function loadWr_(id, rows) {
+  rows = rows || sheet_(SH.wr).getDataRange().getValues();
   for (let i = 1; i < rows.length; i++) if (String(rows[i][0]) === String(id)) { try { return JSON.parse(rows[i][3]); } catch (e) { return null; } }
   return null;
 }
@@ -1001,26 +1005,31 @@ function wrContent_(t, withModels, essays) {
 // 내 라이팅 기록(틀린 문제 다시 풀기 기록 포함)에서 마지막으로 낸 답이 틀린 재배열 문항을, 지금 열린 회차 것만 모아 섞어 푼다.
 // 문항 키는 "회차-번호". 기록은 wr: { id: 0, title: WR_WRONG_TITLE, wrong: true }, secs: ['build'], 줄마다 t(회차)가 붙는다
 const WR_WRONG_TITLE = '틀린 문제';
+// 한 번에 내는 문항 수 (41초씩 20분쯤). 남은 문항은 여전히 틀린 문항이라 다음에 나온다. 기록 한 줄이 시트 칸 하나(5만 자)를 넘지 않게도 막는다
+const WR_WRONG_MAX = 30;
 const wrWrongKeys_ = r => lastWrong_(r, info => info.wr, (y, info) => y.kind === 'b' && (y.t != null ? y.t : info.wr.id) + '-' + y.n);
-// "회차-번호" 키 → { t, n, b(문제), w(회차) }. 없는 문항·닫힌 회차는 뺀다
+// "회차-번호" 키 → { t, n, b(문제), w(회차) }. 없는 문항·닫힌 회차는 뺀다. 닫힌 회차는 읽지 않고, 라이팅 시트는 한 번만 읽는다
 function wrItems_(keys, open) {
   const byT = {}, out = [], seen = new Set();
+  let rows = null;
   keys.forEach(k => {
-    const m = /^(\d+)-(\d+)$/.exec(String(k)); if (!m || seen.has(m[0])) return; seen.add(m[0]);
-    const t = +m[1], n = +m[2], w = t in byT ? byT[t] : (byT[t] = loadWr_(t)), b = w && w.build.find(x => x.n === n);
-    if (b && wrOpen_(open, t)) out.push({ k: m[0], t, n, b, w });
+    const m = /^(\d+)-(\d+)$/.exec(String(k)); if (!m) return;
+    const t = +m[1], n = +m[2], key = t + '-' + n;  // "01-1"처럼 같은 문항을 다르게 쓴 키는 하나로
+    if (seen.has(key) || !wrOpen_(open, t)) return; seen.add(key);
+    const w = t in byT ? byT[t] : (byT[t] = loadWr_(t, rows = rows || sheet_(SH.wr).getDataRange().getValues())), b = w && w.build.find(x => x.n === n);
+    if (b) out.push({ k: key, t, n, b, w });
   });
   return out;
 }
 function wrWrongTest_(r, open) {
-  const items = mix_(wrItems_(wrWrongKeys_(r), open));
+  const items = mix_(wrItems_(wrWrongKeys_(r), open)).slice(0, WR_WRONG_MAX);
   if (!items.length) throw new Error('다시 풀 재배열 틀린 문제가 없어요. 지금 열린 회차에서 틀린 문항만 모아요.');
   return { id: 0, title: WR_WRONG_TITLE, wrong: true, build: items.map((x, i) => Object.assign(stripBuild_(x.b), { n: i + 1, k: x.k, t: x.t })) };
 }
 // 채점: keys는 받은 문항 키 (답을 비운 문항도 틀림으로 센다), answers.build는 { 키: [빈칸 순서대로 고른 조각] }
 function submitWrWrong_(r) {
   const a = r.answers || {}, build = a.build && typeof a.build === 'object' ? a.build : {}, open = openNow_(r);
-  const items = wrItems_((Array.isArray(r.keys) ? r.keys : Object.keys(build)).slice(0, 300), open);
+  const items = wrItems_((Array.isArray(r.keys) ? r.keys : Object.keys(build)).slice(0, 300), open).slice(0, WR_WRONG_MAX);
   if (!items.length) throw new Error('채점할 문항이 없어요. 회차가 닫혔을 수 있어요.');
   const rows = items.map(x => Object.assign(gradeWr_({ build: [x.b] }, { [x.n]: build[x.k] })[0], { k: x.k, t: x.t })), score = rows.filter(x => x.ok).length;
   const rec = {
@@ -1028,7 +1037,7 @@ function submitWrWrong_(r) {
     finishedAt: Date.now(), used: (r.used || []).map(Number), score, total: rows.length, parts: { build: [score, rows.length] }, rows
   };
   const out = saveResult_(rec, r.attempt, true, wrWrongShow_(open, rows));
-  if (!out.result.hidden) out.content = wrWrongContent_(rows, open);
+  if (!out.result.hidden) out.content = wrWrongContent_(out.result.rows, open);
   return out;
 }
 // 정답은 문항이 나온 회차의 해설지가 모두 열렸을 때만
@@ -1328,7 +1337,15 @@ function saveResult_(rec, attempt, open, show) {
     appendResult_(rec);
     if (att) { try { cache.put('att:' + att, JSON.stringify(out), 21600); } catch (e) {} }
   });
-  return prev ? JSON.parse(prev) : out;
+  return prev ? sameAttempt_(JSON.parse(prev), rec) : out;
+}
+// 같은 응시 ID로 다시 보내면 처음 결과를 돌려주는데, 같은 학생·같은 종류·같은 회차·같은 부분일 때만.
+// 다른 회차 이름으로 보내면 부르는 쪽이 그 회차 문제·정답을 붙여 돌려주게 되므로 막는다
+const attKey_ = x => JSON.stringify([x.name || '', x.cls || '', x.testId == null ? null : x.testId, x.module == null ? null : x.module, x.wr ? x.wr.id : null, x.sp ? x.sp.id : null,
+  x.lc ? x.lc.id : null, x.voc ? x.voc.id : null, x.practice ? x.practice.sec : null, x.secs || null]);
+function sameAttempt_(prev, rec) {
+  if (!prev || !prev.result || attKey_(prev.result) !== attKey_(rec)) throw new Error('이미 다른 답안에 쓴 제출이에요. 화면을 새로 고친 뒤 다시 풀어 주세요.');
+  return prev;
 }
 // 결과 시트에 한 줄 쓴다. 부르는 쪽(saveResult_)이 잠근 상태에서 부른다.
 function appendResult_(rec) {
