@@ -75,7 +75,7 @@ const API = {
     const open = openNow_(r), all = allTests_(), tests = all.filter(t => !isTpo_(t.id));
     return { tests: tests.filter(t => rcOpen_(open, t.id)).map(testSummary_), tpo: all.filter(t => isTpo_(t.id)).map(testSummary_), synAll: synAll_(tests), lcTests: allLc_().filter(t => lcOpen_(open, t)).map(lcSummary_),
       wrTests: allWr_().filter(t => wrOpen_(open, t.id)).map(wrSummary_), wrKeys: allWr_().filter(t => wrKeyOpen_(open, t.id)).map(wrSummary_),
-      vocSets: allVoc_().filter(v => vocOpen_(open, v.id)).map(vocSummary_), spTests: allSp_().filter(t => spOpen_(open, t.id)).map(spSummary_) };
+      vocSets: allVoc_().filter(v => vocOpen_(open, v.id)).map(vocSummary_), spTests: allSp_().filter(t => spOpen_(open, t.id)).map(spSummary_), pa: !!paConf_() };
   },
   getTest(r) {
     checkCode_(r.code);
@@ -228,10 +228,10 @@ const API = {
   // 학생에게는 상황 글과 답하는 시간만 보낸다 (따라 말할 문장·예시 답안은 제출한 뒤 정답 공개일 때만)
   getSpeaking(r) {
     checkCode_(r.code);
-    if (r.wrong) return { test: spWrongTest_(r, openNow_(r)), showAnswers: false };
+    if (r.wrong) return { test: spWrongTest_(r, openNow_(r)), showAnswers: false, pa: !!paConf_() };
     const t = loadSp_(r.id), open = openNow_(r);
     if (!t || !spOpen_(open, t.id)) throw new Error('지금은 열려 있지 않은 회차예요.');
-    return { test: stripSp_(t), showAnswers: open.showAnswers };
+    return { test: stripSp_(t), showAnswers: open.showAnswers, pa: !!paConf_() };
   },
   // 그림·음성·인터뷰 영상·삐 소리 묶음 ({ id, clips: { "q1.mp3": base64, "img1.jpg": ..., "q8.mp4": ..., "beep.mp3": ... } })
   getSpPack(r) {
@@ -258,6 +258,7 @@ const API = {
     const items = spItems_(t).filter(x => !sec || x.kind === (sec === 'lnr' ? 'sl' : 'si'));
     const recs = spRecs_(t, r.recs, items), heard = spHeard_(r.heard);
     const rows = items.map(x => lnrRow_({ k: x.k, kind: x.kind, n: x.n, ok: !!recs[x.k] }, x.kind === 'sl' && t.lnr.items.find(i => i.n === x.n), heard[x.k]));
+    paRows_(rows, Object.fromEntries(t.lnr.items.map(i => ['l-' + i.n, i.script])), r.wav);  // 발음·억양·유창성 (Azure 키가 있을 때만)
     // diag: 기기·녹음 형식·파일 크기 기록 (녹음이 안 될 때 원인을 보려고 녹음 파일에만 둔다)
     const diag = r.diag && typeof r.diag === 'object' ? clip_(JSON.stringify(r.diag), 4000) : '';
     const id = newId_(), file = spRecFolder_().createFile(id + '.json', JSON.stringify({ id, clips: recs, diag }), 'application/json');
@@ -334,7 +335,7 @@ const API = {
   // 스피킹은 Listen and Repeat만 (인터뷰는 채점하지 않는다): 문장 길이별 정답률(stats.sp)과 지금 틀린 문장(sp, 「틀린 문장 다시 풀기」와 같은 목록). 문장 키 "회차-번호"
   myWrong(r) {
     checkCode_(r.code);
-    const who = who_(r), open = openNow_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, tally = {}, spTally = {};
+    const who = who_(r), open = openNow_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, tally = {}, spTally = {}, paTally = {};
     if (n > 0) {
       const head = sheet.getRange(2, 2, n, 2).getValues(), cls = sheet.getRange(2, 16, n, 1).getValues(), at = sheet.getRange(2, 1, n, 1).getValues();
       for (let i = 0; i < n; i++) {
@@ -347,8 +348,16 @@ const API = {
           // last는 낸 시각이 가장 늦은 기록의 것 (시트가 정렬돼 있을 수 있다)
           const when = time_(at[i][0]);
           d.rows.forEach(x => {
-            if (x.kind !== 'sl' || (x.ok && x.m == null)) return;
-            const k = (x.t != null ? x.t : info.sp && info.sp.id) + '-' + (x.sn != null ? x.sn : x.n), c = spTally[k] || (spTally[k] = { wrong: 0, seen: 0 });
+            if (x.kind !== 'sl') return;
+            const k = (x.t != null ? x.t : info.sp && info.sp.id) + '-' + (x.sn != null ? x.sn : x.n);
+            // 발음·억양·유창성: 점수가 있는 기록을 모두 더하고, 문장마다 가장 늦게 낸 기록의 점수를 둔다
+            if (x.pa) {
+              const q = paTally[k] || (paTally[k] = { sum: [0, 0, 0], n: [0, 0, 0] });
+              PA_KEYS.forEach((s, j) => { if (x.pa[s] != null) { q.sum[j] += x.pa[s]; q.n[j]++; } });
+              if (when >= (q.at || 0)) { q.at = when; q.last = x.pa; }
+            }
+            if (x.ok && x.m == null) return;
+            const c = spTally[k] || (spTally[k] = { wrong: 0, seen: 0 });
             c.seen++; if (lnrWrong_(x)) c.wrong++;
             if (when >= (c.at || 0)) { c.at = when; c.last = x.ok ? { heard: String(x.heard || ''), m: x.m } : { none: true }; }
           });
@@ -404,7 +413,7 @@ const API = {
       }));
     });
     // 스피킹: 열린 회차의 문장만. 길이는 대본 단어 수로 짧은(8 이하)·중간(9~11)·긴(12 이상) 문장
-    const spIds = [...new Set(Object.keys(spTally).map(k => k.split('-')[0]))].filter(id => spOpen_(open, id)), spTests = spById_(spIds), spLen = {};
+    const spIds = [...new Set(Object.keys(spTally).concat(Object.keys(paTally)).map(k => k.split('-')[0]))].filter(id => spOpen_(open, id)), spTests = spById_(spIds), spLen = {};
     Object.keys(spTests).forEach(id => ((spTests[id].lnr || {}).items || []).forEach(it => { spLen[id + '-' + it.n] = lnrWords_(it.script).length; }));
     stats.sp = {};
     Object.keys(spTally).forEach(k => {
@@ -415,7 +424,17 @@ const API = {
       const p = k.split('-'), c = spTally[k] || { wrong: 0, seen: 0 };
       return { k, t: Number(p[0]), n: Number(p[1]), title: spTitle_(p[0]), words: spLen[k], wrong: c.wrong, seen: c.seen, last: c.last || null };
     }).sort((a, b) => b.wrong - a.wrong || a.t - b.t || a.n - b.n);
-    return { stats, groups, sp, showAnswers: open.showAnswers };
+    // 발음·억양·유창성: 열린 회차 문장의 [점수 합, 점수 수]와, 마지막 점수 가운데 하나라도 PA_LOW 아래인 문장 (가장 낮은 것부터 10개)
+    stats.pa = {};
+    const paLow = [];
+    Object.keys(paTally).forEach(k => {
+      if (spLen[k] == null) return;
+      const q = paTally[k], kp = k.split('-'), lo = Math.min(...PA_KEYS.map(s => (q.last[s] == null ? 101 : q.last[s])));
+      PA_KEYS.forEach((s, j) => { if (q.n[j]) { const st = stats.pa[s] || (stats.pa[s] = [0, 0]); st[0] += q.sum[j]; st[1] += q.n[j]; } });
+      if (lo < PA_LOW) paLow.push({ k, t: Number(kp[0]), n: Number(kp[1]), title: spTitle_(kp[0]), a: q.last.a, p: q.last.p, f: q.last.f, lo });
+    });
+    paLow.sort((a, b) => a.lo - b.lo || a.t - b.t || a.n - b.n);
+    return { stats, groups, sp, pa: paLow.slice(0, 10), paOn: !!paConf_(), showAnswers: open.showAnswers };
   },
   // 틀린 문제 다시 푼 답 채점 (기록은 남기지 않는다). answers: { 문항 키: 답 }. 정답·해설은 정답 공개일 때만
   checkWrong(r) {
@@ -951,6 +970,76 @@ function lnrRow_(row, item, heard) {
   return row;
 }
 
+// ---------- 발음 평가 (Microsoft Azure Speech, Pronunciation Assessment) ----------
+// 스크립트 속성 AZURE_SPEECH_KEY(키)와 AZURE_SPEECH_REGION(지역, 예: koreacentral)이 있으면 따라 말하기 문장마다 발음·억양·유창성을 0~100점으로 매긴다.
+// 학생 브라우저가 녹음을 16kHz 모노 WAV로 바꿔 함께 낸다 (wav: { "l-번호": base64 }). WAV는 채점에만 쓰고 저장하지 않는다. 문장(대본)은 서버에서만 쓴다.
+// 줄에 pa: { a: 발음(AccuracyScore), p: 억양(ProsodyScore: 강세·높낮이·리듬), f: 유창성(FluencyScore: 단어 사이 끊김) }. 받지 못한 점수는 null
+// 브라우저 음성 인식이 없던 문장(휴대폰)은 Azure가 들은 말로 일치율(m)도 매긴다. 채점이 실패해도 제출은 그대로 된다.
+const PA_KEYS = ['a', 'p', 'f'];
+const PA_LOW = 70;  // 약점 분석에서 이 점수 아래를 낮은 점수로 본다 (Azure는 단어 정확도 60 아래를 잘못 발음한 단어로 친다)
+function paConf_() {
+  const p = PropertiesService.getScriptProperties(), key = String(p.getProperty('AZURE_SPEECH_KEY') || '').trim(), region = String(p.getProperty('AZURE_SPEECH_REGION') || '').trim().toLowerCase();
+  return key && /^[a-z0-9]+$/.test(region) ? { key, region } : null;
+}
+// 받은 WAV 다듬기: 따라 말하기 키만, 16kHz·모노·16비트 WAV 머리가 있고 30초(약 1MB) 안인 것만 (바이트 배열로)
+function spWav_(raw) {
+  const out = {};
+  Object.keys(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).slice(0, 20).forEach(k => {
+    const v = raw[k];
+    if (!/^l-\d{1,2}$/.test(k) || typeof v !== 'string' || v.length < 100 || v.length > 1300000) return;
+    let b; try { b = Utilities.base64Decode(v); } catch (e) { return; }
+    const tag = i => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]), u16 = i => (b[i] & 255) | (b[i + 1] & 255) << 8;
+    if (b.length > 44 && tag(0) === 'RIFF' && tag(8) === 'WAVE' && u16(22) === 1 && u16(24) === 16000 && u16(26) === 0 && u16(34) === 16) out[k] = b;
+  });
+  return out;
+}
+// rows의 따라 말하기 줄을 채점한다. scripts: { "l-번호": 문장 }
+function paRows_(rows, scripts, rawWav) {
+  const conf = paConf_(); if (!conf) return;
+  const end = Date.now() + 90000;  // 채점은 90초까지만 (Azure가 멈춰도 제출은 6분 실행 한도 안에 저장되게). 넘으면 남은 문장은 점수 없이
+  const wav = spWav_(rawWav), jobs = rows.filter(x => x.kind === 'sl' && x.ok && wav[x.k] && scripts[x.k]);
+  if (!jobs.length) return;
+  const url = 'https://' + conf.region + '.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US&format=detailed';
+  const req = x => ({ url, method: 'post', contentType: 'audio/wav; codecs=audio/pcm; samplerate=16000', payload: wav[x.k], muteHttpExceptions: true,
+    headers: { 'Ocp-Apim-Subscription-Key': conf.key, Accept: 'application/json',
+      'Pronunciation-Assessment': Utilities.base64Encode(JSON.stringify({ ReferenceText: scripts[x.k], GradingSystem: 'HundredMark', Granularity: 'Word', Dimension: 'Comprehensive', EnableMiscue: 'True', EnableProsodyAssessment: 'True' }), Utilities.Charset.UTF_8) } });
+  // 한꺼번에 보내고, 무료 등급(동시에 1건만)처럼 429·5xx로 돌아온 것은 1초 쉬고 하나씩 두 번까지 다시
+  let res = [];
+  try { res = UrlFetchApp.fetchAll(jobs.map(req)); } catch (e) { console.warn('Azure 발음 평가: ' + e.message); }
+  jobs.forEach((x, i) => {
+    let r = res[i] || null;
+    for (let t = 0; t < 2 && (!r || r.getResponseCode() === 429 || r.getResponseCode() >= 500) && Date.now() < end; t++) {
+      Utilities.sleep(1000);
+      try { r = UrlFetchApp.fetch(url, req(x)); } catch (e) { r = null; }
+    }
+    if (r && r.getResponseCode() !== 200) console.warn('Azure 발음 평가 응답 ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
+    paApply_(x, r && r.getResponseCode() === 200 ? r.getContentText() : null, scripts[x.k]);
+  });
+}
+// Azure 응답 한 건을 줄에 적는다 (점수는 NBest[0]에 바로 있다. SDK 형식이면 PronunciationAssessment 안)
+function paApply_(x, txt, script) {
+  let j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) {}
+  if (!j) return;
+  if (j.RecognitionStatus === 'NoMatch' || j.RecognitionStatus === 'InitialSilenceTimeout') { if (x.m == null) { x.heard = ''; x.m = 0; } return; }  // 말소리가 없었다
+  const nb = j.RecognitionStatus === 'Success' && Array.isArray(j.NBest) && j.NBest[0]; if (!nb) return;
+  const s = nb.PronunciationAssessment || nb, sc = v => (typeof v === 'number' && isFinite(v) ? Math.round(Math.max(0, Math.min(100, v))) : null);
+  const pa = { a: sc(s.AccuracyScore), p: sc(s.ProsodyScore), f: sc(s.FluencyScore) };
+  if (PA_KEYS.every(k => pa[k] == null)) return;
+  x.pa = pa;
+  // 일치율은 Azure가 준 글 모양(말한 그대로·숫자로 쓴 것·보이는 글) 가운데 가장 잘 맞는 것으로: 대본이 "7:45"든 "seven"이든
+  if (x.m == null) { x.heard = String(nb.Display || nb.Lexical || '').trim().slice(0, 300); x.m = Math.max(...[nb.Lexical, nb.ITN, nb.Display].map(t => lnrMatch_(script, t || '') || 0)); }
+}
+// 편집기에서 한 번 실행하세요: 외부 연결 권한을 받고, 키·지역이 맞는지 짧은 예시 음성(apps-script/pa-check.wav, 컴퓨터 음성)으로 확인한다
+const PA_CHECK = { url: 'https://raw.githubusercontent.com/yeibin0813/toefl-test/main/apps-script/pa-check.wav', text: 'Please return your library books by Friday afternoon.' };
+function azureCheck() {
+  if (!paConf_()) throw new Error('프로젝트 설정 → 스크립트 속성에 AZURE_SPEECH_KEY와 AZURE_SPEECH_REGION을 넣어 주세요.');
+  const row = { k: 'l-1', kind: 'sl', ok: true };
+  paRows_([row], { 'l-1': PA_CHECK.text }, { 'l-1': Utilities.base64Encode(UrlFetchApp.fetch(PA_CHECK.url).getContent()) });
+  if (!row.pa) throw new Error('채점 결과를 받지 못했어요. 위 실행 로그의 Azure 응답 코드를 확인해 주세요 (401이면 키, 404면 지역이 틀린 것).');
+  Logger.log('발음 ' + row.pa.a + ' · 억양 ' + (row.pa.p == null ? '없음' : row.pa.p) + ' · 유창성 ' + row.pa.f + ' · 들은 말: ' + row.heard);
+  return row;
+}
+
 // ---------- 스피킹 틀린 문제 다시 풀기 (Listen and Repeat) ----------
 // 내 스피킹 기록에서 마지막에 틀린(녹음이 없거나 일치율이 낮은) 따라 말하기 문장을, 지금 열린 회차 것만 모아 한 번에 7문장까지 섞어 푼다.
 // 문항 키는 "회차-번호". 푸는 화면에서는 1~7번으로 보이고, 기록 줄에는 원래 회차(t)·번호(sn)가 있다. 기록 이름 "스피킹 틀린 문제 (Listen and Repeat)"
@@ -1005,6 +1094,7 @@ function submitSpWrong_(r) {
   if (!items.length) throw new Error('다시 풀 문제가 없어요. 화면을 새로 고친 뒤 다시 시작해 주세요.');
   const recs = spRecs_(null, r.recs, items.map(it => ({ k: 'l-' + it.pos }))), heard = spHeard_(r.heard);
   const rows = items.map(it => lnrRow_({ k: 'l-' + it.pos, kind: 'sl', n: it.pos, t: it.t, sn: it.n, ok: !!recs['l-' + it.pos] }, it.x, heard['l-' + it.pos]));
+  paRows_(rows, Object.fromEntries(items.map(it => ['l-' + it.pos, it.x && it.x.script])), r.wav);
   const diag = r.diag && typeof r.diag === 'object' ? clip_(JSON.stringify(r.diag), 4000) : '';
   const id = newId_(), file = spRecFolder_().createFile(id + '.json', JSON.stringify({ id, clips: recs, diag }), 'application/json');
   const score = rows.filter(x => x.ok).length;
@@ -1474,7 +1564,7 @@ function blankOk_(b, raw) {
 // 닫힌 회차(open이 false)면 점수·맞고 틀린 것도 돌려주지 않는다. 맞고 틀린 것만 보여도 A~D를 바꿔 내 보며 정답을 알아낼 수 있어서다.
 // attempt(학생 기기에서 만든 응시 ID)가 같은 제출이 다시 오면(다시 보내기) 새로 기록하지 않고 처음 결과를 돌려준다.
 // 정답 공개가 꺼졌을 때 학생에게 보내는 채점 줄: 정답(correct·full·cw)은 빼고 내 답과 맞았는지, 동의어 보기 순서(o)와 고른 단어(gw)만
-const noAnswer_ = x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, w: x.w, given: x.given, ok: x.ok, o: x.o, gw: x.gw, sn: x.sn, heard: x.heard, m: x.m });
+const noAnswer_ = x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, w: x.w, given: x.given, ok: x.ok, o: x.o, gw: x.gw, sn: x.sn, heard: x.heard, m: x.m, pa: x.pa });
 // show를 주면 정답 공개 설정 대신 그것으로 정답을 보여 줄지 정한다 (라이팅: 그 회차 해설지가 열렸는지)
 function saveResult_(rec, attempt, open, show) {
   const att = String(attempt || '').replace(/[^\w-]/g, '').slice(0, 40), cache = CacheService.getScriptCache();
