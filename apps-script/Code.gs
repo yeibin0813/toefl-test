@@ -17,6 +17,20 @@ const LC_TYPE_NAME = { response: 'Best Response', conversation: 'Conversation', 
 const SP_SEC_NAME = { lnr: 'Listen and Repeat', iv: 'Take an Interview' };  // 스피킹 한 섹션만 푼 기록의 이름
 const RC_SEC_NAME = { words: 'Complete the Words', daily: 'Daily Life', academic: 'Academic Passage' };
 const rcSecOf_ = set => (set.type === 'words' ? 'words' : /academic/i.test(set.kind || '') ? 'academic' : 'daily');
+// 리딩 문제 유형 (약점 분석): 문제 글로 가른다. main 주제·목적, detail 세부 내용, infer 추론, vocab 어휘, not NOT·EXCEPT, purpose 의도·구조, insert 문장 넣기, sentence 문장 고르기
+function rqType_(q) {
+  const s = String(q.q || '');
+  if (q.insert) return 'insert';
+  if (/closest in meaning|most nearly means|could best be replaced/i.test(s)) return 'vocab';
+  if (/\bNOT\b|\bEXCEPT\b/.test(s)) return 'not';
+  if (/(purpose|function|role) of (the |this )?(\w+ )?paragraph|relation(ship)? between (the )?(\w+ )?(sentence|paragraph)|how is the (passage|article) organi[sz]ed|organi[sz]ation of the|passage.s organi[sz]ation/i.test(s)) return 'purpose';
+  if (/main (idea|topic|point|purpose|function|focus)|mainly about|primar(y|ily) (focus|purpose|about|concerned)|(central|primary) (idea|aim)|general aim|best title|accurate summary|summari[sz]es (the )?(main|passage|article|post|e-?mail)|purpose of (the|this) (e-?mail|notice|letter|post|message|announcement|article|form|advertisement|ad|text|memo|flyer|poster|web ?page|review|sign|passage|chain|schedule|document|instructions|excerpt)/i.test(s)) return 'main';
+  if (/^\W*(\d+\.\s*)?(why (does|did|do) the (author|writer|passage|article|post)\b|(the )?(author|writer|passage|article|post) (mentions?|discuss(es)?|cites?|notes?|refers? to|brings? up|describes?|uses?|includes?)\b.*\b(primarily to|in order to|to (explain|illustrate|show|emphasize|demonstrate|support|introduce|highlight|contrast|provide|indicate))\b)/i.test(s)) return 'purpose';
+  if (/\bwhy (does|did|do) [\w.'’ ]{1,40}? (mention|ask|discuss|cite|refer to|bring up)\b|\bmentions?\b.*\b(primarily to|in order to|is to)\b/i.test(s)) return 'purpose';
+  if (/infer|impl(y|ied|ies)|suggest|\blikely\b|probably|conclude|\bmeans? (that|to)\b|\bmean by\b/i.test(s)) return 'infer';
+  if (/^\W*(\d+\.\s*)?identify the sentence/i.test(s)) return 'sentence';
+  return 'detail';
+}
 // 모아 풀기 섹션과 기록 이름 ("빈칸 TEST 1-10", "Daily Life TEST 1-10", "Academic TEST 1-10", "동의어 TEST 1-10"). sec가 없으면 빈칸이다 (예전 기록)
 // 동의어(syn)는 섹션이 아니라 문제 유형: 모든 리딩 지문에서 "closest in meaning" 문제만 고른다
 const PRAC_NAME = { words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' };
@@ -214,6 +228,7 @@ const API = {
   // 학생에게는 상황 글과 답하는 시간만 보낸다 (따라 말할 문장·예시 답안은 제출한 뒤 정답 공개일 때만)
   getSpeaking(r) {
     checkCode_(r.code);
+    if (r.wrong) return { test: spWrongTest_(r, openNow_(r)), showAnswers: false };
     const t = loadSp_(r.id), open = openNow_(r);
     if (!t || !spOpen_(open, t.id)) throw new Error('지금은 열려 있지 않은 회차예요.');
     return { test: stripSp_(t), showAnswers: open.showAnswers };
@@ -221,6 +236,7 @@ const API = {
   // 그림·음성·인터뷰 영상·삐 소리 묶음 ({ id, clips: { "q1.mp3": base64, "img1.jpg": ..., "q8.mp4": ..., "beep.mp3": ... } })
   getSpPack(r) {
     checkCode_(r.code);
+    if (r.wrong) return { rawPack: spWrongPack_(r) };
     const t = loadSp_(r.id);
     if (!t || !spOpen_(openNow_(r), t.id)) throw new Error('지금은 열려 있지 않은 회차예요.');
     return { rawPack: lcFile_('sp-' + t.id + '.json').getBlob().getDataAsString() };
@@ -228,6 +244,7 @@ const API = {
   // 녹음 제출: recs = { "l-1": { mime, data: base64 }, ..., "i-8": ... }. secs가 ['lnr'] 또는 ['iv']면 그 섹션만 푼 기록 (그 섹션 문항만 센다). 녹음은 드라이브 "토플 스피킹 녹음" 폴더에 기록 하나당 파일 하나로 둔다
   submitSpeaking(r) {
     checkCode_(r.code);
+    if (r.wrong) return submitSpWrong_(r);
     const t = loadSp_(r.id);
     if (!t) throw new Error('회차를 찾을 수 없어요.');
     // 다시 보내기(같은 응시 ID)면 녹음을 또 저장하지 않고 처음 결과를 돌려준다
@@ -239,7 +256,8 @@ const API = {
       return o;
     }
     const items = spItems_(t).filter(x => !sec || x.kind === (sec === 'lnr' ? 'sl' : 'si'));
-    const recs = spRecs_(t, r.recs, items), rows = items.map(x => ({ k: x.k, kind: x.kind, n: x.n, ok: !!recs[x.k] }));
+    const recs = spRecs_(t, r.recs, items), heard = spHeard_(r.heard);
+    const rows = items.map(x => lnrRow_({ k: x.k, kind: x.kind, n: x.n, ok: !!recs[x.k] }, x.kind === 'sl' && t.lnr.items.find(i => i.n === x.n), heard[x.k]));
     // diag: 기기·녹음 형식·파일 크기 기록 (녹음이 안 될 때 원인을 보려고 녹음 파일에만 둔다)
     const diag = r.diag && typeof r.diag === 'object' ? clip_(JSON.stringify(r.diag), 4000) : '';
     const id = newId_(), file = spRecFolder_().createFile(id + '.json', JSON.stringify({ id, clips: recs, diag }), 'application/json');
@@ -296,9 +314,9 @@ const API = {
     const hidden = () => ({ result: Object.assign(rec, { hidden: true, score: null, total: Number(row[4]) || 0, parts: {}, rows: [] }), showAnswers: false, content: null });
     if (!recOpen_(rec, open)) return hidden();
     let rows = Array.isArray(d.rows) ? d.rows : [], cut = 0;
-    if ((rec.practice && rec.practice.sec !== 'syn') || (rec.wr && rec.wr.wrong)) {
+    if ((rec.practice && rec.practice.sec !== 'syn') || (rec.wr && rec.wr.wrong) || (rec.sp && rec.sp.wrong)) {
       const before = rows.length;
-      rows = rows.filter(x => (rec.wr ? wrOpen_(open, x.t) : rcOpen_(open, x.t)));
+      rows = rows.filter(x => (rec.wr ? wrOpen_(open, x.t) : rec.sp ? spOpen_(open, x.t) : rcOpen_(open, x.t)));
       cut = before - rows.length;
       // 고른 회차가 지금 모두 닫혔으면 닫힌 회차 기록처럼 숨긴다
       if (!rows.length) return hidden();
@@ -322,25 +340,34 @@ const API = {
         if (!mine_(who, head[i][0], cls[i][0])) continue;
         let d = null; try { d = JSON.parse(sheet.getRange(i + 2, 13).getValue()); } catch (e) {}
         if (!d || !Array.isArray(d.rows) || d.wr || d.voc || d.sp) continue;  // 라이팅·구문단어·스피킹은 약점 분석에 넣지 않는다
-        const testId = labelInfo_(head[i][1]).testId;
+        const info = labelInfo_(head[i][1]), testId = info.testId, syn = info.practice && info.practice.sec === 'syn';
         d.rows.forEach(x => {
+          if (syn && !String(x.given || '')) return;  // 동의어 모아 풀기에서 고르지 않은 단어는 푼 것으로 세지 않는다 (lastWrong_와 같게)
           const k = d.lc ? ['l', d.lc.id, x.mi, x.n].join('|') : [x.kind === 'w' ? 'w' : 'r', x.t != null ? x.t : testId, x.mi, x.n].join('|');
           const c = tally[k] || (tally[k] = { wrong: 0, seen: 0, type: x.type }); c.seen++; if (!x.ok) c.wrong++;
         });
       }
     }
-    // 유형별 정답률 [맞힌 수, 푼 수]: 리딩 rc { w: Complete the Words, r: Reading }, 리스닝 lc { response, conversation, announcement, talk }
-    const stats = { rc: {}, lc: {} };
+    // 리딩 문항의 섹션(words·daily·academic)과 문제 유형(rqType_): 푼 리딩 회차를 시트 한 번 읽어 찾는다
+    const tests = testsById_([...new Set(Object.keys(tally).filter(k => k[0] !== 'l').map(k => Number(k.split('|')[1])))].filter(id => rcOpen_(open, id))), meta = {};
+    Object.keys(tests).forEach(id => tests[id].modules.forEach((m, mi) => m.sets.forEach(set => {
+      if (set.type === 'words') blanks_(set).forEach(b => { meta['w|' + id + '|' + mi + '|' + b.n] = { sec: 'words' }; });
+      else set.questions.forEach(q => { meta['r|' + id + '|' + mi + '|' + q.n] = { sec: rcSecOf_(set), qt: rqType_(q) }; });
+    })));
+    // 정답률 [맞힌 수, 푼 수]: 리딩 rc { w: Complete the Words, r: Reading } (옛 화면용), rsec { words, daily, academic }, rq { 문제 유형 },
+    // 리스닝 lc { response, conversation, announcement, talk }
+    const stats = { rc: {}, lc: {}, rsec: {}, rq: {} };
     Object.keys(tally).forEach(k => {
       const p = k.split('|'), c = tally[k], lc = p[0] === 'l', id = p[1].split('-');
       if (!(lc ? lcOpen_(open, { set: id[0], no: id[1] }) : rcOpen_(open, p[1]))) return;
-      const box = lc ? stats.lc : stats.rc, type = lc ? c.type || 'etc' : p[0], st = box[type] || (box[type] = [0, 0]);
-      st[0] += c.seen - c.wrong; st[1] += c.seen;
+      const add = (box, type) => { const st = box[type] || (box[type] = [0, 0]); st[0] += c.seen - c.wrong; st[1] += c.seen; };
+      add(lc ? stats.lc : stats.rc, lc ? c.type || 'etc' : p[0]);
+      if (meta[k]) { add(stats.rsec, meta[k].sec); if (meta[k].qt) add(stats.rq, meta[k].qt); }
     });
     const wrong = Object.keys(tally).filter(k => tally[k].wrong).map(k => { const p = k.split('|'); return { k, kind: p[0], t: p[1], mi: Number(p[2]), n: Number(p[3]) }; });
     const groups = [], cnt = k => tally[k];
     // 리딩·빈칸: 지문마다 틀린 문항만. 빈칸 지문은 틀린 칸만 빈칸으로 두고 나머지는 채운 글로 보낸다
-    const rcIds = [...new Set(wrong.filter(w => w.kind !== 'l').map(w => Number(w.t)))].filter(id => rcOpen_(open, id)), tests = testsById_(rcIds);
+    const rcIds = [...new Set(wrong.filter(w => w.kind !== 'l').map(w => Number(w.t)))].filter(id => tests[id]);
     rcIds.forEach(id => { const t = tests[id]; if (t) t.modules.forEach((m, mi) => m.sets.forEach(set => {
       if (set.type === 'words') {
         const ns = blanks_(set).map(b => b.n).filter(bn => tally['w|' + id + '|' + mi + '|' + bn] && tally['w|' + id + '|' + mi + '|' + bn].wrong);
@@ -350,8 +377,8 @@ const API = {
         groups.push({ kind: 'w', t: id, mi, text, ns, counts: ns.map(bn => { const c = cnt('w|' + id + '|' + mi + '|' + bn); return { wrong: c.wrong, seen: c.seen }; }) });
       } else {
         const qs = set.questions.filter(q => cnt('r|' + id + '|' + mi + '|' + q.n) && cnt('r|' + id + '|' + mi + '|' + q.n).wrong);
-        if (qs.length) groups.push({ kind: 'r', t: id, mi, sk: set.kind || '', title: set.title || '', passage: set.passage,
-          qs: qs.map(q => { const c = cnt('r|' + id + '|' + mi + '|' + q.n); return { n: q.n, q: q.q, c: q.c, insert: q.insert, wrong: c.wrong, seen: c.seen }; }) });
+        if (qs.length) groups.push({ kind: 'r', t: id, mi, sk: set.kind || '', sec: rcSecOf_(set), title: set.title || '', passage: set.passage,
+          qs: qs.map(q => { const c = cnt('r|' + id + '|' + mi + '|' + q.n); return { n: q.n, q: q.q, c: q.c, insert: q.insert, qt: rqType_(q), wrong: c.wrong, seen: c.seen }; }) });
       }
     })); });
     // 리스닝: 문항 묶음마다 틀린 문항만 (음원은 그 회차·모듈 묶음을 getAudio로 받는다)
@@ -791,7 +818,9 @@ const synItems_ = sets => sets.flatMap(s => s.questions.map(q => ({ k: s.t + '-'
 // 답을 고르지 않은 문항은 세지 않는다. 다시 풀어 맞히면 목록에서 빠진다
 const synWrongKeys_ = r => lastWrong_(r, info => info.practice && info.practice.sec === 'syn', y => y.k);
 // 내 기록(고른 종류, pick(회차 칸으로 읽은 기록 종류))에서 문항마다 마지막으로 낸 답이 틀린 문항의 키 (keyOf(줄, 기록 종류)). 답을 비운 문항은 세지 않는다
-function lastWrong_(r, pick, keyOf) {
+// okOf(y): 그 줄이 맞았으면 true, 틀렸으면 false, 세지 않을 줄이면 null (기본: 답을 낸 줄만 ok로)
+function lastWrong_(r, pick, keyOf, okOf) {
+  okOf = okOf || (y => (String(y.given || '') ? !!y.ok : null));
   const who = who_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, last = {};
   if (n < 1) return [];
   const head = sheet.getRange(2, 1, n, 3).getValues(), cls = sheet.getRange(2, 16, n, 1).getValues(), mine = [];
@@ -802,7 +831,7 @@ function lastWrong_(r, pick, keyOf) {
   }
   mine.sort((a, b) => a.at - b.at).forEach(x => {
     let d = null; try { d = JSON.parse(sheet.getRange(x.i + 2, 13).getValue()); } catch (e) {}
-    (d && Array.isArray(d.rows) ? d.rows : []).forEach(y => { const k = y && String(y.given || '') && keyOf(y, x.info); if (k) last[k] = !!y.ok; });
+    (d && Array.isArray(d.rows) ? d.rows : []).forEach(y => { const ok = y ? okOf(y) : null, k = ok != null && keyOf(y, x.info); if (k) last[k] = ok; });
   });
   return Object.keys(last).filter(k => !last[k]);
 }
@@ -871,6 +900,104 @@ function spContent_(t, withAnswers) {
   return { sp: { id: t.id, title: spTitle_(t.id),
     lnr: { situation: t.lnr.situation, items: t.lnr.items.map(x => ({ n: x.n, script: withAnswers ? x.script : '' })) },
     iv: { situation: t.iv.situation, items: t.iv.items.map(x => ({ n: x.n, script: x.script, model: withAnswers ? x.model : '' })) } } };
+}
+// Listen and Repeat 자동 확인: 학생 브라우저(컴퓨터)의 음성 인식이 녹음하는 동안 들은 글(heard)을 문장과 단어로 맞춰 본다.
+// 휴대폰은 음성 인식이 녹음과 마이크를 다퉈서 쓰지 않는다: 그 문장은 녹음만 있고 일치율(m)이 없다 (녹음이 있으면 맞은 것으로 센다)
+const LNR_PASS = 80;  // 문장 단어의 80% 이상을 순서대로 말했으면 맞음
+const lnrWords_ = s => String(s || '').toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9'\s-]/g, ' ').replace(/-/g, ' ').split(/\s+/).map(w => w.replace(/^'+|'+$/g, '')).filter(Boolean);
+// 문장 단어 가운데 순서대로 말한 단어의 비율(%) (최장 공통 부분 수열)
+function lnrMatch_(script, heard) {
+  const a = lnrWords_(script), b = lnrWords_(heard).slice(0, 120);
+  if (!a.length) return null;
+  let prev = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) { const cur = [0]; for (let j = 1; j <= b.length; j++) cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]); prev = cur; }
+  return Math.round(prev[b.length] / a.length * 100);
+}
+const lnrWrong_ = y => !y.ok || (y.m != null && y.m < LNR_PASS);
+// 받은 인식 글 다듬기: { "l-번호": 글 } (글이 ''이면 인식은 됐는데 아무 말도 못 들은 것)
+function spHeard_(raw) {
+  const out = {};
+  Object.keys(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).slice(0, 20).forEach(k => { if (/^l-\d{1,2}$/.test(k) && typeof raw[k] === 'string') out[k] = raw[k].slice(0, 300); });
+  return out;
+}
+// 따라 말하기 줄에 들은 글과 일치율(m)을 더한다. 녹음이 없거나 인식하지 않았으면(휴대폰 등) 그대로
+function lnrRow_(row, item, heard) {
+  if (row.ok && item && typeof heard === 'string') { row.heard = heard.trim(); row.m = row.heard ? lnrMatch_(item.script, row.heard) : 0; }
+  return row;
+}
+
+// ---------- 스피킹 틀린 문제 다시 풀기 (Listen and Repeat) ----------
+// 내 스피킹 기록에서 마지막에 틀린(녹음이 없거나 일치율이 낮은) 따라 말하기 문장을, 지금 열린 회차 것만 모아 한 번에 7문장까지 섞어 푼다.
+// 문항 키는 "회차-번호". 푸는 화면에서는 1~7번으로 보이고, 기록 줄에는 원래 회차(t)·번호(sn)가 있다. 기록 이름 "스피킹 틀린 문제 (Listen and Repeat)"
+const SP_WRONG_TITLE = '틀린 문제';
+const SP_WRONG_MAX = 7;
+const spWrongKeys_ = r => lastWrong_(r, info => info.sp, (y, info) => y.kind === 'sl' && (y.t != null ? y.t : info.sp.id) + '-' + (y.sn != null ? y.sn : y.n), y => !lnrWrong_(y));
+// 여러 회차를 스피킹 시트 한 번 읽어서 { 회차: 문제 }
+function spById_(ids) {
+  const want = new Set(ids.map(String)), rows = sheet_(SH.sp).getDataRange().getValues(), out = {};
+  for (let i = 1; i < rows.length; i++) if (want.has(String(rows[i][0]))) { try { out[rows[i][0]] = JSON.parse(rows[i][3]); } catch (e) {} }
+  return out;
+}
+// 키 목록과 같은 자리에 { k, t, n, x: 문장 } (열린 회차의 따라 말하기 문장이 아니거나 앞에 나온 키면 null)
+function spWrongAt_(keys, open) {
+  const seen = new Set(), parsed = keys.map(k => { const m = /^(\d+)-(\d+)$/.exec(String(k)); return m && spOpen_(open, +m[1]) ? { t: +m[1], n: +m[2] } : null; });
+  const tests = spById_([...new Set(parsed.filter(Boolean).map(p => p.t))]);
+  return parsed.map(p => {
+    if (!p) return null;
+    const k = p.t + '-' + p.n, x = tests[p.t] && tests[p.t].lnr.items.find(i => i.n === p.n);
+    if (!x || seen.has(k)) return null;
+    seen.add(k); return { k, t: p.t, n: p.n, x };
+  });
+}
+function spWrongTest_(r, open) {
+  const items = mix_(spWrongAt_(spWrongKeys_(r), open).filter(Boolean)).slice(0, SP_WRONG_MAX);
+  if (!items.length) throw new Error('다시 풀 Listen and Repeat 틀린 문제가 없어요. 컴퓨터에서 Listen and Repeat을 풀면 문장마다 맞게 말했는지 자동으로 확인해요.');
+  return { id: 0, title: SP_WRONG_TITLE, wrong: true, lnr: { situation: 'Listen to each sentence and repeat it once.', items: items.map((it, i) => ({ n: i + 1, k: it.k, secs: Number(it.x.secs) })) }, iv: { situation: '', items: [] } };
+}
+// 푸는 화면용 묶음: 문장마다 그 회차 묶음에서 음성(q번호.mp3)·그림(img번호.jpg)을 꺼내 1~7번 이름으로. 삐 소리·마이크 확인용 안내는 첫 회차 것
+function spWrongPack_(r) {
+  const items = spWrongAt_((Array.isArray(r.keys) ? r.keys : []).slice(0, SP_WRONG_MAX), openNow_(r));
+  if (!items.length || items.some(x => !x)) throw new Error('문제가 바뀌었어요. 화면을 새로 고친 뒤 다시 시작해 주세요.');
+  const packs = {}, out = {}, clipsOf = t => packs[t] || (packs[t] = JSON.parse(lcFile_('sp-' + t + '.json').getBlob().getDataAsString()).clips || {});
+  items.forEach((it, i) => {
+    const c = clipsOf(it.t);
+    if (!i) ['beep.mp3', 'intro1.mp3'].forEach(f => { if (c[f]) out[f] = c[f]; });
+    if (c['q' + it.n + '.mp3']) out['q' + (i + 1) + '.mp3'] = c['q' + it.n + '.mp3'];
+    if (c['img' + it.n + '.jpg']) out['img' + (i + 1) + '.jpg'] = c['img' + it.n + '.jpg'];
+  });
+  return JSON.stringify({ id: 0, clips: out });
+}
+// 다시 푼 녹음 내기: keys는 화면의 1~7번 순서 그대로의 원래 키. 녹음·인식 글은 "l-화면 번호"
+function submitSpWrong_(r) {
+  const open = openNow_(r), att = String(r.attempt || '').replace(/[^\w-]/g, '').slice(0, 40), prev = att && CacheService.getScriptCache().get('att:' + att);
+  if (prev) {
+    const o = sameAttempt_(JSON.parse(prev), { name: clip_(r.name, 60), cls: clip_(r.cls, 60), sp: { id: 0 }, secs: ['lnr'] });
+    if (!o.result.hidden) o.content = spWrongContent_(o.result.rows, o.showAnswers);
+    return o;
+  }
+  const at = spWrongAt_((Array.isArray(r.keys) ? r.keys : []).slice(0, SP_WRONG_MAX), open), items = [];
+  at.forEach((it, i) => { if (it) items.push(Object.assign({ pos: i + 1 }, it)); });
+  if (!items.length) throw new Error('다시 풀 문제가 없어요. 화면을 새로 고친 뒤 다시 시작해 주세요.');
+  const recs = spRecs_(null, r.recs, items.map(it => ({ k: 'l-' + it.pos }))), heard = spHeard_(r.heard);
+  const rows = items.map(it => lnrRow_({ k: 'l-' + it.pos, kind: 'sl', n: it.pos, t: it.t, sn: it.n, ok: !!recs['l-' + it.pos] }, it.x, heard['l-' + it.pos]));
+  const diag = r.diag && typeof r.diag === 'object' ? clip_(JSON.stringify(r.diag), 4000) : '';
+  const id = newId_(), file = spRecFolder_().createFile(id + '.json', JSON.stringify({ id, clips: recs, diag }), 'application/json');
+  const score = rows.filter(x => x.ok).length;
+  const rec = {
+    id, name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, sp: { id: 0, title: SP_WRONG_TITLE, wrong: true, file: file.getId() }, secs: ['lnr'], module: null, limit: 0,
+    finishedAt: Date.now(), used: (r.used || []).map(Number), score, total: rows.length, parts: partsOf_(rows, null), rows
+  };
+  const out = saveResult_(rec, r.attempt, true);
+  out.content = spWrongContent_(out.result.rows, out.showAnswers);
+  return out;
+}
+// 다시 보기: 문장마다 원래 회차·번호와 (정답 공개면) 문장
+function spWrongContent_(rows, withAnswers) {
+  const tests = withAnswers ? spById_([...new Set(rows.map(y => y.t))]) : {};
+  return { sp: { id: 0, title: SP_WRONG_TITLE, lnr: { situation: 'Listen to each sentence and repeat it once.', items: rows.map(y => {
+    const x = tests[y.t] && tests[y.t].lnr.items.find(i => i.n === y.sn);
+    return { n: y.n, src: spTitle_(y.t) + ' · ' + y.sn, script: x ? x.script : '' };
+  }) }, iv: { situation: '', items: [] } } };
 }
 // 녹음 키: 따라 말하기 "l-번호", 인터뷰 "i-번호"
 const spItems_ = t => t.lnr.items.map(x => ({ k: 'l-' + x.n, kind: 'sl', n: x.n })).concat(t.iv.items.map(x => ({ k: 'i-' + x.n, kind: 'si', n: x.n })));
@@ -1183,6 +1310,7 @@ function reviewContent_(rec, rows, open) {
   }
   if (rec.voc) return { voc: rec.voc };  // 뜻·정답은 기록 줄(rows)에 있다
   if (rec.sp) {
+    if (rec.sp.wrong) return spWrongContent_(rows, !open || open.showAnswers);
     const t = loadSp_(rec.sp.id);
     if (t) return spContent_(t, !open || open.showAnswers);
     // 회차를 지웠어도 녹음은 들을 수 있게, 기록 줄로 문항 자리만 만든다 (문장·예시 답안은 없다)
@@ -1321,7 +1449,7 @@ function blankOk_(b, raw) {
 // 닫힌 회차(open이 false)면 점수·맞고 틀린 것도 돌려주지 않는다. 맞고 틀린 것만 보여도 A~D를 바꿔 내 보며 정답을 알아낼 수 있어서다.
 // attempt(학생 기기에서 만든 응시 ID)가 같은 제출이 다시 오면(다시 보내기) 새로 기록하지 않고 처음 결과를 돌려준다.
 // 정답 공개가 꺼졌을 때 학생에게 보내는 채점 줄: 정답(correct·full·cw)은 빼고 내 답과 맞았는지, 동의어 보기 순서(o)와 고른 단어(gw)만
-const noAnswer_ = x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, w: x.w, given: x.given, ok: x.ok, o: x.o, gw: x.gw });
+const noAnswer_ = x => ({ k: x.k, t: x.t, mi: x.mi, n: x.n, kind: x.kind, type: x.type, h: x.h, ko: x.ko, w: x.w, given: x.given, ok: x.ok, o: x.o, gw: x.gw, sn: x.sn, heard: x.heard, m: x.m });
 // show를 주면 정답 공개 설정 대신 그것으로 정답을 보여 줄지 정한다 (라이팅: 그 회차 해설지가 열렸는지)
 function saveResult_(rec, attempt, open, show) {
   const att = String(attempt || '').replace(/[^\w-]/g, '').slice(0, 40), cache = CacheService.getScriptCache();
@@ -1367,9 +1495,9 @@ function appendResult_(rec) {
       : rec.practice ? PRAC_NAME[pracSec_(rec.practice.sec)] + ' ' + pracSpan_(rec.practice)
       : rec.lc ? '리스닝 ' + rec.lc.title + (rec.module != null ? ' M' + (rec.module + 1) : '') + (rec.secs ? ' (' + rec.secs.map(s => LC_TYPE_NAME[s]).join(' · ') + ')' : '')
       : 'TEST ' + rec.testId + (rec.module != null ? ' M' + (rec.module + 1) : '') + (rec.secs ? ' (' + rec.secs.map(s => RC_SEC_NAME[s]).join(' · ') + ')' : '');
-    const where = x => (x.kind === 'sl' || x.kind === 'si' ? (x.kind === 'sl' ? '따라 말하기 ' : '인터뷰 ') + x.n
+    const where = x => (x.kind === 'sl' || x.kind === 'si' ? (x.kind === 'sl' ? '따라 말하기 ' : '인터뷰 ') + (x.sn != null ? 'T' + x.t + '-' + x.sn : x.n)
       : x.kind === 'v' || x.kind === 'p' ? (x.kind === 'v' ? '단어 ' : '구문 ') + x.n : x.t != null && isTpo_(x.t) ? 'TPO' + x.t % 1000 + '-' + x.n : (x.t != null ? 'T' + x.t + ' ' : '') + 'M' + (x.mi + 1) + '-' + x.n);
-    const wrong = rec.rows.filter(x => !x.ok);
+    const wrong = rec.rows.filter(x => !x.ok || (x.kind === 'sl' && lnrWrong_(x)));
     const sheet = sheet_(SH.results);
     // 기간·반 열은 나중에 생겼다. 예전에 만든 시트면 머리글을 채운다.
     if (String(sheet.getRange(1, 15).getValue()) !== '기간') sheet.getRange(1, 15, 1, 2).setValues([['기간', '반']]).setFontWeight('bold');
@@ -1378,7 +1506,7 @@ function appendResult_(rec) {
       part('0w'), part('0r'), part('1w'), part('1r'), used,
       clip_(wrong.map(where).join(', '), 5000),
       // 동의어는 보기를 섞어 보여 주니 글자 대신 단어로: "T19 M2-11 harness: release → exploit"
-      clip_(wrong.map(x => where(x) + (x.kind === 'sl' || x.kind === 'si' ? ': (녹음 없음)' : x.cw ? ' ' + x.w + ': ' + (x.gw || x.given || '(빈칸)') + ' → ' + x.cw : ': ' + (x.given || '(빈칸)') + ' → ' + (x.kind === 'w' ? x.full : x.correct))).join('; '), 5000),
+      clip_(wrong.map(x => where(x) + (x.kind === 'sl' || x.kind === 'si' ? (x.ok ? ': 일치 ' + x.m + '%' : ': (녹음 없음)') : x.cw ? ' ' + x.w + ': ' + (x.gw || x.given || '(빈칸)') + ' → ' + x.cw : ': ' + (x.given || '(빈칸)') + ' → ' + (x.kind === 'w' ? x.full : x.correct))).join('; '), 5000),
       JSON.stringify({ used: rec.used, rows: rec.rows, module: rec.module, limit: rec.limit, practice: rec.practice || null, lc: rec.lc || null, secs: rec.secs || undefined, parts: rec.lc || rec.wr || rec.voc || rec.sp ? rec.parts : undefined, wr: rec.wr || undefined, voc: rec.voc || undefined, sp: rec.sp || undefined, essays: rec.essays || undefined }), rec.id,
       rec.period || '', rec.cls || ''
     ]);
@@ -1412,6 +1540,7 @@ function labelInfo_(label) {
   if (s === '라이팅 ' + WR_WRONG_TITLE + ' (재배열)') return Object.assign(out, { wr: { id: 0, title: WR_WRONG_TITLE, wrong: true }, secs: ['build'] });
   if ((m = s.match(/^라이팅 (NEW TOEFL 3 TEST (\d+))( \(재배열\))?$/))) return Object.assign(out, { wr: { id: +m[2], title: m[1] }, secs: m[3] ? ['build'] : null });
   if ((m = s.match(/^구문단어 (\d+) · (.+)$/))) return Object.assign(out, { voc: { id: +m[1], title: m[2] } });
+  if (s === '스피킹 ' + SP_WRONG_TITLE + ' (Listen and Repeat)') return Object.assign(out, { sp: { id: 0, title: SP_WRONG_TITLE, wrong: true }, secs: ['lnr'] });
   if ((m = s.match(/^스피킹 (NEW TOEFL 3 TEST (\d+))(?: \((Listen and Repeat|Take an Interview)\))?$/))) return Object.assign(out, { sp: { id: +m[2], title: m[1] }, secs: m[3] ? [m[3] === 'Listen and Repeat' ? 'lnr' : 'iv'] : null });
   if ((m = s.match(/^(빈칸|Daily Life|Academic|동의어) (TEST|TPO) (\d+)(?:-(\d+))?$/))) {
     const sec = Object.keys(PRAC_NAME).find(k => PRAC_NAME[k] === m[1]), base = m[2] === 'TPO' ? TPO_BASE[sec] || 0 : 0;
@@ -1437,7 +1566,7 @@ function recOpen_(info, open) {
   if (info.practice) return true;
   if (info.wr) return info.wr.wrong || wrOpen_(open, info.wr.id);  // 틀린 문제 다시 풀기는 모아 풀기처럼 (문항은 myResult가 열린 회차 것만)
   if (info.voc) return vocOpen_(open, info.voc.id);
-  if (info.sp) return spOpen_(open, info.sp.id);
+  if (info.sp) return info.sp.wrong || spOpen_(open, info.sp.id);  // 틀린 문제 다시 풀기는 줄마다 (myResult가 열린 회차 것만)
   if (info.testId != null) return !open.rc || open.rc.has(Number(info.testId));
   if (info.lc && /^(new|tpo)-\d+$/.test(info.lc.id || '')) {
     const p = info.lc.id.split('-'), s = p[0] === 'new' ? open.lcNew : open.lcTpo;
