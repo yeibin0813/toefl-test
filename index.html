@@ -15,12 +15,12 @@
 <script src="https://yeibin0813.github.io/dictation/classes.js"></script>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=34"></script>
+<script src="review.js?v=35"></script>
 <script src="listening.js"></script>
-<script src="wrong.js?v=32"></script>
+<script src="wrong.js?v=33"></script>
 <script src="writing.js?v=3"></script>
 <script src="voc.js"></script>
-<script src="speaking.js?v=29"></script>
+<script src="speaking.js?v=30"></script>
 <script>
 const LS = 'toefl-rq2';
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(LS + k)); } catch (e) { return null; } };
@@ -107,7 +107,7 @@ async function enter() {
   S.busy = 'enter'; render();
   try {
     const j = await api('enter', me());
-    S.tests = j.tests; S.tpo = j.tpo || []; S.synAll = j.synAll || null; S.lcTests = j.lcTests || []; S.wrTests = j.wrTests || []; S.wrKeys = j.wrKeys || []; S.vocSets = j.vocSets || []; S.spTests = j.spTests || []; S.entered = true;
+    S.tests = j.tests; S.tpo = j.tpo || []; S.synAll = j.synAll || null; S.lcTests = j.lcTests || []; S.wrTests = j.wrTests || []; S.wrKeys = j.wrKeys || []; S.vocSets = j.vocSets || []; S.spTests = j.spTests || []; S.pa = !!j.pa; S.entered = true;
     S.name = S.name.trim().replace(/\s+/g, ' ');
     lsSet(':name', S.name); lsSet(':code', S.code.trim()); lsSet(':period', S.period); lsSet(':cls', S.cls.trim());
     loadMine();
@@ -208,9 +208,9 @@ async function finish() {
   e.done = true; persist();
   S.result = { pending: e, status: 'saving' }; S.screen = 'result'; render(); window.scrollTo(0, 0);
   const words = e.kind === 'words', lc = e.kind === 'lc', wr = e.kind === 'wr', voc = e.kind === 'voc', sp = e.kind === 'sp';
-  const recs = sp ? await spRecsB64() : null;
+  const recs = sp ? await spRecsB64() : null, wav = sp && e.pa ? await spWavs() : null;  // wav: 발음 평가용 (서버가 켜 두었을 때만)
   const who = { name: S.name.trim(), period: S.period, cls: S.cls };
-  const body = Object.assign(sp ? Object.assign({ code: S.code.trim(), id: e.test.id, recs, heard: SP.heard, used: e.used, startedAt: e.startedAt, diag: Object.assign({ opts: spRecOpts().map(spOptName), opt: SP.opt }, SP.diag) },
+  const body = Object.assign(sp ? Object.assign({ code: S.code.trim(), id: e.test.id, recs, wav: wav || undefined, heard: SP.heard, used: e.used, startedAt: e.startedAt, diag: Object.assign({ opts: spRecOpts().map(spOptName), opt: SP.opt }, SP.diag) },
       e.test.wrong ? { wrong: 1, keys: e.test.lnr.items.map(x => x.k) } : {}) : voc ? { code: S.code.trim(), id: e.set.id, answers: e.answers, used: e.used, startedAt: e.startedAt, ko: e.set.words.concat(e.set.phrases).map(x => x.ko) }
     : wr ? Object.assign({ code: S.code.trim(), id: e.test.id, answers: wrAnswers(e), used: e.used, startedAt: e.startedAt }, e.test.wrong ? { wrong: 1, keys: e.test.build.map(b => b.k) } : {}) : words
     ? Object.assign({ code: S.code.trim(), from: e.from, to: e.to, sec: e.sec || 'words', limit: e.limit, answers: e.answers, used: e.used, startedAt: e.startedAt },

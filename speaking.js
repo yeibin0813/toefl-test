@@ -4,6 +4,7 @@
    녹음은 이 창의 메모리에만 있다가 다 끝나면 한꺼번에 낸다 (새로고침하면 처음부터 다시). 낸 뒤에는 내 녹음을 다시 들을 수 있다.
    한 섹션만 풀기(secs: ['lnr'] 또는 ['iv'])는 그 섹션 안내와 문항만 차례로 풀고 낸다.
    Listen and Repeat은 컴퓨터 브라우저의 음성 인식으로 녹음하는 동안 들은 글(SP.heard)을 함께 내고, 서버가 문장과 맞춰 본다.
+   서버가 발음 평가(Azure)를 켜 두었으면(test를 받을 때 pa) 따라 말하기 녹음을 16kHz WAV로도 바꿔 낸다: 서버가 발음·억양·유창성을 매기고, 음성 인식이 없던 휴대폰 문장도 채점한다.
    틀린 문제 다시 풀기(test.wrong)는 틀린 따라 말하기 문장을 모아 안내 없이 1~7번으로 푼다 (서버가 문장 음성·그림을 묶어 준다).
    S.exam (스피킹) = { kind: 'sp', test, secs?, showAnswers, step, phase: 'play' | 'beep' | 'rec', recEnds, startedAt, used }
    SP: 받은 묶음(clips: 이름 → 재생 주소), 재생기, 마이크, 녹음(recs: 키 → Blob) */
@@ -28,7 +29,7 @@ function viewSpList() {
   if (!tests.length) return `<div class="banner">No speaking tests are open right now. Please ask your teacher.</div>`;
   const all = mineList(), best = id => bestText(all && all.filter(a => a.sp && a.sp.id === id), () => '');
   // 스피킹 기록이 있으면 틀린 따라 말하기 문장 다시 풀기 (틀린 문장이 있는지는 서버가 본다)
-  const redo = all && all.some(a => a.sp) ? `<section class="sheet stack"><div><h2 style="font-size:18px">Listen and Repeat: missed sentences</h2><p class="note" style="margin:4px 0 0">Practice again the sentences you did not repeat correctly last time (up to 7 at a time). Sentences are checked automatically only on a computer.</p></div>
+  const redo = all && all.some(a => a.sp) ? `<section class="sheet stack"><div><h2 style="font-size:18px">Listen and Repeat: missed sentences</h2><p class="note" style="margin:4px 0 0">Practice again the sentences you did not repeat correctly last time (up to 7 at a time). Sentences are checked automatically${S.pa ? '' : ' only on a computer'}.</p></div>
     <div><button class="btn" data-act="spWrong"${S.busy ? ' disabled' : ''}>${S.busy === 'spWrong' ? 'Loading…' : 'Practice missed sentences'}</button></div></section>` : '';
   return redo + `<section class="tests">${tests.map(t => `<article class="tcard"><h3>${esc(t.title)}</h3>
     <dl><dt>Listen and Repeat</dt><dd>${t.lnr} sentences</dd><dt>Take an Interview</dt><dd>${t.iv} questions</dd></dl>
@@ -41,7 +42,7 @@ async function startSp(id, sec, wrong) {
   try {
     const j = await api('getSpeaking', Object.assign(me(), wrong ? { wrong: 1 } : { id }));
     spRelease();
-    S.exam = { kind: 'sp', test: j.test, showAnswers: j.showAnswers, step: -1, phase: null, recEnds: null, startedAt: null, used: [] };
+    S.exam = { kind: 'sp', test: j.test, showAnswers: j.showAnswers, pa: !!j.pa, step: -1, phase: null, recEnds: null, startedAt: null, used: [] };
     if (sec) S.exam.secs = [sec];  // finish()가 secs를 함께 보낸다
     S.screen = 'exam'; window.scrollTo(0, 0);
     spLoad();
@@ -415,12 +416,44 @@ async function spDone() {
 // 낼 녹음: { 키: { mime, data: base64 } }
 async function spRecsB64() {
   const out = {};
+  for (const [k, b] of Object.entries(SP.recs)) out[k] = { mime: (b.type || 'audio/webm').replace(/\s+/g, ''), data: spB64(new Uint8Array(await b.arrayBuffer())) };
+  return out;
+}
+function spB64(a) { let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); }
+// 발음 평가용 WAV: { "l-번호": base64 }. 따라 말하기 녹음을 16kHz 모노로 풀어(decodeAudioData가 그 빠르기로 바꿔 준다) 앞뒤 조용한 부분을 0.4초만 남기고 자른다.
+// Azure는 30초까지 채점하고 1초 단위로 값을 매긴다. 이 브라우저가 못 푸는 녹음은 뺀다 (그 문장만 점수가 없다)
+async function spWavs() {
+  const out = {};
   for (const [k, b] of Object.entries(SP.recs)) {
-    const a = new Uint8Array(await b.arrayBuffer()); let s = '';
-    for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000));
-    out[k] = { mime: (b.type || 'audio/webm').replace(/\s+/g, ''), data: btoa(s) };
+    if (!/^l-/.test(k)) continue;
+    try { out[k] = spB64(spWavBytes(spTrim(await spPcm16(b)))); } catch (x) { spLog('wav:' + (x && x.name)); }
   }
   return out;
+}
+async function spPcm16(blob) {
+  const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext, ctx = new AC(1, 1, 16000), ab = await blob.arrayBuffer();
+  const buf = await new Promise((res, rej) => { const p = ctx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+  if (buf.sampleRate !== 16000) throw new Error('rate');
+  const out = new Float32Array(buf.length);
+  for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) out[i] += d[i] / buf.numberOfChannels; }
+  return out;
+}
+// 20ms 칸의 소리 크기(RMS)가 가장 큰 칸의 1/10을 넘는 첫 칸~마지막 칸, 앞뒤로 0.4초 더. 소리가 전혀 없으면 그대로 (서버가 "말소리 없음"으로 받는다)
+function spTrim(pcm) {
+  const F = 320, pad = 6400, n = Math.floor(pcm.length / F), rms = new Float32Array(n);
+  for (let f = 0; f < n; f++) { let s = 0; for (let i = f * F; i < f * F + F; i++) s += pcm[i] * pcm[i]; rms[f] = Math.sqrt(s / F); }
+  const top = Math.max(0, ...rms), on = f => rms[f] > top / 10;
+  let a = 0, z = n - 1; while (a < n && !on(a)) a++; while (z > a && !on(z)) z--;
+  if (!top || a >= n) return pcm.subarray(0, 16000 * 29);
+  const s = Math.max(0, a * F - pad); return pcm.subarray(s, Math.min(pcm.length, (z + 1) * F + pad, s + 16000 * 29));
+}
+// 16비트 PCM WAV (서버 spWav_가 16kHz·모노·16비트만 받는다)
+function spWavBytes(pcm) {
+  const dv = new DataView(new ArrayBuffer(44 + pcm.length * 2)), tag = (o, t) => { for (let i = 0; i < 4; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+  tag(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); tag(8, 'WAVE'); tag(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); tag(36, 'data'); dv.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, pcm[i])) * 32767), true);
+  return new Uint8Array(dv.buffer);
 }
 
 /* ---------- 화면 ---------- */

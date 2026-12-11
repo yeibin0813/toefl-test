@@ -12,6 +12,8 @@ const WSUBJ = [['rc', '리딩', [['words', 'Complete the Words'], ['daily', 'Dai
 // 리딩 문제 유형 (서버 rqType_와 같은 키)
 const RQ = [['main', '주제·목적'], ['detail', '세부 내용'], ['infer', '추론'], ['vocab', '어휘'], ['not', 'NOT·EXCEPT'], ['purpose', '의도·구조'], ['insert', '문장 넣기'], ['sentence', '문장 고르기']];
 const RQ_NAME = Object.fromEntries(RQ);
+// 발음 평가 점수 (서버 PA_KEYS와 같은 키). 70점 아래를 낮은 점수로 본다 (서버 PA_LOW)
+const PA = [['a', '발음'], ['p', '억양'], ['f', '유창성']];
 const wSubjOf = g => (g.kind === 'l' ? 'lc' : 'rc');
 const wSecOf = g => (g.kind === 'w' ? 'words' : g.sec || 'daily');
 const wKey = (g, n) => [g.kind, g.t, g.mi, n].join('|');
@@ -26,7 +28,7 @@ async function openWrong() {
     const j = await api('myWrong', me());
     if (W !== me_) return;
     const st = j.stats || {};
-    Object.assign(W, { status: 'ok', stats: { rc: st.rsec || {}, lc: st.lc || {}, rq: st.rq || {}, sp: st.sp || {} }, groups: j.groups.sort((a, b) => wWorst(b) - wWorst(a)), sp: j.sp || [], showAnswers: j.showAnswers });
+    Object.assign(W, { status: 'ok', stats: { rc: st.rsec || {}, lc: st.lc || {}, rq: st.rq || {}, sp: st.sp || {}, pa: st.pa || {} }, groups: j.groups.sort((a, b) => wWorst(b) - wWorst(a)), sp: j.sp || [], pa: j.pa || [], paOn: !!j.paOn, showAnswers: j.showAnswers });
     // 고른 과목에 기록이 없으면 기록이 있는 첫 과목으로
     if (!Object.keys(W.stats[W.subj]).length) W.subj = (WSUBJ.find(([k]) => Object.keys(W.stats[k]).length) || [W.subj])[0];
   } catch (e) { if (W !== me_) return; W.status = 'err'; W.err = e.message; }
@@ -88,28 +90,38 @@ function viewWrong() {
 // 스피킹 (Listen and Repeat): 문장 길이별 정답률과 지금 틀린 문장. 대본은 보내지 않는다 (들은 말과 일치율만)
 function viewWrongSp(head, tabs, back) {
   const [, , types] = WSUBJ.find(x => x[0] === 'sp'), st = W.stats.sp, shown = types.filter(([k]) => st[k] && st[k][1]), list = W.sp;
+  const where = W.paOn ? '' : '컴퓨터에서 ';  // 발음 평가를 켜면 휴대폰 녹음도 채점된다
   const tiles = shown.length ? wTiles(shown, st, 3, '문장')
-    : `<div class="tablebox"><div class="empty">아직 지금 열린 스피킹 회차에서 채점된 Listen and Repeat 문장이 없어요. 문장은 컴퓨터에서 풀 때만 자동으로 채점돼요.</div></div>`;
+    : `<div class="tablebox"><div class="empty">아직 지금 열린 스피킹 회차에서 채점된 Listen and Repeat 문장이 없어요. 문장은 ${where}풀 때 자동으로 채점돼요.</div></div>`;
+  const pst = W.stats.pa, pshown = PA.filter(([k]) => pst[k] && pst[k][1]), low = W.pa, cell = v => `<td class="num"${v != null && v < 70 ? ' style="color:var(--bad)"' : ''}>${v == null ? '–' : v}</td>`;
+  const pa = pshown.length ? `<h3 style="margin:6px 0 0">발음 · 억양 · 유창성</h3>
+    <p class="note" style="margin:0">Microsoft Azure 발음 평가가 문장마다 매긴 0~100점의 평균이에요. 발음: 소리가 원어민 발음과 얼마나 가까운지. 억양: 강세·높낮이·리듬이 자연스러운지. 유창성: 단어 사이에서 어색하게 끊기거나 머뭇거리지 않는지.</p>
+    ${wTiles(pshown, pst, 3, '문장', true)}
+    ${low.length ? `<p class="note" style="margin:0">마지막으로 풀었을 때 70점 아래 점수가 있는 문장이에요 (낮은 것부터 10개).</p>
+    <div class="tablebox"><table><thead><tr><th>문장</th>${PA.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${low.map(x => `<tr><td>${esc(x.title)} · <span class="num">${x.n}</span>번 문장</td>${PA.map(([k]) => cell(x[k])).join('')}</tr>`).join('')}</tbody></table></div>` : ''}`
+    : W.paOn ? `<p class="note" style="margin:0">발음·억양·유창성 점수는 이제부터 내는 Listen and Repeat 녹음에 매겨져요.</p>` : '';
   const last = x => !x.last ? '' : x.last.none ? '녹음 없음' : `“${esc(x.last.heard || '…')}” · 일치 <span class="num">${x.last.m}%</span>`;
   const rows = list.map(x => `<tr><td>${esc(x.title)} · <span class="num">${x.n}</span>번 문장</td><td class="num">${x.words}단어</td><td class="num">${x.seen}번 중 ${x.wrong}번</td><td>${last(x)}</td></tr>`).join('');
   return `<div class="stack">${head}
-    <p class="note" style="margin:0">지금 열린 회차에서 낸 Listen and Repeat 기록으로 문장 길이별 정답률을 봐요. 컴퓨터에서 푼 문장만 채점돼요: 들은 말이 문장 단어의 80% 이상과 맞으면 맞음이에요. 녹음이 없는 문장은 틀림으로 세요. 인터뷰는 채점하지 않아요.</p>
+    <p class="note" style="margin:0">지금 열린 회차에서 낸 Listen and Repeat 기록으로 문장 길이별 정답률을 봐요. ${W.paOn ? '컴퓨터와 휴대폰 모두' : '컴퓨터에서 푼 문장만'} 채점돼요: 들은 말이 문장 단어의 80% 이상과 맞으면 맞음이에요. 녹음이 없는 문장은 틀림으로 세요. 인터뷰는 채점하지 않아요.</p>
     ${tabs}
     ${tiles}
+    ${pa}
     <h3 style="margin:6px 0 0">틀린 문장 다시 풀기 <span class="note num" style="font-weight:400">${list.length}문장</span></h3>
-    ${list.length ? `<p class="note" style="margin:0">마지막으로 풀었을 때 틀린 문장이에요. 다시 풀기는 한 번에 7문장까지 나오고, 컴퓨터에서 풀면 바로 채점돼요. 다시 푼 결과는 기록에 남아서, 맞힌 문장은 이 목록에서 빠져요.</p>
-    ${spSrOk() ? '' : `<div class="banner">이 기기에서는 자동 채점이 안 돼요. 여기서 다시 풀면 녹음한 문장은 맞은 것으로 치고 이 목록에서 빠져요. 컴퓨터에서 풀어 주세요.</div>`}
+    ${list.length ? `<p class="note" style="margin:0">마지막으로 풀었을 때 틀린 문장이에요. 다시 풀기는 한 번에 7문장까지 나오고, ${where}풀면 바로 채점돼요. 다시 푼 결과는 기록에 남아서, 맞힌 문장은 이 목록에서 빠져요.</p>
+    ${W.paOn || spSrOk() ? '' : `<div class="banner">이 기기에서는 자동 채점이 안 돼요. 여기서 다시 풀면 녹음한 문장은 맞은 것으로 치고 이 목록에서 빠져요. 컴퓨터에서 풀어 주세요.</div>`}
     <div class="tablebox"><table><thead><tr><th>문장</th><th>길이</th><th>틀린 횟수</th><th>마지막에 들은 말</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : `<div class="tablebox"><div class="empty">틀린 문장이 없어요.</div></div>`}
     ${S.err ? `<div class="banner bad">${esc(S.err)}</div>` : ''}
     <div class="toolbar">${list.length ? `<button class="btn primary" data-act="wSpRedo"${S.busy ? ' disabled' : ''}>${S.busy === 'spWrong' ? '불러오는 중…' : '틀린 문장 다시 풀기'}</button>` : ''}<span class="spacer"></span>${back}</div></div>`;
 }
 // 정답률 칸들. min문항 이상 푼 칸이 둘 이상이고 정답률이 다 같지 않으면 가장 낮은 칸을 "가장 약해요"로 칠한다
-function wTiles(shown, st, min, unit = '문항') {
-  const pct = v => Math.round(v[0] / v[1] * 100), cand = shown.filter(([k]) => st[k][1] >= min);
+// score면 st가 [점수 합, 점수 수]라서 평균 점수를 보인다 (발음 평가)
+function wTiles(shown, st, min, unit = '문항', score) {
+  const pct = v => Math.round(score ? v[0] / v[1] : v[0] / v[1] * 100), cand = shown.filter(([k]) => st[k][1] >= min);
   const ps = cand.map(([k]) => pct(st[k])), lo = Math.min(...ps), weakest = cand.length > 1 && lo < Math.max(...ps) ? cand[ps.indexOf(lo)][0] : null;
   return `<div class="parts">${shown.map(([k, l]) => `<div class="part${k === weakest ? ' weak' : ''}"><div class="lbl">${l}${k === weakest ? ' · 가장 약해요' : ''}</div>
-      <div class="val">${pct(st[k])}%</div><div class="note num">${st[k][1]}${unit} 중 ${st[k][0]}개 맞음</div></div>`).join('')}</div>`;
+      <div class="val">${pct(st[k])}${score ? '점' : '%'}</div><div class="note num">${score ? `${st[k][1]}${unit} 평균` : `${st[k][1]}${unit} 중 ${st[k][0]}개 맞음`}</div></div>`).join('')}</div>`;
 }
 function wGroup(g) {
   const where = g.kind === 'l' ? `${esc(g.title)} · Module ${g.mi + 1}` : isTpo(g.t) ? tpoName(g.t) : `TEST ${esc(g.t)} · Module ${g.mi + 1}`;

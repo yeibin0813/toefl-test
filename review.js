@@ -230,11 +230,14 @@ function spReviewBody(V, urls) {
   return (on('lnr') ? `<section class="stack"><h3 class="rvmod">Listen and Repeat</h3><p class="note" style="margin:0">${esc(c.lnr.situation)}</p>${lnr}</section>` : '')
     + (on('iv') ? `<section class="stack"><h3 class="rvmod">Take an Interview</h3><p class="note" style="margin:0">${esc(c.iv.situation)}</p>${iv}</section>` : '');
 }
-// 따라 말하기 자동 확인 결과: 음성 인식이 들은 말과 문장 일치율 (컴퓨터에서 푼 문장만 있다)
+// 따라 말하기 자동 확인 결과: 음성 인식이 들은 말과 문장 일치율 (컴퓨터에서 푼 문장, 또는 발음 평가를 받은 문장만 있다)
+// 그리고 발음 평가 점수(pa: 발음 a·억양 p·유창성 f, 0~100. 70 아래는 빨갛게. 받지 못한 점수는 –)
 function spHeardLine(r, en) {
   if (!r || r.m == null) return '';
-  const bad = spLnrWrong(r);
-  return `<div class="note">${en ? 'Heard' : '인식된 말'}: ${r.heard ? `“${esc(r.heard)}”` : en ? '(nothing)' : '(못 들음)'} · <b style="color:var(${bad ? '--bad' : '--ok'})">${en ? 'Match' : '일치'} ${r.m}%</b>${bad ? (en ? ' · Practice this sentence again.' : ' · 다시 연습할 문장') : ''}</div>`;
+  const bad = spLnrWrong(r), pa = r.pa;
+  const score = v => (v == null ? '–' : `<b class="num" style="color:var(${v < 70 ? '--bad' : '--ok'})">${v}</b>`);
+  return `<div class="note">${en ? 'Heard' : '인식된 말'}: ${r.heard ? `“${esc(r.heard)}”` : en ? '(nothing)' : '(못 들음)'} · <b style="color:var(${bad ? '--bad' : '--ok'})">${en ? 'Match' : '일치'} ${r.m}%</b>${bad ? (en ? ' · Practice this sentence again.' : ' · 다시 연습할 문장') : ''}</div>`
+    + (pa ? `<div class="note">${en ? `Pronunciation ${score(pa.a)} · Intonation ${score(pa.p)} · Fluency ${score(pa.f)}` : `발음 ${score(pa.a)} · 억양 ${score(pa.p)} · 유창성 ${score(pa.f)}`} <span class="note">/ 100</span></div>` : '');
 }
 // 녹음 묶음({ clips: { 'l-1': { mime, data } } })을 재생 주소로
 function spRecUrls(pack) {
