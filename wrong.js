@@ -1,12 +1,14 @@
 /* 약점 분석: 내 기록(지금 열린 회차만)에서 과목별로 유형별 정답률을 보여 주고, 틀렸던 문항을 많이 틀린 것부터 다시 풀게 한다.
    리딩은 섹션(Complete the Words·Daily Life·Academic)과 문제 유형(주제·추론·어휘 …)으로 나눠 본다.
+   스피킹은 Listen and Repeat만: 자동 확인한 문장을 길이별로 보고, 지금 틀린 문장을 「틀린 문장 다시 풀기」(speaking.js)로 푼다 (그 결과는 기록에 남는다).
    채점은 서버가 하고, 다시 푼 결과는 기록에 남지 않는다.
    문항 키: 리딩 "r|회차|모듈|번호", 빈칸 "w|회차|모듈|번호", 리스닝 "l|회차 ID|모듈|번호" (서버 myWrong·checkWrong과 같다)
-   W = { status, err, busy, stats: { rc: 섹션, lc, rq: 리딩 문제 유형 }, groups, showAnswers, subj: 'rc'|'lc', answers: { 키: 답 }, res: { 키: { ok, correct, full, ex } }, audio: { "회차|모듈": 'loading'|'ok'|'err' } } */
+   W = { status, err, busy, stats: { rc: 섹션, lc, rq: 리딩 문제 유형, sp: 문장 길이 }, groups, sp: 틀린 문장, showAnswers, subj: 'rc'|'lc'|'sp', answers: { 키: 답 }, res: { 키: { ok, correct, full, ex } }, audio: { "회차|모듈": 'loading'|'ok'|'err' } } */
 let W = null;
 // 과목과 그 과목의 유형 (stats 키, 이름, 문제 묶음 kind)
 const WSUBJ = [['rc', '리딩', [['words', 'Complete the Words'], ['daily', 'Daily Life'], ['academic', 'Academic Passage']]],
-  ['lc', '리스닝', [['response', 'Best Response'], ['conversation', 'Conversation'], ['announcement', 'Announcement'], ['talk', 'Academic Talk']]]];
+  ['lc', '리스닝', [['response', 'Best Response'], ['conversation', 'Conversation'], ['announcement', 'Announcement'], ['talk', 'Academic Talk']]],
+  ['sp', '스피킹', [['short', '짧은 문장 · 8단어 이하'], ['mid', '중간 문장 · 9~11단어'], ['long', '긴 문장 · 12단어 이상']]]];
 // 리딩 문제 유형 (서버 rqType_와 같은 키)
 const RQ = [['main', '주제·목적'], ['detail', '세부 내용'], ['infer', '추론'], ['vocab', '어휘'], ['not', 'NOT·EXCEPT'], ['purpose', '의도·구조'], ['insert', '문장 넣기'], ['sentence', '문장 고르기']];
 const RQ_NAME = Object.fromEntries(RQ);
@@ -18,14 +20,15 @@ const wWorst = g => Math.max(...(g.kind === 'w' ? g.counts : g.qs).map(c => c.wr
 const wTimes = c => `${c.seen}번 중 ${c.wrong}번 틀렸어요`;
 
 async function openWrong() {
-  const me_ = W = { status: 'loading', subj: 'rc', answers: {}, res: {}, audio: {} };
-  S.screen = 'wrong'; render(); window.scrollTo(0, 0);
+  const me_ = W = { status: 'loading', subj: ['lc', 'sp'].includes(S.tab) ? S.tab : 'rc', answers: {}, res: {}, audio: {} };
+  S.screen = 'wrong'; S.err = ''; render(); window.scrollTo(0, 0);
   try {
     const j = await api('myWrong', me());
     if (W !== me_) return;
     const st = j.stats || {};
-    Object.assign(W, { status: 'ok', stats: { rc: st.rsec || {}, lc: st.lc || {}, rq: st.rq || {} }, groups: j.groups.sort((a, b) => wWorst(b) - wWorst(a)), showAnswers: j.showAnswers });
-    if (!Object.keys(W.stats.rc).length && Object.keys(W.stats.lc).length) W.subj = 'lc';
+    Object.assign(W, { status: 'ok', stats: { rc: st.rsec || {}, lc: st.lc || {}, rq: st.rq || {}, sp: st.sp || {} }, groups: j.groups.sort((a, b) => wWorst(b) - wWorst(a)), sp: j.sp || [], showAnswers: j.showAnswers });
+    // 고른 과목에 기록이 없으면 기록이 있는 첫 과목으로
+    if (!Object.keys(W.stats[W.subj]).length) W.subj = (WSUBJ.find(([k]) => Object.keys(W.stats[k]).length) || [W.subj])[0];
   } catch (e) { if (W !== me_) return; W.status = 'err'; W.err = e.message; }
   if (S.screen === 'wrong') render();
 }
@@ -59,6 +62,8 @@ function viewWrong() {
   if (W.status === 'loading') return `<div class="sheet stack" style="max-width:520px"><h2>기록을 분석하는 중…</h2><div>${back}</div></div>`;
   if (W.status === 'err') return `<div class="sheet stack" style="max-width:520px"><h2>약점 분석을 불러오지 못했어요</h2><div class="banner bad">${esc(W.err)}</div>
     <div class="toolbar"><button class="btn primary" data-act="wrongOpen">다시 시도</button>${back}</div></div>`;
+  const tabs = `<div class="tabs" role="tablist">${WSUBJ.map(([k, l]) => `<button class="tab${W.subj === k ? ' on' : ''}" role="tab" aria-selected="${W.subj === k}" data-act="wSubj" data-k="${k}">${l}</button>`).join('')}</div>`;
+  if (W.subj === 'sp') return viewWrongSp(head, tabs, back);
   const [, , types] = WSUBJ.find(x => x[0] === W.subj), st = W.stats[W.subj] || {};
   const list = W.groups.filter(g => wSubjOf(g) === W.subj), keys = list.flatMap(wKeys), done = keys.filter(k => W.res[k]);
   const shown = types.filter(([k]) => st[k] && st[k][1]);
@@ -71,7 +76,7 @@ function viewWrong() {
   const sections = W.subj === 'rc' ? types.map(([k, l]) => { const gs = list.filter(g => wSecOf(g) === k); return gs.length ? `<h3 class="rvmod">${l}</h3>${gs.map(wGroup).join('')}` : ''; }).join('') : list.map(wGroup).join('');
   return `<div class="stack">${head}
     <p class="note" style="margin:0">지금 열린 회차에서 낸 기록으로 유형별 정답률을 보고, 틀렸던 문제를 많이 틀린 것부터 다시 풀어요. 다시 푼 결과는 기록에 남지 않아요.</p>
-    <div class="tabs" role="tablist">${WSUBJ.map(([k, l]) => `<button class="tab${W.subj === k ? ' on' : ''}" role="tab" aria-selected="${W.subj === k}" data-act="wSubj" data-k="${k}">${l}</button>`).join('')}</div>
+    ${tabs}
     ${tiles}${rqTiles}
     <h3 style="margin:6px 0 0">틀린 문제 다시 풀기 <span class="note num" style="font-weight:400">${keys.length}문항</span></h3>
     ${done.length ? `<div class="banner ok">채점한 ${done.length}문제 중 <b class="num">${done.filter(k => W.res[k].ok).length}</b>문제를 맞혔어요.${W.showAnswers ? '' : ' 선생님이 정답 공개를 꺼 두셔서 맞았는지만 보여요.'}</div>` : ''}
@@ -80,12 +85,31 @@ function viewWrong() {
     <div class="toolbar">${list.length ? `<button class="btn primary" data-act="wCheck"${W.busy ? ' disabled' : ''}>${W.busy ? '채점 중…' : '채점하기'}</button>` : ''}
       ${done.length ? `<button class="btn" data-act="wReset">처음부터 다시 풀기</button>` : ''}<span class="spacer"></span>${back}</div></div>`;
 }
+// 스피킹 (Listen and Repeat): 문장 길이별 정답률과 지금 틀린 문장. 대본은 보내지 않는다 (들은 말과 일치율만)
+function viewWrongSp(head, tabs, back) {
+  const [, , types] = WSUBJ.find(x => x[0] === 'sp'), st = W.stats.sp, shown = types.filter(([k]) => st[k] && st[k][1]), list = W.sp;
+  const tiles = shown.length ? wTiles(shown, st, 3, '문장')
+    : `<div class="tablebox"><div class="empty">아직 지금 열린 스피킹 회차에서 채점된 Listen and Repeat 문장이 없어요. 문장은 컴퓨터에서 풀 때만 자동으로 채점돼요.</div></div>`;
+  const last = x => !x.last ? '' : x.last.none ? '녹음 없음' : `“${esc(x.last.heard || '…')}” · 일치 <span class="num">${x.last.m}%</span>`;
+  const rows = list.map(x => `<tr><td>${esc(x.title)} · <span class="num">${x.n}</span>번 문장</td><td class="num">${x.words}단어</td><td class="num">${x.seen}번 중 ${x.wrong}번</td><td>${last(x)}</td></tr>`).join('');
+  return `<div class="stack">${head}
+    <p class="note" style="margin:0">지금 열린 회차에서 낸 Listen and Repeat 기록으로 문장 길이별 정답률을 봐요. 컴퓨터에서 푼 문장만 채점돼요: 들은 말이 문장 단어의 80% 이상과 맞으면 맞음이에요. 녹음이 없는 문장은 틀림으로 세요. 인터뷰는 채점하지 않아요.</p>
+    ${tabs}
+    ${tiles}
+    <h3 style="margin:6px 0 0">틀린 문장 다시 풀기 <span class="note num" style="font-weight:400">${list.length}문장</span></h3>
+    ${list.length ? `<p class="note" style="margin:0">마지막으로 풀었을 때 틀린 문장이에요. 다시 풀기는 한 번에 7문장까지 나오고, 컴퓨터에서 풀면 바로 채점돼요. 다시 푼 결과는 기록에 남아서, 맞힌 문장은 이 목록에서 빠져요.</p>
+    ${spSrOk() ? '' : `<div class="banner">이 기기에서는 자동 채점이 안 돼요. 여기서 다시 풀면 녹음한 문장은 맞은 것으로 치고 이 목록에서 빠져요. 컴퓨터에서 풀어 주세요.</div>`}
+    <div class="tablebox"><table><thead><tr><th>문장</th><th>길이</th><th>틀린 횟수</th><th>마지막에 들은 말</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : `<div class="tablebox"><div class="empty">틀린 문장이 없어요.</div></div>`}
+    ${S.err ? `<div class="banner bad">${esc(S.err)}</div>` : ''}
+    <div class="toolbar">${list.length ? `<button class="btn primary" data-act="wSpRedo"${S.busy ? ' disabled' : ''}>${S.busy === 'spWrong' ? '불러오는 중…' : '틀린 문장 다시 풀기'}</button>` : ''}<span class="spacer"></span>${back}</div></div>`;
+}
 // 정답률 칸들. min문항 이상 푼 칸이 둘 이상이고 정답률이 다 같지 않으면 가장 낮은 칸을 "가장 약해요"로 칠한다
-function wTiles(shown, st, min) {
+function wTiles(shown, st, min, unit = '문항') {
   const pct = v => Math.round(v[0] / v[1] * 100), cand = shown.filter(([k]) => st[k][1] >= min);
   const ps = cand.map(([k]) => pct(st[k])), lo = Math.min(...ps), weakest = cand.length > 1 && lo < Math.max(...ps) ? cand[ps.indexOf(lo)][0] : null;
   return `<div class="parts">${shown.map(([k, l]) => `<div class="part${k === weakest ? ' weak' : ''}"><div class="lbl">${l}${k === weakest ? ' · 가장 약해요' : ''}</div>
-      <div class="val">${pct(st[k])}%</div><div class="note num">${st[k][1]}문항 중 ${st[k][0]}개 맞음</div></div>`).join('')}</div>`;
+      <div class="val">${pct(st[k])}%</div><div class="note num">${st[k][1]}${unit} 중 ${st[k][0]}개 맞음</div></div>`).join('')}</div>`;
 }
 function wGroup(g) {
   const where = g.kind === 'l' ? `${esc(g.title)} · Module ${g.mi + 1}` : isTpo(g.t) ? tpoName(g.t) : `TEST ${esc(g.t)} · Module ${g.mi + 1}`;
@@ -136,11 +160,12 @@ document.addEventListener('click', ev => {
   const act = b.dataset.act;
   if (act === 'wrongOpen') openWrong();
   if (!W) return;
-  if (act === 'wSubj') { W.subj = b.dataset.k; W.err = ''; render(); }
+  if (act === 'wSubj') { W.subj = b.dataset.k; W.err = ''; S.err = ''; render(); }
   else if (act === 'wCheck') checkWrong();
   else if (act === 'wReset') { W.groups.filter(g => wSubjOf(g) === W.subj).flatMap(wKeys).forEach(k => { delete W.answers[k]; delete W.res[k]; }); W.err = ''; render(); }
   else if (act === 'wPick') { W.answers[b.dataset.k] = b.dataset.v; render(); }
   else if (act === 'wAudio') wrongAudio(b.dataset.id, +b.dataset.mi);
+  else if (act === 'wSpRedo') { rvRelease(); W.audio = {}; S.tab = 'sp'; startSp(0, 'lnr', true); }  // 리스닝 음원을 풀고 시작. 성공하면 시험 화면으로, 실패하면 이 화면에 S.err
 });
 document.addEventListener('change', ev => {
   const el = ev.target;
