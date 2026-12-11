@@ -331,16 +331,29 @@ const API = {
   },
   // 약점 분석: 내 기록(지금 열린 회차만)에서 과목·유형별 정답률(stats)과, 틀렸던 문항의 문제(정답 뺀 것)·틀린 횟수(groups)를 보낸다.
   // 문항 키: 리딩 "r|회차|모듈|번호", 빈칸 "w|회차|모듈|번호", 리스닝 "l|회차 ID|모듈|번호"
+  // 스피킹은 Listen and Repeat만 (인터뷰는 채점하지 않는다): 문장 길이별 정답률(stats.sp)과 지금 틀린 문장(sp, 「틀린 문장 다시 풀기」와 같은 목록). 문장 키 "회차-번호"
   myWrong(r) {
     checkCode_(r.code);
-    const who = who_(r), open = openNow_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, tally = {};
+    const who = who_(r), open = openNow_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, tally = {}, spTally = {};
     if (n > 0) {
-      const head = sheet.getRange(2, 2, n, 2).getValues(), cls = sheet.getRange(2, 16, n, 1).getValues();
+      const head = sheet.getRange(2, 2, n, 2).getValues(), cls = sheet.getRange(2, 16, n, 1).getValues(), at = sheet.getRange(2, 1, n, 1).getValues();
       for (let i = 0; i < n; i++) {
         if (!mine_(who, head[i][0], cls[i][0])) continue;
         let d = null; try { d = JSON.parse(sheet.getRange(i + 2, 13).getValue()); } catch (e) {}
-        if (!d || !Array.isArray(d.rows) || d.wr || d.voc || d.sp) continue;  // 라이팅·구문단어·스피킹은 약점 분석에 넣지 않는다
+        if (!d || !Array.isArray(d.rows) || d.wr || d.voc) continue;  // 라이팅·구문단어는 약점 분석에 넣지 않는다
         const info = labelInfo_(head[i][1]), testId = info.testId, syn = info.practice && info.practice.sec === 'syn';
+        if (d.sp) {
+          // 맞았는지 아는 문장만 센다: 자동 확인한 문장(m)과 녹음이 없는 문장. 휴대폰에서 녹음만 한 문장은 뺀다
+          // last는 낸 시각이 가장 늦은 기록의 것 (시트가 정렬돼 있을 수 있다)
+          const when = time_(at[i][0]);
+          d.rows.forEach(x => {
+            if (x.kind !== 'sl' || (x.ok && x.m == null)) return;
+            const k = (x.t != null ? x.t : info.sp && info.sp.id) + '-' + (x.sn != null ? x.sn : x.n), c = spTally[k] || (spTally[k] = { wrong: 0, seen: 0 });
+            c.seen++; if (lnrWrong_(x)) c.wrong++;
+            if (when >= (c.at || 0)) { c.at = when; c.last = x.ok ? { heard: String(x.heard || ''), m: x.m } : { none: true }; }
+          });
+          continue;
+        }
         d.rows.forEach(x => {
           if (syn && !String(x.given || '')) return;  // 동의어 모아 풀기에서 고르지 않은 단어는 푼 것으로 세지 않는다 (lastWrong_와 같게)
           const k = d.lc ? ['l', d.lc.id, x.mi, x.n].join('|') : [x.kind === 'w' ? 'w' : 'r', x.t != null ? x.t : testId, x.mi, x.n].join('|');
@@ -390,7 +403,19 @@ const API = {
           mb: (t.packs || [])[mi] || 0, qs: qs.map(q => { const c = cnt('l|' + id + '|' + mi + '|' + q.n); return { n: q.n, q: q.q, c: q.c, wrong: c.wrong, seen: c.seen }; }) });
       }));
     });
-    return { stats, groups, showAnswers: open.showAnswers };
+    // 스피킹: 열린 회차의 문장만. 길이는 대본 단어 수로 짧은(8 이하)·중간(9~11)·긴(12 이상) 문장
+    const spIds = [...new Set(Object.keys(spTally).map(k => k.split('-')[0]))].filter(id => spOpen_(open, id)), spTests = spById_(spIds), spLen = {};
+    Object.keys(spTests).forEach(id => ((spTests[id].lnr || {}).items || []).forEach(it => { spLen[id + '-' + it.n] = lnrWords_(it.script).length; }));
+    stats.sp = {};
+    Object.keys(spTally).forEach(k => {
+      const w = spLen[k], c = spTally[k]; if (w == null) return;
+      const b = w <= 8 ? 'short' : w <= 11 ? 'mid' : 'long', st = stats.sp[b] || (stats.sp[b] = [0, 0]); st[0] += c.seen - c.wrong; st[1] += c.seen;
+    });
+    const sp = (spIds.length ? spWrongKeys_(r) : []).filter(k => spLen[k] != null).map(k => {
+      const p = k.split('-'), c = spTally[k] || { wrong: 0, seen: 0 };
+      return { k, t: Number(p[0]), n: Number(p[1]), title: spTitle_(p[0]), words: spLen[k], wrong: c.wrong, seen: c.seen, last: c.last || null };
+    }).sort((a, b) => b.wrong - a.wrong || a.t - b.t || a.n - b.n);
+    return { stats, groups, sp, showAnswers: open.showAnswers };
   },
   // 틀린 문제 다시 푼 답 채점 (기록은 남기지 않는다). answers: { 문항 키: 답 }. 정답·해설은 정답 공개일 때만
   checkWrong(r) {
