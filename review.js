@@ -212,6 +212,8 @@ function wrKeyBody(k) {
 }
 // 스피킹 다시 보기: 따라 말하기는 문장(답지)과 내 녹음, 인터뷰는 질문·예시 답안과 내 녹음.
 // urls: { 'l-1': 녹음 주소, ... } (아직 받지 않았으면 null — 그때는 녹음 자리를 비워 둔다)
+// 따라 말하기 한 문장이 틀렸는지: 녹음이 없거나, 음성 인식으로 맞춰 본 일치율이 80% 아래 (서버 lnrWrong_와 같다)
+const spLnrWrong = y => y.kind === 'sl' && (!y.ok || (y.m != null && y.m < 80));
 function spReviewBody(V, urls) {
   const c = V.content && V.content.sp; if (!c || !c.lnr) return '';
   // 학생 화면은 실제 시험처럼 영어로, 관리자 화면은 한국어로
@@ -219,7 +221,7 @@ function spReviewBody(V, urls) {
   const rec = k => (!urls ? '' : urls[k] ? `<div class="sprec"><span class="tag">${mine}</span><audio controls preload="metadata" src="${urls[k]}"></audio></div>`
     : `<div class="sprec"><span class="tag">${mine}</span><span class="note">${en ? 'No recording.' : '녹음이 없어요.'}</span></div>`);
   const lnr = c.lnr.items.map(x => { const k = 'l-' + x.n; V.seen && V.seen.add(k); const r = by[k];
-    return `<div class="sheet rvq"><div class="rvqh"><span class="num">${x.n}.</span><span>${x.script ? esc(x.script) : `<span class="note">${en ? 'The sentence will appear when your teacher shows the answers.' : '정답 공개가 꺼져 있어 문장은 보이지 않아요.'}</span>`}</span></div>${r ? rec(k) : ''}</div>`; }).join('');
+    return `<div class="sheet rvq"><div class="rvqh"><span class="num">${x.n}.</span><span>${x.script ? esc(x.script) : `<span class="note">${en ? 'The sentence will appear when your teacher shows the answers.' : '정답 공개가 꺼져 있어 문장은 보이지 않아요.'}</span>`}${x.src ? ` <span class="note">(${esc(x.src)})</span>` : ''}</span></div>${r ? rec(k) + spHeardLine(r, en) : ''}</div>`; }).join('');
   const iv = c.iv.items.map(x => { const k = 'i-' + x.n; V.seen && V.seen.add(k); const r = by[k];
     return `<div class="sheet rvq"><div class="rvqh"><span class="num">${x.n}.</span><span>${esc(x.script)}</span></div>${r ? rec(k) : ''}
       ${x.model ? `<div class="wrbox model"><div class="eyebrow">${model}</div><p>${esc(x.model)}</p></div>` : ''}</div>`; }).join('');
@@ -227,6 +229,12 @@ function spReviewBody(V, urls) {
   const on = s => !V.r || !V.r.secs || V.r.secs.includes(s);
   return (on('lnr') ? `<section class="stack"><h3 class="rvmod">Listen and Repeat</h3><p class="note" style="margin:0">${esc(c.lnr.situation)}</p>${lnr}</section>` : '')
     + (on('iv') ? `<section class="stack"><h3 class="rvmod">Take an Interview</h3><p class="note" style="margin:0">${esc(c.iv.situation)}</p>${iv}</section>` : '');
+}
+// 따라 말하기 자동 확인 결과: 음성 인식이 들은 말과 문장 일치율 (컴퓨터에서 푼 문장만 있다)
+function spHeardLine(r, en) {
+  if (!r || r.m == null) return '';
+  const bad = spLnrWrong(r);
+  return `<div class="note">${en ? 'Heard' : '인식된 말'}: ${r.heard ? `“${esc(r.heard)}”` : en ? '(nothing)' : '(못 들음)'} · <b style="color:var(${bad ? '--bad' : '--ok'})">${en ? 'Match' : '일치'} ${r.m}%</b>${bad ? (en ? ' · Practice this sentence again.' : ' · 다시 연습할 문장') : ''}</div>`;
 }
 // 녹음 묶음({ clips: { 'l-1': { mime, data } } })을 재생 주소로
 function spRecUrls(pack) {

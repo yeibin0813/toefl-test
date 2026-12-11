@@ -1,12 +1,17 @@
 /* 약점 분석: 내 기록(지금 열린 회차만)에서 과목별로 유형별 정답률을 보여 주고, 틀렸던 문항을 많이 틀린 것부터 다시 풀게 한다.
+   리딩은 섹션(Complete the Words·Daily Life·Academic)과 문제 유형(주제·추론·어휘 …)으로 나눠 본다.
    채점은 서버가 하고, 다시 푼 결과는 기록에 남지 않는다.
    문항 키: 리딩 "r|회차|모듈|번호", 빈칸 "w|회차|모듈|번호", 리스닝 "l|회차 ID|모듈|번호" (서버 myWrong·checkWrong과 같다)
-   W = { status, err, busy, stats, groups, showAnswers, subj: 'rc'|'lc', answers: { 키: 답 }, res: { 키: { ok, correct, full, ex } }, audio: { "회차|모듈": 'loading'|'ok'|'err' } } */
+   W = { status, err, busy, stats: { rc: 섹션, lc, rq: 리딩 문제 유형 }, groups, showAnswers, subj: 'rc'|'lc', answers: { 키: 답 }, res: { 키: { ok, correct, full, ex } }, audio: { "회차|모듈": 'loading'|'ok'|'err' } } */
 let W = null;
 // 과목과 그 과목의 유형 (stats 키, 이름, 문제 묶음 kind)
-const WSUBJ = [['rc', '리딩', [['w', 'Complete the Words'], ['r', 'Reading']]],
+const WSUBJ = [['rc', '리딩', [['words', 'Complete the Words'], ['daily', 'Daily Life'], ['academic', 'Academic Passage']]],
   ['lc', '리스닝', [['response', 'Best Response'], ['conversation', 'Conversation'], ['announcement', 'Announcement'], ['talk', 'Academic Talk']]]];
+// 리딩 문제 유형 (서버 rqType_와 같은 키)
+const RQ = [['main', '주제·목적'], ['detail', '세부 내용'], ['infer', '추론'], ['vocab', '어휘'], ['not', 'NOT·EXCEPT'], ['purpose', '의도·구조'], ['insert', '문장 넣기'], ['sentence', '문장 고르기']];
+const RQ_NAME = Object.fromEntries(RQ);
 const wSubjOf = g => (g.kind === 'l' ? 'lc' : 'rc');
+const wSecOf = g => (g.kind === 'w' ? 'words' : g.sec || 'daily');
 const wKey = (g, n) => [g.kind, g.t, g.mi, n].join('|');
 const wKeys = g => (g.kind === 'w' ? g.ns.map(n => wKey(g, n)) : g.qs.map(q => wKey(g, q.n)));
 const wWorst = g => Math.max(...(g.kind === 'w' ? g.counts : g.qs).map(c => c.wrong));
@@ -18,7 +23,8 @@ async function openWrong() {
   try {
     const j = await api('myWrong', me());
     if (W !== me_) return;
-    Object.assign(W, { status: 'ok', stats: j.stats || { rc: {}, lc: {} }, groups: j.groups.sort((a, b) => wWorst(b) - wWorst(a)), showAnswers: j.showAnswers });
+    const st = j.stats || {};
+    Object.assign(W, { status: 'ok', stats: { rc: st.rsec || {}, lc: st.lc || {}, rq: st.rq || {} }, groups: j.groups.sort((a, b) => wWorst(b) - wWorst(a)), showAnswers: j.showAnswers });
     if (!Object.keys(W.stats.rc).length && Object.keys(W.stats.lc).length) W.subj = 'lc';
   } catch (e) { if (W !== me_) return; W.status = 'err'; W.err = e.message; }
   if (S.screen === 'wrong') render();
@@ -55,23 +61,31 @@ function viewWrong() {
     <div class="toolbar"><button class="btn primary" data-act="wrongOpen">다시 시도</button>${back}</div></div>`;
   const [, , types] = WSUBJ.find(x => x[0] === W.subj), st = W.stats[W.subj] || {};
   const list = W.groups.filter(g => wSubjOf(g) === W.subj), keys = list.flatMap(wKeys), done = keys.filter(k => W.res[k]);
-  const pct = v => Math.round(v[0] / v[1] * 100), shown = types.filter(([k]) => st[k] && st[k][1]);
-  const weakest = shown.length > 1 ? shown.reduce((a, b) => (pct(st[b[0]]) < pct(st[a[0]]) ? b : a))[0] : null;
-  const tiles = shown.length ? `<div class="parts">${shown.map(([k, l]) => `<div class="part${k === weakest ? ' weak' : ''}"><div class="lbl">${l}${k === weakest ? ' · 가장 약해요' : ''}</div>
-      <div class="val">${pct(st[k])}%</div><div class="note num">${st[k][1]}문항 중 ${st[k][0]}개 맞음</div></div>`).join('')}</div>`
+  const shown = types.filter(([k]) => st[k] && st[k][1]);
+  const tiles = shown.length ? wTiles(shown, st, 1)
     : `<div class="tablebox"><div class="empty">아직 지금 열린 ${W.subj === 'rc' ? '리딩' : '리스닝'} 회차를 푼 기록이 없어요.</div></div>`;
-  // 리딩은 Complete the Words와 Reading으로 나눠 보여 주고, 리스닝은 많이 틀린 순서 그대로 (묶음마다 유형이 적혀 있다)
-  const sections = W.subj === 'rc' ? types.map(([k, l]) => { const gs = list.filter(g => g.kind === k); return gs.length ? `<h3 class="rvmod">${l}</h3>${gs.map(wGroup).join('')}` : ''; }).join('') : list.map(wGroup).join('');
+  // 리딩 문제 유형: 3문항 이상 푼 유형 가운데 가장 낮은 것을 "가장 약해요"로 (한두 문항으로 갈리지 않게)
+  const rq = W.stats.rq || {}, rqShown = W.subj === 'rc' ? RQ.filter(([k]) => rq[k] && rq[k][1]) : [];
+  const rqTiles = rqShown.length ? `<h3 style="margin:6px 0 0">문제 유형별 <span class="note" style="font-weight:400">Daily Life·Academic 문제를 유형으로 나눴어요</span></h3>${wTiles(rqShown, rq, 3)}` : '';
+  // 리딩은 섹션마다 나눠 보여 주고, 리스닝은 많이 틀린 순서 그대로 (묶음마다 유형이 적혀 있다)
+  const sections = W.subj === 'rc' ? types.map(([k, l]) => { const gs = list.filter(g => wSecOf(g) === k); return gs.length ? `<h3 class="rvmod">${l}</h3>${gs.map(wGroup).join('')}` : ''; }).join('') : list.map(wGroup).join('');
   return `<div class="stack">${head}
     <p class="note" style="margin:0">지금 열린 회차에서 낸 기록으로 유형별 정답률을 보고, 틀렸던 문제를 많이 틀린 것부터 다시 풀어요. 다시 푼 결과는 기록에 남지 않아요.</p>
     <div class="tabs" role="tablist">${WSUBJ.map(([k, l]) => `<button class="tab${W.subj === k ? ' on' : ''}" role="tab" aria-selected="${W.subj === k}" data-act="wSubj" data-k="${k}">${l}</button>`).join('')}</div>
-    ${tiles}
+    ${tiles}${rqTiles}
     <h3 style="margin:6px 0 0">틀린 문제 다시 풀기 <span class="note num" style="font-weight:400">${keys.length}문항</span></h3>
     ${done.length ? `<div class="banner ok">채점한 ${done.length}문제 중 <b class="num">${done.filter(k => W.res[k].ok).length}</b>문제를 맞혔어요.${W.showAnswers ? '' : ' 선생님이 정답 공개를 꺼 두셔서 맞았는지만 보여요.'}</div>` : ''}
     ${sections || `<div class="tablebox"><div class="empty">${shown.length ? '틀린 문제가 없어요. 잘했어요!' : '틀린 문제가 없어요.'}</div></div>`}
     ${W.err ? `<div class="banner bad">${esc(W.err)}</div>` : ''}
     <div class="toolbar">${list.length ? `<button class="btn primary" data-act="wCheck"${W.busy ? ' disabled' : ''}>${W.busy ? '채점 중…' : '채점하기'}</button>` : ''}
       ${done.length ? `<button class="btn" data-act="wReset">처음부터 다시 풀기</button>` : ''}<span class="spacer"></span>${back}</div></div>`;
+}
+// 정답률 칸들. min문항 이상 푼 칸이 둘 이상이고 정답률이 다 같지 않으면 가장 낮은 칸을 "가장 약해요"로 칠한다
+function wTiles(shown, st, min) {
+  const pct = v => Math.round(v[0] / v[1] * 100), cand = shown.filter(([k]) => st[k][1] >= min);
+  const ps = cand.map(([k]) => pct(st[k])), lo = Math.min(...ps), weakest = cand.length > 1 && lo < Math.max(...ps) ? cand[ps.indexOf(lo)][0] : null;
+  return `<div class="parts">${shown.map(([k, l]) => `<div class="part${k === weakest ? ' weak' : ''}"><div class="lbl">${l}${k === weakest ? ' · 가장 약해요' : ''}</div>
+      <div class="val">${pct(st[k])}%</div><div class="note num">${st[k][1]}문항 중 ${st[k][0]}개 맞음</div></div>`).join('')}</div>`;
 }
 function wGroup(g) {
   const where = g.kind === 'l' ? `${esc(g.title)} · Module ${g.mi + 1}` : isTpo(g.t) ? tpoName(g.t) : `TEST ${esc(g.t)} · Module ${g.mi + 1}`;
@@ -98,7 +112,7 @@ function wPassage(g) {
 // 객관식 한 문제: 채점 전에는 고르는 칸, 채점한 뒤에는 다시 보기와 같은 모양(rvChoice)
 function wCard(g, q) {
   const k = wKey(g, q.n), x = W.res[k], text = q.insert ? '다음 문장이 들어갈 가장 알맞은 위치를 고르세요.' : q.q || '가장 알맞은 응답을 고르세요.';
-  const choices = q.insert ? LET.map(L => `위치 ■ ${L}`) : q.c, extra = (q.insert ? `<div class="insert-sent">${esc(q.insert)}</div>` : '') + `<div class="note">${wTimes(q)}</div>`;
+  const choices = q.insert ? LET.map(L => `위치 ■ ${L}`) : q.c, extra = (q.insert ? `<div class="insert-sent">${esc(q.insert)}</div>` : '') + `<div class="note">${RQ_NAME[q.qt] ? RQ_NAME[q.qt] + ' · ' : ''}${wTimes(q)}</div>`;
   if (x) return rvChoice(q.n, text, choices, { given: W.answers[k], correct: x.correct, ok: x.ok }, extra, x.ex);
   return `<div class="sheet qs"><fieldset><legend><span class="num">${q.n}.</span>${esc(text)}</legend>${extra}
     ${choices.map((c, ci) => `<label class="opt"><input type="radio" name="w${esc(k)}" data-wk="${esc(k)}" value="${LET[ci]}"${W.answers[k] === LET[ci] ? ' checked' : ''}><b>(${LET[ci]})</b><span>${esc(c)}</span></label>`).join('')}</fieldset></div>`;

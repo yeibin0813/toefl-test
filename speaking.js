@@ -3,10 +3,12 @@
    문제가 끝나면 삐 소리가 나고 바로 녹음이 시작되며, 정해진 시간이 지나면 저절로 멈추고 다음으로 넘어간다.
    녹음은 이 창의 메모리에만 있다가 다 끝나면 한꺼번에 낸다 (새로고침하면 처음부터 다시). 낸 뒤에는 내 녹음을 다시 들을 수 있다.
    한 섹션만 풀기(secs: ['lnr'] 또는 ['iv'])는 그 섹션 안내와 문항만 차례로 풀고 낸다.
+   Listen and Repeat은 컴퓨터 브라우저의 음성 인식으로 녹음하는 동안 들은 글(SP.heard)을 함께 내고, 서버가 문장과 맞춰 본다.
+   틀린 문제 다시 풀기(test.wrong)는 틀린 따라 말하기 문장을 모아 안내 없이 1~7번으로 푼다 (서버가 문장 음성·그림을 묶어 준다).
    S.exam (스피킹) = { kind: 'sp', test, secs?, showAnswers, step, phase: 'play' | 'beep' | 'rec', recEnds, startedAt, used }
    SP: 받은 묶음(clips: 이름 → 재생 주소), 재생기, 마이크, 녹음(recs: 키 → Blob) */
 const SP = { key: '', clips: null, loading: false, got: 0, need: 0, err: '', au: null, vid: null, stream: null, mic: '', rec: null, recs: {}, urls: {}, blocked: false, tok: null, wake: null,
-  check: null, checkMsg: '', opt: 0, again: {}, note: '', diag: null, ac: null, src: null, bufs: {}, vidWA: false };
+  check: null, checkMsg: '', opt: 0, again: {}, note: '', diag: null, ac: null, src: null, bufs: {}, vidWA: false, heard: {}, sr: null, srWait: [], srOff: false };
 // 이 파일의 판 (index.html이 speaking.js?v=NN으로 부른다). 진단에 넣어 휴대폰이 옛 파일을 쓴 것인지 가린다
 const SP_VER = (((document.currentScript || {}).src || '').match(/[?&]v=(\w+)/) || [])[1] || '-';
 // Web Audio로 튼 소리가 끝났을 때 spMediaDone에 넘기는 표시 (재생기 대신)
@@ -17,7 +19,7 @@ const SP_MIME = n => (/\.mp4$/.test(n) ? 'video/mp4' : /\.jpg$/.test(n) ? 'image
 // 화면 순서: 따라 말하기 안내 → 7문장 → 인터뷰 안내 → 4질문. secs(['lnr'] 또는 ['iv'])가 있으면 그 섹션만
 function spSteps(t, secs) {
   const on = s => !secs || secs.includes(s);
-  return (on('lnr') ? [{ t: 'intro', sec: 'lnr', clip: 'intro1.mp3' }].concat(t.lnr.items.map(x => ({ t: 'q', sec: 'lnr', n: x.n, secs: x.secs, clip: `q${x.n}.mp3`, img: `img${x.n}.jpg`, k: 'l-' + x.n }))) : [])
+  return (on('lnr') ? (t.wrong ? [] : [{ t: 'intro', sec: 'lnr', clip: 'intro1.mp3' }]).concat(t.lnr.items.map(x => ({ t: 'q', sec: 'lnr', n: x.n, secs: x.secs, clip: `q${x.n}.mp3`, img: `img${x.n}.jpg`, k: 'l-' + x.n }))) : [])
     .concat(on('iv') ? [{ t: 'intro', sec: 'iv', clip: 'intro8.mp3' }].concat(t.iv.items.map(x => ({ t: 'q', sec: 'iv', n: x.n, secs: x.secs, clip: `q${x.n}.mp4`, k: 'i-' + x.n }))) : []);
 }
 
@@ -25,16 +27,19 @@ function viewSpList() {
   const tests = S.spTests || [];
   if (!tests.length) return `<div class="banner">No speaking tests are open right now. Please ask your teacher.</div>`;
   const all = mineList(), best = id => bestText(all && all.filter(a => a.sp && a.sp.id === id), () => '');
-  return `<section class="tests">${tests.map(t => `<article class="tcard"><h3>${esc(t.title)}</h3>
+  // 스피킹 기록이 있으면 틀린 따라 말하기 문장 다시 풀기 (틀린 문장이 있는지는 서버가 본다)
+  const redo = all && all.some(a => a.sp) ? `<section class="sheet stack"><div><h2 style="font-size:18px">Listen and Repeat: missed sentences</h2><p class="note" style="margin:4px 0 0">Practice again the sentences you did not repeat correctly last time (up to 7 at a time). Sentences are checked automatically only on a computer.</p></div>
+    <div><button class="btn" data-act="spWrong"${S.busy ? ' disabled' : ''}>${S.busy === 'spWrong' ? 'Loading…' : 'Practice missed sentences'}</button></div></section>` : '';
+  return redo + `<section class="tests">${tests.map(t => `<article class="tcard"><h3>${esc(t.title)}</h3>
     <dl><dt>Listen and Repeat</dt><dd>${t.lnr} sentences</dd><dt>Take an Interview</dt><dd>${t.iv} questions</dd></dl>
     <div class="best">${best(t.id)}</div>
     <div class="toolbar"><button class="btn primary" data-act="spStart" data-id="${t.id}"${S.busy ? ' disabled' : ''}>${S.busy === 'sp' + t.id ? 'Loading…' : 'Start'}</button>
       ${['lnr', 'iv'].map(k => `<button class="btn" data-act="spStart" data-id="${t.id}" data-sec="${k}"${S.busy ? ' disabled' : ''}>${S.busy === 'sp' + k + t.id ? 'Loading…' : `${SP_SEC[k]} only`}</button>`).join('')}</div></article>`).join('')}</section>`;
 }
-async function startSp(id, sec) {
-  S.err = ''; S.busy = 'sp' + (sec || '') + id; render();
+async function startSp(id, sec, wrong) {
+  S.err = ''; S.busy = wrong ? 'spWrong' : 'sp' + (sec || '') + id; render();
   try {
-    const j = await api('getSpeaking', Object.assign(me(), { id }));
+    const j = await api('getSpeaking', Object.assign(me(), wrong ? { wrong: 1 } : { id }));
     spRelease();
     S.exam = { kind: 'sp', test: j.test, showAnswers: j.showAnswers, step: -1, phase: null, recEnds: null, startedAt: null, used: [] };
     if (sec) S.exam.secs = [sec];  // finish()가 secs를 함께 보낸다
@@ -53,7 +58,8 @@ function spRelease() {
   if (SP.clips) Object.values(SP.clips).forEach(u => URL.revokeObjectURL(u));
   spWakeOff();
   if (SP.check && SP.check.url) URL.revokeObjectURL(SP.check.url);
-  Object.assign(SP, { key: '', clips: null, loading: false, got: 0, need: 0, err: '', stream: null, mic: '', rec: null, recs: {}, blocked: false, tok: null,
+  spSrStop(true);
+  Object.assign(SP, { key: '', clips: null, loading: false, got: 0, need: 0, err: '', stream: null, mic: '', rec: null, recs: {}, blocked: false, tok: null, heard: {}, srWait: [],
     check: null, checkMsg: '', opt: 0, again: {}, note: '', micP: null, src: null, bufs: {}, vidWA: false, diag: { v: SP_VER, ua: navigator.userAgent.slice(0, 200), check: [], recs: [], ev: [] } });
 }
 function spQuit() { spRelease(); S.exam = null; S.screen = 'home'; render(); window.scrollTo(0, 0); }
@@ -64,7 +70,7 @@ async function spLoad() {
   const tok = SP.tok = {}, live = () => SP.tok === tok;
   SP.key = String(e.test.id); SP.loading = true; SP.err = ''; SP.got = 0; render();
   try {
-    const res = await fetch(window.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action: 'getSpPack' }, me(), { id: e.test.id })) });
+    const res = await fetch(window.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action: 'getSpPack' }, me(), e.test.wrong ? { wrong: 1, keys: e.test.lnr.items.map(x => x.k) } : { id: e.test.id })) });
     let text;
     if (res.body && res.body.getReader) {
       const reader = res.body.getReader(), parts = [];
@@ -103,6 +109,32 @@ function spGetMic() {
     } finally { if (SP.diag === d) SP.micP = null; }  // 나간 시험의 늦은 요청이 새 시험의 요청을 지우지 않게
   })();
 }
+// Listen and Repeat 자동 확인: 녹음하는 동안 브라우저 음성 인식으로 들은 글을 SP.heard[키]에 (영어, 최종 결과만).
+// 컴퓨터에서만 쓴다: 휴대폰(아이폰·안드로이드·아이패드)은 음성 인식이 녹음과 마이크를 다퉈 녹음이 비거나 끊길 수 있다.
+// 데스크톱 모드 아이패드(Macintosh)와 안드로이드 태블릿(X11·Linux)도 터치 화면이면 뺀다 (크롬북은 쓴다).
+// 인식이 아예 안 되면(권한·인터넷·장치 오류) 그 문장은 heard에 넣지 않는다 (서버는 녹음만 보고 판정하지 않는다). 아무 말도 못 들었으면 ''
+const SP_SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const spSrOk = () => { const ua = navigator.userAgent, touch = navigator.maxTouchPoints;
+  return !!SP_SR && !SP.srOff && !/Android|iPhone|iPad|iPod|Mobile/i.test(ua) && !(/Macintosh/.test(ua) && touch > 1) && !(/X11|Linux/.test(ua) && !/CrOS/.test(ua) && touch > 0); };
+function spSrStart(k) {
+  if (!spSrOk()) return;
+  spSrStop();
+  const d = SP.diag, got = [];
+  let r, fatal = false;
+  try { r = new SP_SR(); } catch (x) { spLog('srerr:' + (x && x.name)); return; }
+  r.lang = 'en-US'; r.continuous = true; r.interimResults = false; r.maxAlternatives = 1;
+  const p = new Promise(res => {
+    r.onresult = ev => { for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) got.push(ev.results[i][0].transcript); };
+    r.onerror = ev => { spLog('srerr:' + ev.error); if (ev.error !== 'no-speech') fatal = true; if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') SP.srOff = true; };
+    r.onend = () => { if (!fatal && SP.diag === d) SP.heard[k] = got.join(' ').replace(/\s+/g, ' ').trim().slice(0, 300); res(); };
+  });
+  try { r.start(); } catch (x) { spLog('srerr:' + (x && x.name)); return; }
+  SP.sr = { r, p }; SP.srWait.push(p);
+}
+// 인식 멈추기 (멈춘 뒤 마지막 결과가 들어오면 onend에서 적는다). drop이면 결과를 버린다
+function spSrStop(drop) { const s = SP.sr; SP.sr = null; if (!s) return; try { drop ? s.r.abort() : s.r.stop(); } catch (x) {} }
+// 내기 전에 남은 인식 결과를 기다린다 (길어도 3초)
+const spSrSettle = () => Promise.race([Promise.all(SP.srWait), new Promise(res => setTimeout(res, 3000))]);
 // 진단 기록: 무슨 일이 몇 번 문제, 시작 몇 초에 있었는지 (녹음 파일과 함께 낸다)
 function spLog(what) {
   const e = S.exam && S.exam.kind === 'sp' ? S.exam : null;
@@ -208,8 +240,11 @@ async function spCheck() {
     await spHear('beep.mp3');
     if (gone()) return;
     SP.checkMsg = (i ? 'Once more, please. ' : '') + 'Recording… Say a sentence, for example: "Hello, my name is …"'; render();
-    const h0 = SP.hides, blob = await spRecFor(opts[i], 3500), q = await spQuality(blob);
+    const sr = !i && spSrOk(); if (sr) spSrStart('_check');
+    const h0 = SP.hides, blob = await spRecFor(opts[i], 3500); if (sr) spSrStop(true);
+    const q = await spQuality(blob);
     if (gone()) return;
+    if (sr && !q.ok) { SP.srOff = true; spLog('sroff'); }
     if (SP.hides !== h0) { spRecheck('vis:check'); return; }  // 녹음하는 사이 화면을 떠났다: 이 확인은 믿을 수 없다
     SP.diag.check.push({ o: spOptName(opts[i]), size: blob ? blob.size : -1, mime: blob ? blob.type : '', dur: q.dur, peak: q.peak });
     if (q.ok && (q.dur == null || q.dur >= 3.5 * 0.6)) { SP.opt = i; spWake(); SP.check = { url: URL.createObjectURL(blob), buf: q.buf || null, low: q.peak != null && q.peak < 0.02 }; render(); return; }
@@ -330,9 +365,10 @@ async function spRecord(st) {
     rec = SP.rec = new MediaRecorder(SP.stream, opts);
     rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
     rec.onerror = ev => spLog('recerr:' + (ev && ev.error && ev.error.name));
-    rec.onstop = () => { info.n = chunks.length; info.ms = Date.now() - info.at; info.t1 = spTrk(); info.ac1 = SP.ac ? SP.ac.state : '-'; if (live()) spRecorded(st, new Blob(chunks, { type: (rec.mimeType || opts.mimeType || 'audio/webm').replace(/\s+/g, '') }), info); };
+    rec.onstop = () => { spSrStop(); info.n = chunks.length; info.ms = Date.now() - info.at; info.t1 = spTrk(); info.ac1 = SP.ac ? SP.ac.state : '-'; if (live()) spRecorded(st, new Blob(chunks, { type: (rec.mimeType || opts.mimeType || 'audio/webm').replace(/\s+/g, '') }), info); };
     rec.start();
   } catch (x) { SP.rec = null; spLog('recerr:' + (x && x.name)); spRecorded(st, null, info); return; }
+  if (st.sec === 'lnr') { delete SP.heard[st.k]; spSrStart(st.k); }
   e.phase = 'rec'; e.recEnds = Date.now() + st.secs * 1000; SP.blocked = false; render();
 }
 // 녹음 하나가 끝났을 때: 소리가 담겼으면(풀어서 1초 이상) 다음으로. 비었으면 마이크를 새로 켜서 같은 문제를 한 번 더
@@ -364,9 +400,13 @@ function spTick() {
   if (bar) { const st = spSteps(e.test, e.secs)[e.step]; bar.style.width = Math.max(0, Math.min(100, (1 - left / st.secs) * 100)) + '%'; }
   if (left <= 0) spStop();
 }
-function spDone() {
+async function spDone() {
   const e = S.exam;
   e.used = [Math.round((Date.now() - (e.startedAt || Date.now())) / 1000)];
+  render();  // "Sending your recordings…"
+  await spSrSettle();  // 마지막 문장의 인식 결과를 잠깐 기다린다
+  if (S.exam !== e) return;
+  delete SP.heard._check;
   if (SP.stream) SP.stream.getTracks().forEach(t => t.stop());
   spWakeOff();
   SP.urls = {}; Object.entries(SP.recs).forEach(([k, b]) => { SP.urls[k] = URL.createObjectURL(b); });
@@ -389,7 +429,7 @@ function spTopBar() {
   const sec = st ? (st.sec === 'lnr' ? 'Listen and Repeat' : 'Take an Interview') : 'Speaking';
   const timer = e.phase === 'rec' && e.recEnds ? `<span class="timer num" id="timer" aria-label="Recording time left">${fmtTime(Math.ceil((e.recEnds - Date.now()) / 1000))}</span>`
     : `<span class="timer num up" id="timer">${e.phase === 'beep' ? 'Beep' : e.phase === 'mic' || e.phase === 'fix' ? 'Paused' : e.step >= 0 ? 'Listening' : '--:--'}</span>`;
-  return `<span class="chip">Speaking ${esc(e.test.title)}</span><span class="chip">${sec}</span><span class="spacer"></span>${timer}`;
+  return `<span class="chip">Speaking ${esc(e.test.wrong ? 'Missed sentences' : e.test.title)}</span><span class="chip">${sec}</span><span class="spacer"></span>${timer}`;
 }
 function viewSpExam() {
   const e = S.exam, t = e.test;
@@ -406,8 +446,8 @@ function viewSpExam() {
         <div class="note">Microphone check: tap the button, and after the beep say one sentence (about 3 seconds).</div>
         <div><button class="btn" data-act="spMic"${SP.clips ? '' : ' disabled'}>${c === 'fail' ? 'Try again' : 'Check the microphone'}</button></div>`;
     const on = s => !e.secs || e.secs.includes(s);
-    return `<div class="sheet stack lcintro"><div class="eyebrow">Speaking</div><h2>Speaking ${esc(t.title)}${e.secs ? ` · ${SP_SEC[e.secs[0]]} only` : ''}</h2>
-      <ul class="note lcrules">${on('lnr') ? `<li><b>Listen and Repeat</b> (${t.lnr.items.length} sentences): Look at the picture and listen. After the <b>beep</b>, repeat exactly what you heard.</li>` : ''}
+    return `<div class="sheet stack lcintro"><div class="eyebrow">Speaking</div><h2>Speaking ${esc(t.wrong ? 'Missed sentences' : t.title)}${e.secs ? ` · ${SP_SEC[e.secs[0]]} only` : ''}</h2>
+      <ul class="note lcrules">${on('lnr') ? `<li><b>Listen and Repeat</b> (${t.lnr.items.length} sentences): Look at the picture and listen. After the <b>beep</b>, repeat exactly what you heard.${spSrOk() ? ' On this computer, each sentence is also checked automatically.' : ''}</li>` : ''}
         ${on('iv') ? `<li><b>Take an Interview</b> (${t.iv.items.length} questions): Watch the interviewer. After the beep, answer each question for 45 seconds.</li>` : ''}
         <li>Recording stops automatically when time is up, and the test moves on. Each question plays only once.</li>
         <li>Use earphones in a quiet place. Do not refresh the page during the test, or your recordings will be lost.</li>
@@ -451,6 +491,7 @@ document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act;
   if (act === 'spStart') startSp(+b.dataset.id, b.dataset.sec);
+  else if (act === 'spWrong') startSp(0, 'lnr', true);
   else if (act === 'spMic') spCheck();
   else if (act === 'spMicFix') spMicFix();
   else if (act === 'spCheckPlay') { const c = SP.check; if (c && c.buf && spCtx()) { if (SP.src) { SP.src.onended = null; try { SP.src.stop(); } catch (x) {} } const s = SP.src = SP.ac.createBufferSource(); s.buffer = c.buf; s.connect(SP.ac.destination); s.onended = () => { if (SP.src === s) SP.src = null; }; s.start(); } }
