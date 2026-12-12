@@ -125,7 +125,7 @@ async function loadMine() {
     if (S.mine !== cur) return;  // 그사이 반·이름을 바꿨다
     const ids = new Set(j.results.map(a => a.id));
     cur.list = cur.added.filter(a => !ids.has(a.id)).concat(j.results.map(a => Object.assign(a, { mod: a.practice ? 'w' : a.module })));
-    cur.status = 'ok';
+    cur.capped = j.results.length >= 300; cur.status = 'ok';
   } catch (e) { if (S.mine !== cur) return; cur.status = 'err'; cur.err = e.message; }
   if (shows()) render();
 }
@@ -316,20 +316,27 @@ function viewHome() {
     ${viewMine()}</div>`;
 }
 // 내 기록: 어느 기기에서 풀었든 같은 반·이름으로 낸 기록. 누르면 문제와 함께 다시 본다.
+// 기록의 과목 (모아 풀기·리딩 유형 연습은 리딩, 재배열 연습은 라이팅, 리스닝 유형 연습은 리스닝)
+const SUBJ = [['all', '전체'], ['rc', '리딩'], ['lc', '리스닝'], ['wr', '라이팅'], ['sp', '스피킹'], ['voc', '단어']];
+const subjOf = a => (a.sp ? 'sp' : a.voc ? 'voc' : a.wr ? 'wr' : a.lc ? 'lc' : 'rc');
+// 내 기록: 어느 기기에서 풀었든 같은 반·이름으로 낸 기록. 위의 과목 버튼으로 나눠 보고, 누르면 문제와 함께 다시 본다.
 function viewMine() {
   const M = S.mine; if (!M) return '';
   const head = `<h2 style="font-size:18px">내 기록 <span class="note" style="font-weight:400">${esc(S.cls)} · ${esc(S.name)} 이름으로 낸 기록</span></h2>`;
   if (M.status === 'loading') return `<section class="stack">${head}<div class="note">기록을 불러오는 중…</div></section>`;
   if (M.status === 'err') return `<section class="stack">${head}<div class="banner bad">${esc(M.err)} <button class="btn small" data-act="mineRetry">다시 불러오기</button></div></section>`;
   if (!M.list.length) return `<section class="stack">${head}<div class="note">아직 낸 기록이 없어요.</div></section>`;
-  const SHOW = 20, list = M.more ? M.list : M.list.slice(0, SHOW);
+  const sub = SUBJ.some(([k]) => k === S.mineSub) ? S.mineSub : 'all', of = k => (k === 'all' ? M.list : M.list.filter(a => subjOf(a) === k));
+  const mine = of(sub), nm = sub === 'all' ? '' : SUBJ.find(([k]) => k === sub)[1] + ' ';
+  const SHOW = 20, list = M.more === sub ? mine : mine.slice(0, SHOW);
   return `<section class="stack">${head}
     <div class="toolbar"><button class="btn" data-act="wrongOpen"${S.busy ? ' disabled' : ''}>약점 분석</button><span class="note">과목별로 약한 유형을 보고 틀린 문제를 다시 풀어요</span></div>
-    <div class="tablebox"><table><thead><tr><th>날짜</th><th>시험</th><th>점수</th><th></th></tr></thead><tbody>
+    <div class="toolbar" role="group" aria-label="과목">${SUBJ.map(([k, l]) => `<button class="dchip" data-act="mineSub" data-k="${k}" aria-pressed="${sub === k}">${l} <span class="num">${of(k).length}</span></button>`).join('')}</div>
+    ${!mine.length ? `<div class="note">${M.capped ? `최근 기록 300개 안에는 ${nm}기록이 없어요.` : `아직 낸 ${nm}기록이 없어요.`}</div>` : `<div class="tablebox"><table><thead><tr><th>날짜</th><th>시험</th><th>점수</th><th></th></tr></thead><tbody>
     ${list.map(a => `<tr><td class="num">${fmtDate(a.finishedAt)}</td><td>${esc(recLabel(a))}</td><td class="num"><b>${scoreText(a)}</b></td>
-      <td>${a.hidden ? '<span class="note">닫힌 회차</span>' : `<button class="btn small" data-act="review" data-id="${esc(a.id)}"${S.busy ? ' disabled' : ''}>다시 보기</button>`}</td></tr>`).join('')}
-    </tbody></table></div>
-    ${M.list.length > SHOW && !M.more ? `<div><button class="btn small" data-act="mineMore">이전 기록 ${M.list.length - SHOW}개 더 보기</button></div>` : ''}</section>`;
+      <td>${a.hidden ? '<span class="note">닫힌 회차</span>' : `<button class="btn small" style="white-space:nowrap" data-act="review" data-id="${esc(a.id)}"${S.busy ? ' disabled' : ''}>다시 보기</button>`}</td></tr>`).join('')}
+    </tbody></table></div>`}
+    ${mine.length > SHOW && M.more !== sub ? `<div><button class="btn small" data-act="mineMore" data-k="${sub}">이전 ${nm}기록 ${mine.length - SHOW}개 더 보기</button></div>` : ''}</section>`;
 }
 
 // 시험 화면 한 장: 빈칸은 지문 하나, 리딩은 실제 시험처럼 문제 하나 (지문은 문제마다 같이 보여 준다)
@@ -550,13 +557,14 @@ document.addEventListener('click', ev => {
   else if (act === 'closeModal') { S.modal = null; render(); }
   else if (act === 'pick') { S.exam.answers[b.dataset.k] = b.dataset.v; persist(); render(); }
   else if (act === 'pickAgain') { S.screen = 'pick'; S.result = null; S.err = ''; render(); window.scrollTo(0, 0); }
-  else if (act === 'home') { rvRelease(); S.screen = 'home'; S.result = null; S.pick = null; S.lcPick = null; S.review = null; S.err = ''; render(); }
+  else if (act === 'home') { rvRelease(); if (S.screen === 'result' && S.result && S.result.r && S.mineSub && S.mineSub !== 'all') S.mineSub = subjOf(S.result.r); S.screen = 'home'; S.result = null; S.pick = null; S.lcPick = null; S.review = null; S.err = ''; render(); }
   else if (act === 'changeWho') { S.entered = false; S.tests = []; S.lcTests = []; S.wrTests = []; S.wrKeys = []; S.vocSets = []; S.spTests = []; S.pick = null; S.lcPick = null; S.mine = null; S.err = ''; render(); }
   else if (act === 'review') openReview(b.dataset.id, b.dataset.back || 'home');
   else if (act === 'reviewRetry' && S.review) openReview(S.review.id, S.review.back);
   else if (act === 'reviewBack') closeReview();
   else if (act === 'mineRetry') loadMine();
-  else if (act === 'mineMore' && S.mine) { S.mine.more = true; render(); }
+  else if (act === 'mineMore' && S.mine) { S.mine.more = b.dataset.k; render(); }
+  else if (act === 'mineSub') { S.mineSub = b.dataset.k; render(); }
   else if (act === 'retry') { if (S.result && S.result.pending) S.exam = S.result.pending; if (S.exam) finish(); }
   else if (act === 'askDiscard') { S.result.ask = true; render(); }
   else if (act === 'cancelDiscard') { S.result.ask = false; render(); }
