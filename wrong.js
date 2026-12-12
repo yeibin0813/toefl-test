@@ -238,10 +238,10 @@ function wCard(g, q) {
 function wWords(g, where) {
   let i = 0;
   const html = esc(g.text).replace(/(\S*?)\[(\d+)\]/g, (a, pre, len) => {
-    const n = g.ns[i], c = g.counts[i++], k = wKey(g, n), x = W.res[k], given = W.answers[k] || '';
-    if (!x) return `<span class="wd">${pre}<input class="blank" data-wk="${esc(k)}" data-len="${len}" maxlength="${len}" style="--n:${len}" value="${esc(given)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="빈칸 ${n}, ${len}글자, ${wTimes(c)}"></span>`;
+    const n = g.ns[i], c = g.counts[i++], k = wKey(g, n), x = W.res[k], given = W.answers[k] || '', no = `<sup class="rvn" aria-hidden="true">${n}</sup>`;
+    if (!x) return `<span class="wd">${no}${pre}<input class="blank" data-wk="${esc(k)}" data-len="${len}" maxlength="${len}" style="--n:${len}" value="${esc(given)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="빈칸 ${n}, ${len}글자, ${wTimes(c)}"></span>`;
     const fix = !x.ok && x.correct ? `<span class="rvb fix">${esc(x.correct)}</span>` : '';
-    return `<span class="wd">${pre}<span class="rvb ${x.ok ? 'ok' : 'bad'}">${esc(given)}</span>${fix}<span class="sr"> (${n}번 ${x.ok ? '맞음' : '틀림'}${fix ? ', 정답 ' + esc(x.correct) : ''})</span></span>`;
+    return `<span class="wd">${no}${pre}<span class="rvb ${x.ok ? 'ok' : 'bad'}">${esc(given)}</span>${fix}<span class="sr"> (${n}번 ${x.ok ? '맞음' : '틀림'}${fix ? ', 정답 ' + esc(x.correct) : ''})</span></span>`;
   });
   const ex = g.ns.map(n => ({ n, x: W.res[wKey(g, n)] })).filter(o => o.x && o.x.ex && o.x.ex.exp);
   return `<div class="sheet words rvwords"><div class="eyebrow">${where} · 틀렸던 칸 ${g.ns.length}개 (가장 많이 ${wWorst(g)}번)</div>${html}</div>

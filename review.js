@@ -90,10 +90,10 @@ function rvWords(set, kp, by, V, title) {
   if (!xs.some(Boolean) || (V.onlyWrong && !xs.some(x => x && !x.ok))) return '';
   let i = 0;
   const html = esc(set.text).replace(/(\S*?)\[(\d+)\]/g, (a, pre, len) => {
-    const b = bl[i++], x = by[kp + '-' + b.n], gap = '_'.repeat(+len);
-    if (!x) return `<span class="wd">${pre}<span class="rvb">${gap}</span></span>`;
+    const b = bl[i++], x = by[kp + '-' + b.n], gap = '_'.repeat(+len), no = `<sup class="rvn" aria-hidden="true">${b.n}</sup>`;  // 해설 번호와 맞춰 보는 칸 번호
+    if (!x) return `<span class="wd">${no}${pre}<span class="rvb">${gap}</span></span>`;
     const fix = !x.ok && x.correct ? `<span class="rvb fix">${esc(x.correct)}</span>` : '';
-    return `<span class="wd">${pre}<span class="rvb ${x.ok ? 'ok' : x.given ? 'bad' : 'bad none'}">${x.given ? esc(x.given) : gap}</span>${fix}<span class="sr"> (${b.n}번 ${x.ok ? '맞음' : '틀림'}${fix ? ', 정답 ' + esc(x.correct) : ''})</span></span>`;
+    return `<span class="wd">${no}${pre}<span class="rvb ${x.ok ? 'ok' : x.given ? 'bad' : 'bad none'}">${x.given ? esc(x.given) : gap}</span>${fix}<span class="sr"> (${b.n}번 ${x.ok ? '맞음' : '틀림'}${fix ? ', 정답 ' + esc(x.correct) : ''})</span></span>`;
   });
   return `<div class="sheet words rvwords">${title ? `<div class="eyebrow">${title}</div>` : ''}${html}</div>${rvWordsX(bl, xs, kp, V)}`;
 }

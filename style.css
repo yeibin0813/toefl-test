@@ -283,6 +283,7 @@ label.btn { cursor: pointer; }
 .rvb.ok { color: var(--ok); background: var(--ok-soft); }
 .rvb.bad { color: var(--bad); background: var(--bad-soft); text-decoration: line-through; text-decoration-thickness: 1px; }
 .rvb.bad.none { text-decoration: none; }
+.rvn { font-family: var(--font-num); font-size: 11px; font-weight: 600; color: var(--accent); margin-right: 1px; }
 .rvb.fix { color: var(--ok); font-weight: 600; margin-left: 2px; box-shadow: inset 0 -2px 0 var(--ok); border-radius: 0; }
 .insmark { font-family: var(--font-num); font-size: 13px; font-weight: 600; border: 1px solid var(--accent); color: var(--accent); border-radius: 4px; padding: 0 6px; margin: 0 2px; white-space: nowrap; }
 .rvplay { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -294,7 +295,7 @@ label.btn { cursor: pointer; }
 .rvx b { display: block; font-size: 12px; letter-spacing: .04em; color: var(--accent); margin-bottom: 2px; }
 .rvx p { margin: 0; white-space: pre-line; }
 ul.rvwx { list-style: none; margin: 4px 0 0; padding: 0; }
-ul.rvwx li { margin: 4px 0; }
+ul.rvwx li { margin: 4px 0; white-space: pre-line; }
 details.rvwx { margin-top: 6px; }
 details.rvwx summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .rvx p b { display: inline; font-size: inherit; letter-spacing: 0; color: inherit; margin: 0; }
