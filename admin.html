@@ -13,7 +13,7 @@
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=35"></script>
+<script src="review.js?v=36"></script>
 <script src="vocxlsx.js"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,9 +26,9 @@ const LC_TYPE = { response: 'Best Response', conversation: 'Conversation', annou
 const modName = mi => (mi === 0 || mi === 1 ? `M${mi + 1}` : '전체');
 // 모아 풀기 기록은 testId가 없고 practice: { from, to, sec(Daily Life daily · Academic academic · 동의어 syn, 빈칸이면 없음) }가 있다.
 // 리스닝 기록은 lc: { id, title }가 있다.
-const testLabel = a => (a.sp ? `스피킹 ${a.sp.title}${a.secs ? ` (${SP_SEC[a.secs[0]]})` : ''}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}${a.secs ? ' (재배열)' : ''}` : a.lc ? `리스닝 ${a.lc.title}${a.secs && a.secs.length ? ` (${a.secs.map(s => LC_TYPE[s] || s).join(' · ')})` : ''}` : !a.practice ? `TEST ${a.testId}${a.secs && a.secs.length ? ` (${rcSecNames(a.secs)})` : ''}` : `${pracName(a.practice)} ${pracSpan(a.practice)}`);
-const modLabel = a => (a.practice ? pracName(a.practice) : a.sp ? (a.secs ? (a.secs[0] === 'lnr' ? '따라 말하기만' : '인터뷰만') : '녹음') : a.voc ? '단어·구문' : a.wr ? (a.secs ? '재배열만' : '재배열') : modName(a.module));
-const rowLabel = x => (x.w ? x.w : x.kind === 'sl' || x.kind === 'si' ? `${x.n}. ${x.ok ? '녹음함' : '녹음 없음'}` : x.kind === 'v' || x.kind === 'p' ? `${x.n}. ${x.ko || ''}` : x.t != null && isTpo(x.t) ? `${tLabel(x.t)}-${x.n}` : (x.t != null ? `T${x.t} ` : '') + `M${x.mi + 1}-${x.n}`);
+const testLabel = a => (a.sp ? `스피킹 ${a.sp.title}${a.secs ? ` (${SP_SEC[a.secs[0]]})` : ''}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}${a.secs ? ' (재배열)' : ''}` : a.lc ? `리스닝 ${a.lc.title}${a.secs && a.secs.length ? ` (${a.secs.map(s => LC_TYPE[s] || s).join(' · ')})` : ''}` : !a.practice ? `TEST ${a.testId}${a.secs && a.secs.length ? ` (${rcSecNames(a.secs)})` : ''}` : pracLabel(a.practice));
+const modLabel = a => (a.practice ? (isRq(a.practice) ? '유형 연습' : pracName(a.practice)) : a.lc && a.lc.id === 'mix' ? '유형 연습' : a.sp ? (a.secs ? (a.secs[0] === 'lnr' ? '따라 말하기만' : '인터뷰만') : '녹음') : a.voc ? '단어·구문' : a.wr ? (a.secs ? '재배열만' : '재배열') : modName(a.module));
+const rowLabel = x => (x.w ? x.w : x.kind === 'sl' || x.kind === 'si' ? `${x.n}. ${x.ok ? '녹음함' : '녹음 없음'}` : x.kind === 'v' || x.kind === 'p' ? `${x.n}. ${x.ko || ''}` : typeof x.t === 'string' ? `${x.t.replace(/^new-/, 'NEW ').replace(/^tpo-/, 'TPO ')} M${x.mi + 1}-${x.n}` : x.t != null && isTpo(x.t) ? `${tLabel(x.t)}-${x.n}` : (x.t != null ? `T${x.t} ` : '') + `M${x.mi + 1}-${x.n}`);
 const kindLabel = x => (x.kind === 'sl' ? 'Listen and Repeat' : x.kind === 'si' ? '인터뷰' : x.kind === 'w' ? '단어' : x.kind === 'v' ? '단어' : x.kind === 'p' ? '구문' : x.kind === 'b' ? '재배열' : x.kind === 'l' ? LC_TYPE[x.type] || '리스닝' : x.w ? '동의어' : '리딩');
 // 학생 이름은 띄어쓰기만 다르면 한 사람으로 본다. 이름에 '테스트'·'확인용'이 들어간 기록은 선생님 확인용으로 보고 숨길 수 있다.
 const nk = s => String(s ?? '').replace(/\s+/g, '');
@@ -188,7 +188,7 @@ function viewHomework() {
   // voc(구문단어)는 라이팅처럼 세트마다 한 칸, 한 번이라도 냈으면 다 푼 것
   // voc(구문단어)·sp(스피킹)는 라이팅처럼 회차마다 한 칸, 한 번이라도 냈으면 다 푼 것
   const lc = S.hwKind === 'lc', voc = S.hwKind === 'voc', sp = S.hwKind === 'sp', wr = S.hwKind === 'wr' || voc || sp;
-  const list = S.results.filter(a => inFilter(a) && !a.practice && (voc ? !!a.voc : sp ? !!a.sp && !a.sp.wrong : wr ? !!a.wr && !a.wr.wrong : lc ? !!a.lc : !a.lc && !a.wr && !a.voc && !a.sp)), st = students(list);
+  const list = S.results.filter(a => inFilter(a) && !a.practice && (voc ? !!a.voc : sp ? !!a.sp && !a.sp.wrong : wr ? !!a.wr && !a.wr.wrong : lc ? !!a.lc && a.lc.id !== 'mix' : !a.lc && !a.wr && !a.voc && !a.sp)), st = students(list);
   const colOf = a => (voc ? String(a.voc.id) : sp ? String(a.sp.id) : wr ? String(a.wr.id) : lc ? a.lc.id : String(a.testId));
   const cols = new Map();
   if (voc) (S.voc || []).filter(t => isOpen(t.id, 'voc') || extraHas('voc', t.id, S.cls)).forEach(t => cols.set(String(t.id), t.title));
@@ -224,7 +224,7 @@ function viewHard() {
   if (!S.results) return noResults();
   const m = new Map();
   S.results.filter(a => inFilter(a) && !a.sp).forEach(a => (a.rows || []).forEach(x => {
-    const test = a.voc ? '구문단어 ' + a.voc.title : a.wr ? '라이팅 ' + (x.t != null ? 'NEW TOEFL 3 TEST ' + x.t : a.wr.title) : a.lc ? '리스닝 ' + a.lc.title : x.t != null && isTpo(x.t) ? tpoName(x.t) : `TEST ${x.t != null ? x.t : a.testId}`, k = [test, x.mi, x.n, x.kind].join('|');
+    const test = a.voc ? '구문단어 ' + a.voc.title : a.wr ? '라이팅 ' + (x.t != null ? 'NEW TOEFL 3 TEST ' + x.t : a.wr.title) : a.lc ? '리스닝 ' + (typeof x.t === 'string' ? (x.t.startsWith('new-') ? 'NEW TOEFL 3' : 'TPO') + ' TEST ' + x.t.split('-')[1] : a.lc.title) : x.t != null && isTpo(x.t) ? tpoName(x.t) : `TEST ${x.t != null ? x.t : a.testId}`, k = [test, x.mi, x.n, x.kind].join('|');
     if (!m.has(k)) m.set(k, { test, x, tries: 0, ok: 0, wrong: {} });
     const o = m.get(k); o.tries++; if (x.ok) o.ok++; else { const g = x.given || '(빈칸)'; o.wrong[g] = (o.wrong[g] || 0) + 1; }
     // 동의어는 학생마다 보기를 섞어 보여 주니 글자 대신 단어로 보인다 (채점 글자는 원래 글자라 글자로 모아도 같은 보기다)
@@ -262,7 +262,7 @@ function viewResults() {
 function detail(a) {
   if (!a.rows) return `<div class="banner">이 기록에는 문항별 답안이 없어요.</div>`;
   return `<section class="stack">
-    <div class="qhead"><h2>${a.cls ? esc(a.cls) + ' · ' : ''}${esc(a.name)} · ${esc(testLabel(a))} ${a.practice || a.wr || a.voc || a.sp ? '' : modName(a.module) + ' '}답안</h2>
+    <div class="qhead"><h2>${a.cls ? esc(a.cls) + ' · ' : ''}${esc(a.name)} · ${esc(testLabel(a))} ${a.practice || a.wr || a.voc || a.sp || (a.lc && a.lc.id === 'mix') ? '' : modName(a.module) + ' '}답안</h2>
       <div class="toolbar"><label class="check note"><input type="checkbox" id="onlyWrong" ${S.onlyWrong ? 'checked' : ''}> 틀린 문항만 보기</label>
         ${[['screen', '문제 화면'], ['table', '표']].map(([k, l]) => `<button class="dchip" data-act="rvMode" data-k="${k}" aria-pressed="${S.rvMode === k}">${l}</button>`).join('')}</div></div>
     <div class="stats">${['0w', '0r', '1w', '1r', 'resp', 'conv', 'ann', 'talk', 'vw', 'vp', 'sl', 'si'].filter(k => a.parts[k]).map(k => `<div class="part"><div class="lbl">${PART_LABEL[k]}</div><div class="val">${esc(Array.isArray(a.parts[k]) ? a.parts[k].join('/') : a.parts[k])}</div></div>`).join('')}</div>

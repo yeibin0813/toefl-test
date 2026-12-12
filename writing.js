@@ -36,10 +36,11 @@ function viewWrKey() {
   return `<div class="stack"><div class="qhead"><h2>라이팅 ${esc(K.key.title)} 해설지</h2>${back}</div>${wrKeyBody(K.key)}<div class="toolbar"><span class="spacer"></span>${back}</div></div>`;
 }
 // only: 재배열만, wrong: 틀린 문제 다시 풀기 (id 없이 서버가 문항을 모아 준다)
-async function startWr(id, only, wrong) {
-  S.err = ''; S.busy = wrong ? 'wrWrong' : (only ? 'wrb' : 'wr') + id; render();
+// bs: 재배열 유형 연습 (약점 분석에서 고른 문장 유형만, 틀린 문제 다시 풀기처럼 푼다. test.bs·test.title이 붙어 온다)
+async function startWr(id, only, wrong, bs) {
+  S.err = ''; S.busy = bs ? 'bs' + bs : wrong ? 'wrWrong' : (only ? 'wrb' : 'wr') + id; render();
   try {
-    const j = await api('getWriting', Object.assign(me(), wrong ? { wrong: 1 } : { id }));
+    const j = await api('getWriting', Object.assign(me(), wrong ? Object.assign({ wrong: 1 }, bs ? { bs } : {}) : { id }));
     const now = Date.now(), secs = wrong ? Math.ceil(WR_PARTS[0][1] * j.test.build.length / 10) : WR_PARTS[0][1];  // 실제 시험처럼 10문항에 6분 50초 빠르기
     S.exam = { kind: 'wr', test: j.test, showAnswers: j.showAnswers, part: 0, item: 0, pick: {}, email: '', disc: '', startedAt: now, partStart: now, partEnds: now + secs * 1000, used: [] };
     if (only || wrong) S.exam.secs = ['build'];  // finish()가 secs를 함께 보낸다

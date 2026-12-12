@@ -15,10 +15,10 @@
 <script src="https://yeibin0813.github.io/dictation/classes.js"></script>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=35"></script>
-<script src="listening.js"></script>
-<script src="wrong.js?v=33"></script>
-<script src="writing.js?v=3"></script>
+<script src="review.js?v=36"></script>
+<script src="listening.js?v=2"></script>
+<script src="wrong.js?v=34"></script>
+<script src="writing.js?v=4"></script>
 <script src="voc.js"></script>
 <script src="speaking.js?v=30"></script>
 <script>
@@ -30,7 +30,7 @@ const LET = ['A', 'B', 'C', 'D'];
 const shuffled = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 // 서버에 보내는 학생 정보: 입장 코드와 반·이름 (반·학생별로 연 회차를 서버가 이것으로 찾는다)
 const me = () => ({ code: S.code.trim(), name: S.name.trim(), cls: S.cls.trim() });
-const PART_LABEL = { '0w': 'M1 Complete the Words', '0r': 'M1 Reading', '1w': 'M2 Complete the Words', '1r': 'M2 Reading', w: 'Complete the Words', d: 'Daily Life', a: 'Academic Passage', s: '동의어', build: '재배열', vw: '단어', vp: '구문', sl: 'Listen and Repeat', si: 'Take an Interview' };
+const PART_LABEL = { '0w': 'M1 Complete the Words', '0r': 'M1 Reading', '1w': 'M2 Complete the Words', '1r': 'M2 Reading', w: 'Complete the Words', d: 'Daily Life', a: 'Academic Passage', s: '동의어', q: '유형 연습', build: '재배열', vw: '단어', vp: '구문', sl: 'Listen and Repeat', si: 'Take an Interview' };
 
 // S.pick: { test(정답 없음), showAnswers } — 회차를 고른 뒤 모듈과 제한 시간을 고르는 화면
 // S.exam: { test, showAnswers, mod, set, answers, startedAt, limit(분, 0이면 제한 없음), endsAt(제한 없으면 null), used }
@@ -76,14 +76,15 @@ const lcModName = mi => (mi == null ? 'Module 1 + 2' : modName(mi));
 const span = p => (p.from === p.to ? `${p.from}` : `${p.from}–${p.to}`);
 // 닫힌 회차에 낸 답안은 점수를 돌려받지 않는다 (score가 null)
 const scoreText = a => (a.score == null ? '제출함' : `${a.score}/${a.total}`);
-const recLabel = a => (a.sp ? `스피킹 ${a.sp.title}${a.secs ? ` (${SP_SEC[a.secs[0]]})` : ''}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}${a.secs ? ' (재배열)' : ''}` : a.practice ? `${pracName(a.practice)} ${pracSpan(a.practice)}` : a.lc ? `리스닝 ${a.lc.title} · ${lcModName(a.mod)}${a.secs ? ` (${lcSecNames(a.secs)})` : ''}`
+const recLabel = a => (a.sp ? `스피킹 ${a.sp.title}${a.secs ? ` (${SP_SEC[a.secs[0]]})` : ''}` : a.voc ? `구문단어 ${a.voc.title}` : a.wr ? `라이팅 ${a.wr.title}${a.secs ? ' (재배열)' : ''}` : a.practice ? pracLabel(a.practice) : a.lc && a.lc.id === 'mix' ? `리스닝 ${a.lc.title}` : a.lc ? `리스닝 ${a.lc.title} · ${lcModName(a.mod)}${a.secs ? ` (${lcSecNames(a.secs)})` : ''}`
   : a.testId != null ? `TEST ${a.testId} · ${modName(a.mod)}${a.secs ? ` (${rcSecNames(a.secs)})` : ''}` : a.label || '기록');
 // 결과·다시 보기 화면 제목 (HTML)
-const recTitle = r => (r.sp ? `스피킹 ${esc(r.sp.title)}${r.secs ? ` (${esc(SP_SEC[r.secs[0]])})` : ''}` : r.voc ? `구문단어 ${esc(r.voc.title)}` : r.wr ? `라이팅 ${esc(r.wr.title)}${r.secs ? ' (재배열)' : ''}` : r.practice ? `${esc(pracName(r.practice))} ${pracSpan(r.practice)}` : r.lc ? `리스닝 ${esc(r.lc.title)} · ${lcModName(r.module)}${r.secs ? ` (${esc(lcSecNames(r.secs))})` : ''}`
+const recTitle = r => (r.sp ? `스피킹 ${esc(r.sp.title)}${r.secs ? ` (${esc(SP_SEC[r.secs[0]])})` : ''}` : r.voc ? `구문단어 ${esc(r.voc.title)}` : r.wr ? `라이팅 ${esc(r.wr.title)}${r.secs ? ' (재배열)' : ''}` : r.practice ? esc(pracLabel(r.practice)) : r.lc && r.lc.id === 'mix' ? `리스닝 ${esc(r.lc.title)}` : r.lc ? `리스닝 ${esc(r.lc.title)} · ${lcModName(r.module)}${r.secs ? ` (${esc(lcSecNames(r.secs))})` : ''}`
   : r.testId != null ? `TEST ${esc(r.testId)} · ${modName(r.module)}${r.secs ? ` (${esc(rcSecNames(r.secs))})` : ''}` : esc(r.label || '기록'));
-const rowLabel = x => (x.w ? x.w : x.t != null && isTpo(x.t) ? `${tLabel(x.t)}-${x.n}` : (x.t != null ? `T${x.t} ` : '') + `M${x.mi + 1}-${x.n}`);
+// 리스닝 유형 연습 줄은 t가 리스닝 회차 ID ("new-10" → NEW 10)
+const rowLabel = x => (x.w ? x.w : typeof x.t === 'string' ? `${x.t.replace(/^new-/, 'NEW ').replace(/^tpo-/, 'TPO ')} M${x.mi + 1}-${x.n}` : x.t != null && isTpo(x.t) ? `${tLabel(x.t)}-${x.n}` : (x.t != null ? `T${x.t} ` : '') + `M${x.mi + 1}-${x.n}`);
 // 모아 풀기 지문이 어느 회차·모듈 것인지 (TPO 연습은 지문 번호만)
-const setName = s => (isTpo(s.t) ? `TPO ${s.t % 1000}` : `TEST ${s.t} Module ${s.mi + 1}`);
+const setName = s => (isTpo(s.t) ? tpoName(s.t) : `TEST ${s.t} Module ${s.mi + 1}`);
 
 const keyPre = (mi, set) => (set.kp != null ? set.kp : mi);
 function keysOfSet(mi, set) { return set.type === 'syn' ? set.items.map(x => x.k) : set.type === 'words' ? blanksOf(set).map(b => keyPre(mi, set) + '-' + b.n) : set.questions.map(q => keyPre(mi, set) + '-' + q.n); }
@@ -212,10 +213,12 @@ async function finish() {
   const who = { name: S.name.trim(), period: S.period, cls: S.cls };
   const body = Object.assign(sp ? Object.assign({ code: S.code.trim(), id: e.test.id, recs, wav: wav || undefined, heard: SP.heard, used: e.used, startedAt: e.startedAt, diag: Object.assign({ opts: spRecOpts().map(spOptName), opt: SP.opt }, SP.diag) },
       e.test.wrong ? { wrong: 1, keys: e.test.lnr.items.map(x => x.k) } : {}) : voc ? { code: S.code.trim(), id: e.set.id, answers: e.answers, used: e.used, startedAt: e.startedAt, ko: e.set.words.concat(e.set.phrases).map(x => x.ko) }
-    : wr ? Object.assign({ code: S.code.trim(), id: e.test.id, answers: wrAnswers(e), used: e.used, startedAt: e.startedAt }, e.test.wrong ? { wrong: 1, keys: e.test.build.map(b => b.k) } : {}) : words
+    : wr ? Object.assign({ code: S.code.trim(), id: e.test.id, answers: wrAnswers(e), used: e.used, startedAt: e.startedAt }, e.test.wrong ? Object.assign({ wrong: 1, keys: e.test.build.map(b => b.k) }, e.test.bs ? { bs: e.test.bs } : {}) : {}) : words
     ? Object.assign({ code: S.code.trim(), from: e.from, to: e.to, sec: e.sec || 'words', limit: e.limit, answers: e.answers, used: e.used, startedAt: e.startedAt },
       // 동의어는 받은 문항만 채점. order: 문항마다 화면에 보인 보기 순서 (원래 글자, 예 "CADB") — 다시 보기가 학생이 본 순서·글자로 보이게
-      e.sec === 'syn' ? { keys: e.test.modules[0].sets.flatMap(s => keysOfSet(0, s)), order: Object.fromEntries((e.test.modules[0].sets[0].items || []).filter(it => it.o).map(it => [it.k, it.o.map(i => LET[i]).join('')])) } : {})
+      e.sec === 'syn' ? { keys: e.test.modules[0].sets.flatMap(s => keysOfSet(0, s)), order: Object.fromEntries((e.test.modules[0].sets[0].items || []).filter(it => it.o).map(it => [it.k, it.o.map(i => LET[i]).join('')])) }
+        : isRq(e) ? { keys: e.test.modules[0].sets.flatMap(s => keysOfSet(0, s)) } : {})  // 리딩 유형 연습도 받은 문항만 채점
+    : lc && e.test.mix ? { code: S.code.trim(), mix: e.test.mix, keys: e.test.modules[0].items.flatMap(it => it.questions.map(q => lcKey(e, it, q))), answers: e.answers, used: e.used, startedAt: e.startedAt }
     : { code: S.code.trim(), id: e.test.id, module: e.both ? 'both' : e.mod, limit: e.limit, answers: e.answers, used: e.used, startedAt: e.startedAt }, who, { attempt: e.attempt }, e.secs ? { secs: e.secs } : {});
   let j = null, err = '';
   for (let i = 0; i < 3 && !j; i++) {
@@ -225,7 +228,7 @@ async function finish() {
     S.exam = null; lsSet(':exam', null);
     // 같은 회차의 다른 모듈을 바로 풀 수 있게
     S.pick = words || lc || wr || voc || sp ? null : { test: e.test.src || e.test, showAnswers: e.showAnswers };
-    S.lcPick = lc ? { test: e.test.src || e.test, showAnswers: e.showAnswers } : null;
+    S.lcPick = lc && !e.test.mix ? { test: e.test.src || e.test, showAnswers: e.showAnswers } : null;
     const r = j.result;
     addMine({ id: r.id, testId: r.testId, module: r.module, mod: words ? 'w' : e.both ? null : e.mod, practice: r.practice || null, lc: r.lc || null, wr: r.wr || null, voc: r.voc || null, sp: r.sp || null, secs: r.secs || null,
       score: r.score, total: r.total, finishedAt: r.finishedAt, hidden: !!r.hidden });
@@ -262,7 +265,7 @@ function topBar() {
   else if (S.screen === 'exam' && S.exam && S.exam.kind === 'sp') mid = spTopBar();
   else if (S.screen === 'exam' && S.exam) {
     const e = S.exam, m = e.test.modules[e.mod];
-    mid = `<span class="chip num">${e.kind === 'words' && isTpo(e.from) ? pracSpan(e) : `TEST ${esc(e.test.id)}`}</span><span class="chip">${m.name}</span><span class="spacer"></span>` +
+    mid = `${isRq(e) ? '' : `<span class="chip num">${e.kind === 'words' && isTpo(e.from) ? pracSpan(e) : `TEST ${esc(e.test.id)}`}</span>`}<span class="chip">${m.name}</span><span class="spacer"></span>` +
       (e.endsAt ? `<span class="timer num" id="timer" aria-label="남은 시간">${fmtTime((e.endsAt - Date.now()) / 1000)}</span>`
         : `<span class="timer num up" id="timer" aria-label="지난 시간" title="제한 시간 없음">${fmtTime((Date.now() - e.startedAt) / 1000)}</span>`);
   } else {
@@ -404,7 +407,7 @@ function viewExam() {
   // 빈칸 모음은 지문이 많아 번호만 보여 주고, 어느 회차·모듈인지는 툴팁으로 알려 준다.
   const dots = pages.map((pg, i) => { const done = keysOfPage(e.mod, pg).every(k => (e.answers[k] || '').trim());
     const label = e.kind === 'words' ? `${i + 1}` : pg.q ? `${pg.q.n}` : rangeOf(pg.s);
-    const full = e.kind === 'words' ? `${setName(pg.s)} ${pg.q ? `Question ${pg.q.n}` : rangeOf(pg.s).replace(/^(T|TPO)\d+ /, '')}` : `문제 ${label}`;
+    const full = e.kind === 'words' ? `${setName(pg.s)} ${pg.q ? `Question ${pg.q.n}` : rangeOf(pg.s).replace(/^(?:DL |AC )?(T|TPO)\d+ /, '')}` : `문제 ${label}`;
     return `<button class="dot${done ? ' done' : ''}${i === pi ? ' cur' : ''}" data-act="go" data-i="${i}" aria-label="${full}" title="${full}">${label}</button>`; }).join('');
   const body = set.type === 'words' ? renderWords(set, e.mod) : `<div class="split">${renderPassage(set, e.mod, p.q)}${renderQuestion(set, e.mod, p.q)}</div>`;
   const keys = m.sets.flatMap(s => keysOfSet(e.mod, s)), total = keys.length, pk = keysOfPage(e.mod, p), pos = k => keys.indexOf(k) + 1;
@@ -428,7 +431,7 @@ function viewSynExam(e, m) {
 }
 function scoreBlock(r) {
   return `<div class="score"><div><div class="eyebrow">${r.sp ? 'Recorded' : '총점'}</div><div class="big">${r.score}<small>/${r.total}</small></div></div>
-    <div class="parts">${['0w', '0r', '1w', '1r', 'w', 'd', 'a', 's', 'build', 'vw', 'vp', 'sl', 'si', 'resp', 'conv', 'ann', 'talk'].filter(k => r.parts[k]).map(k => `<div class="part"><div class="lbl">${PART_LABEL[k] || LC_PART[k]}</div><div class="val">${r.parts[k][0]}/${r.parts[k][1]}</div></div>`).join('')}</div></div>`;
+    <div class="parts">${['0w', '0r', '1w', '1r', 'w', 'd', 'a', 's', 'q', 'build', 'vw', 'vp', 'sl', 'si', 'resp', 'conv', 'ann', 'talk'].filter(k => r.parts[k]).map(k => `<div class="part"><div class="lbl">${PART_LABEL[k] || LC_PART[k]}</div><div class="val">${r.parts[k][0]}/${r.parts[k][1]}</div></div>`).join('')}</div></div>`;
 }
 function reviewTable(r, onlyWrong, showAnswers, syn) {
   const rows = r.rows.filter(x => !onlyWrong || !x.ok);
@@ -460,7 +463,7 @@ function viewResult() {
       ${S.entered && r.practice && r.practice.sec === 'syn' && !r.hidden && r.rows.some(x => !x.ok && x.given) ? `<button class="btn" data-act="synRedo"${S.busy ? ' disabled' : ''}>틀린 단어 다시 풀기</button>` : ''}
       ${S.entered && r.wr && !r.hidden && r.rows.some(x => !x.ok && x.given) ? `<button class="btn" data-act="wrRedo"${S.busy ? ' disabled' : ''}>재배열 틀린 문제 다시 풀기</button>` : ''}
       ${S.entered && r.sp && !r.hidden && r.rows.some(spLnrWrong) ? `<button class="btn" data-act="spRedo"${S.busy ? ' disabled' : ''}>Listen and Repeat 틀린 문장 다시 풀기</button>` : ''}
-      ${S.pick ? `<button class="btn" data-act="pickAgain">TEST ${r.testId} 다른 모듈 풀기</button>` : ''}${S.lcPick && r.lc ? `<button class="btn" data-act="lcPickAgain">${esc(r.lc.title)} 다른 모듈 풀기</button>` : ''}<button class="btn primary" data-act="home">${r.practice ? '처음 화면으로' : '다른 회차 풀기'}</button></div>
+      ${S.pick ? `<button class="btn" data-act="pickAgain">TEST ${r.testId} 다른 모듈 풀기</button>` : ''}${S.lcPick && r.lc ? `<button class="btn" data-act="lcPickAgain">${esc(r.lc.title)} 다른 모듈 풀기</button>` : ''}${S.entered && isTypePrac(r) ? `<button class="btn" data-act="wrongOpen">약점 분석 보기</button>` : ''}<button class="btn primary" data-act="home">${r.practice || isTypePrac(r) || (r.wr && r.wr.wrong) ? '처음 화면으로' : '다른 회차 풀기'}</button></div>
     ${r.hidden ? '' : r.sp ? spReviewBody({ r, content: R.content }, SP.urls) : r.voc ? vocReviewBody({ r, onlyWrong: R.onlyWrong, seen: new Set() }) : r.wr && R.content ? wrReviewBody({ r, content: R.content, onlyWrong: R.onlyWrong, seen: new Set() }) : reviewTable(r, R.onlyWrong, R.showAnswers, R.syn)}</div>`;
 }
 

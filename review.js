@@ -12,16 +12,24 @@ const RC_SEC = { words: 'Complete the Words', daily: 'Daily Life', academic: 'Ac
 const rcSecNames = secs => (secs || []).map(s => RC_SEC[s] || s).join(' · ');
 // 스피킹 섹션 이름 (서버 SP_SEC_NAME과 같다). 한 섹션만 푼 기록의 이름에 쓴다
 const SP_SEC = { lnr: 'Listen and Repeat', iv: 'Take an Interview' };
-// 모아 풀기 (서버 PRAC_NAME과 같다). practice.sec이 없으면 빈칸
-const PRAC_NAME = { words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' };
+// 리딩 문제 유형 (서버 rqType_·RQ_NAME과 같은 키·이름)
+const RQ = [['main', '주제·목적'], ['detail', '세부 내용'], ['infer', '추론'], ['vocab', '어휘'], ['not', 'NOT·EXCEPT'], ['purpose', '의도·구조'], ['insert', '문장 넣기'], ['sentence', '문장 고르기']];
+const RQ_NAME = Object.fromEntries(RQ);
+// 모아 풀기 (서버 PRAC_NAME과 같다). practice.sec이 없으면 빈칸. 리딩 유형 연습은 "rq-유형" (범위 없음)
+const PRAC_NAME = Object.assign({ words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' }, Object.fromEntries(RQ.map(([k, l]) => ['rq-' + k, '리딩 유형 연습 · ' + l])));
+const isRq = p => /^rq-/.test((p && p.sec) || '');
+// 약점 분석에서 시작한 유형 연습 기록인가 (리딩 rq-유형, 리스닝 mix, 재배열 bs)
+const isTypePrac = r => !!r && (isRq(r.practice) || (!!r.lc && r.lc.id === 'mix') || (!!r.wr && !!r.wr.bs));
 const pracName = p => PRAC_NAME[(p && p.sec) || 'words'] || '빈칸';
 // TPO 연습 지문은 회차 번호가 빈칸 1001~, Daily Life 2001~, Academic 3001~ (서버 TPO_BASE). 화면에는 "TPO 5"처럼 섹션 안 번호로
 const isTpo = t => Number(t) > 1000;
-const pracSpan = p => (isTpo(p.from) ? `TPO ${p.from % 1000}${p.to !== p.from ? '–' + p.to % 1000 : ''}` : `TEST ${p.from === p.to ? p.from : p.from + '–' + p.to}`);
+const pracSpan = p => (isRq(p) ? '' : isTpo(p.from) ? `TPO ${p.from % 1000}${p.to !== p.from ? '–' + p.to % 1000 : ''}` : `TEST ${p.from === p.to ? p.from : p.from + '–' + p.to}`);
+const pracLabel = p => (pracName(p) + ' ' + pracSpan(p)).trim();
 // 섹션이 섞여 보이는 곳(약점 분석, 많이 틀린 문항)에서 쓰는 이름: "Daily Life TPO 5" (번호가 섹션마다 1부터라서)
 const tpoName = t => `${PRAC_NAME[['', 'words', 'daily', 'academic'][Math.floor(t / 1000)]] || ''} TPO ${t % 1000}`.trim();
 // 기록 줄 이름의 회차 부분: T5 / TPO5
-const tLabel = t => (isTpo(t) ? `TPO${t % 1000}` : `T${t}`);
+// TPO는 Daily Life·Academic이 같은 번호를 쓰므로 앞에 DL·AC를 붙인다 (리딩 유형 연습은 두 섹션이 한 번에 섞인다)
+const tLabel = t => (isTpo(t) ? `${['', '', 'DL ', 'AC '][Math.floor(t / 1000)] || ''}TPO${t % 1000}` : `T${t}`);
 const BLANK = /\[(\d+)\]/g;
 function blanksOf(set) { const out = []; let i = 0; set.text.replace(BLANK, (a, len) => { out.push({ n: set.start + i++, len: +len }); return a; }); return out; }
 const rowMap = rows => { const by = {}; rows.forEach(x => { by[x.k] = x; }); return by; };
@@ -51,7 +59,7 @@ function vocReviewBody(V) {
 // 모아 풀기: 회차·모듈마다 지문 (빈칸 또는 리딩)
 function wordsReviewBody(V) {
   const by = rowMap(V.r.rows);
-  return V.content.sets.map(s => { const kp = s.t + '-' + s.mi, where = isTpo(s.t) ? `TPO ${s.t % 1000}` : `TEST ${esc(s.t)} · Module ${s.mi + 1}`;
+  return V.content.sets.map(s => { const kp = s.t + '-' + s.mi, where = isTpo(s.t) ? tpoName(s.t) : `TEST ${esc(s.t)} · Module ${s.mi + 1}`;
     return s.type === 'syn' ? rvSyn(s, by, V) : s.type === 'read' ? rvRead(s, kp, by, V, where) : rvWords(s, kp, by, V, where); }).join('');
 }
 // 동의어 모아 풀기: 단어와 보기 넷, 내 답·정답·해설 (지문 없음)
@@ -129,7 +137,8 @@ function trapText(text, phrases) {
 }
 
 // 기록이 다루는 모듈들 (Module 1 + 2 이어 풀기 기록은 module이 null이고, 채점된 문항이 있는 모듈만)
-const rvMods = (r, t) => { if (r.module != null) return [r.module];
+// 리스닝 유형 연습(t.mix)은 여러 회차 묶음을 이은 모듈 하나
+const rvMods = (r, t) => { if (t && t.mix) return [0]; if (r.module != null) return [r.module];
   const ms = [...new Set(r.rows.map(x => x.mi))].filter(i => i === 0 || i === 1).sort(); return ms.length ? ms : t.modules.map((m, i) => i); };
 // 스크립트를 말차례(대화)·한두 문장씩 영어와 해석으로. 문항의 근거 문장(ev) 앞에 ⟨문항-정답⟩ 표시를 붙인다.
 function rvLines(lines, qs) {
@@ -150,22 +159,26 @@ function rvLines(lines, qs) {
   }).join('')}</div>`;
 }
 // 리스닝 문제: 모듈마다 문항 묶음별로 스크립트(해설이 있으면)와 문제. player(mi, it)는 묶음마다 붙일 재생기 HTML (관리자 화면은 없음)
+// 리스닝 유형 연습(t.mix)은 묶음마다 원래 회차(it.t)·모듈(it.mi)이 있고, 문항 키는 "회차 ID|모듈|번호", 해설 묶음 키는 "회차 ID|모듈:첫 문항"
 function lcReviewItems(V, player) {
   // ex: 해설 { i: { "모듈:첫 문항": { s: 원문, l: [{ sp, en, ko }] } }, q: { "모듈-문항": { qk, type, ok, ul, ev, exp } } }
   const r = V.r, t = V.content.test, mods = rvMods(r, t), by = rowMap(r.rows), ex = V.content.extra || { i: {}, q: {} };
   if (!mods.length || mods.some(mi => !t.modules[mi])) return '';
+  const kq = (mi, it, q) => (it.t != null ? it.t + '|' + it.mi + '|' + q.n : mi + '-' + q.n), ki = (mi, it) => (it.t != null ? it.t + '|' + it.mi : mi) + ':' + it.from;
   return mods.map(mi => {
     const items = t.modules[mi].items.map(it => {
-      it.questions.forEach(q => { const x = by[mi + '-' + q.n]; if (x) V.seen.add(x.k); });
-      const qs = it.questions.filter(q => { const x = by[mi + '-' + q.n]; return x && (!V.onlyWrong || !x.ok); });
+      const row = q => by[kq(mi, it, q)], xq = q => ex.q[kq(mi, it, q)];
+      it.questions.forEach(q => { const x = row(q); if (x) V.seen.add(x.k); });
+      const qs = it.questions.filter(q => { const x = row(q); return x && (!V.onlyWrong || !x.ok); });
       if (!qs.length) return '';
-      const ix = ex.i[mi + ':' + it.from] || {}, sk = r.id + '|' + mi + ':' + it.from;
-      return `<section class="stack rvitem"><div class="qhead" style="margin:0"><h3>${esc(it.heading)}</h3><span class="note num">${LC_TYPE[it.type] || ''} · ${it.from === it.to ? `Question ${it.from}` : `Questions ${it.from}–${it.to}`}</span></div>
+      const ix = ex.i[ki(mi, it)] || {}, sk = r.id + '|' + ki(mi, it);
+      const where = it.src ? `${esc(it.src)} · ${LC_TYPE[it.type] || ''} · Question ${it.questions.map(q => q.n).join(', ')}` : `${LC_TYPE[it.type] || ''} · ${it.from === it.to ? `Question ${it.from}` : `Questions ${it.from}–${it.to}`}`;
+      return `<section class="stack rvitem"><div class="qhead" style="margin:0"><h3>${esc(it.heading)}</h3><span class="note num">${where}</span></div>
         ${player(mi, it)}
         ${it.type === 'response' || !(ix.l || ix.s) ? '' : `<details class="rvscript" data-sk="${esc(sk)}"${RV_OPEN.has(sk) ? ' open' : ''}>${ix.l
-          ? `<summary>스크립트 · 해석 보기</summary>${rvLines(ix.l, it.questions.map(q => [q, ex.q[mi + '-' + q.n], by[mi + '-' + q.n]]))}`
+          ? `<summary>스크립트 · 해석 보기</summary>${rvLines(ix.l, it.questions.map(q => [q, xq(q), row(q)]))}`
           : `<summary>스크립트 보기</summary><p class="rvplain">${esc(ix.s)}</p>`}</details>`}
-        ${qs.map(q => rvChoice(q.n, q.q || (it.type === 'response' && ix.s ? ix.s : '가장 알맞은 응답을 고르세요.'), q.c, by[mi + '-' + q.n], '', ex.q[mi + '-' + q.n])).join('')}</section>`;
+        ${qs.map(q => rvChoice(q.n, q.q || (it.type === 'response' && ix.s ? ix.s : '가장 알맞은 응답을 고르세요.'), q.c, row(q), '', xq(q))).join('')}</section>`;
     }).join('');
     return items && mods.length > 1 ? `<h3 class="rvmod">${esc(t.modules[mi].name)}</h3>${items}` : items;
   }).join('');

@@ -10,6 +10,8 @@
 //   secs: 고른 섹션 유형들 (예: ['talk']). null이면 모듈 전체
 //   both: Module 1 + 2 이어 풀기. 이때 test는 두 모듈을 이은 모듈 하나짜리(mod 0)이고 test.mods가 음원을 받을 원래 모듈들이다 (lcBothModule)
 //   step: 지금 화면 번호 (lcSteps 순서, -1이면 안내·음원 준비), phase: 'audio'(듣는 중) | 'answer'(답 고르는 중)
+//   리스닝 유형 연습(약점 분석에서 시작)이면 test.mix가 유형이고, test는 여러 회차에서 고른 묶음을 이은 모듈 하나다.
+//   묶음마다 원래 회차(it.t)·모듈(it.mi)·이름(it.src)이 있고, 음원 이름(it.clip)은 "회차 ID|모듈:음원", 답 키는 "회차 ID|모듈|번호". 음원은 고른 것만 getClips로 받는다
 
 const LC_TYPE = { response: 'Best Response', conversation: 'Conversation', announcement: 'Announcement', talk: 'Academic Talk' };
 const LC_PART = { resp: 'Best Response', conv: 'Conversation', ann: 'Announcement', talk: 'Academic Talk' };
@@ -48,8 +50,10 @@ const lcPickModule = (t, mi) => (mi === 'all' ? lcBothModule(t) : t.modules[mi])
 const lcModsOf = (m, sel) => [...new Set(m.items.filter(it => sel.includes(it.type)).map(it => it.mi))].sort();
 const lcPicked = mi => { const m = lcPickModule(S.lcPick.test, mi), all = lcTypesOf(m), mine = S.lcSecs && S.lcSecs.id === S.lcPick.test.id, sel = mine && S.lcSecs[mi];
   return sel ? all.filter(tp => sel.includes(tp)) : all; };
-// 답 키 "모듈-문항": 이어 풀기에서는 묶음의 원래 모듈 번호를 쓴다
-const lcKey = (e, it, q) => (it.mi != null ? it.mi : e.mod) + '-' + q.n;
+// 답 키 "모듈-문항": 이어 풀기에서는 묶음의 원래 모듈 번호를 쓴다. 유형 연습은 "회차 ID|모듈|번호"
+const lcKey = (e, it, q) => (it.t != null ? it.t + '|' + it.mi + '|' + q.n : (it.mi != null ? it.mi : e.mod) + '-' + q.n);
+// 고른 음원 이름("회차 ID|모듈:음원")을 모듈 파일마다 묶는다 (getClips 한 번에 모듈 하나씩: 진행 막대가 차례로 차고, 서버는 파일을 한 번만 읽는다)
+const lcClipGroups = keys => Object.values(keys.reduce((o, k) => { (o[k.split(':')[0]] = o[k.split(':')[0]] || []).push(k); return o; }, {}));
 // 최근 기록 옆에 붙이는 섹션 표시 (섹션만 골라 푼 기록이면)
 const lcSecTag = a => (a && a.secs && a.secs.length ? ` (${lcSecNames(a.secs)})` : '');
 const lcMB = n => (n / 1048576).toFixed(1);
@@ -111,9 +115,22 @@ function startLcModule(mi) {
   LC.ask = ''; persist(); S.screen = 'exam'; render(); window.scrollTo(0, 0);
   lcLoad();
 }
-// 안내·이어서 풀기 화면에서 그만두기: 이 응시는 버린다
+// 리스닝 유형 연습: 약점 분석에서 고른 문제 유형만 여러 회차에서 모아 푼다 (마지막에 틀린 문제 먼저, 모자라면 안 푼 문제). 결과는 기록에 남는다
+async function startLcMix(type) {
+  S.busy = 'lq' + type; S.err = ''; render();
+  try {
+    const j = await api('getListening', Object.assign(me(), { mix: type }));
+    S.lcPick = null; S.tab = 'lc';
+    S.exam = { kind: 'lc', test: j.test, both: false, showAnswers: j.showAnswers, mod: 0, secs: null, answers: {}, startedAt: null, step: -1, phase: null, qEndsAt: null, used: [] };
+    LC.ask = ''; persist(); S.screen = 'exam'; S.busy = ''; render(); window.scrollTo(0, 0);
+    lcLoad();
+  } catch (e) { S.err = e.message; S.busy = ''; render(); }
+}
+// 안내·이어서 풀기 화면에서 그만두기: 이 응시는 버린다 (유형 연습이면 약점 분석으로)
 function lcQuit() {
+  const mix = S.exam && S.exam.test && S.exam.test.mix;
   lcRelease(); LC.ask = ''; S.exam = null; persist();
+  if (mix && typeof openWrong === 'function') { S.tab = 'lc'; openWrong(); return; }
   S.screen = S.lcPick ? 'lcpick' : 'home'; render(); window.scrollTo(0, 0);
 }
 
@@ -126,13 +143,16 @@ function lcRelease() {
 }
 function b64bytes(b64) { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
 // 이어 풀기면 고른 섹션이 있는 모듈마다 묶음을 차례로 받고, 음원 이름 앞에 "모듈:"을 붙인다 (lcBothModule과 같은 이름)
+// 유형 연습이면 고른 음원만 모듈 파일마다 getClips로 받는다 (이름은 묶음의 it.clip 그대로)
 async function lcLoad() {
   const e = S.exam; if (!e || e.kind !== 'lc') return;
-  const mods = e.both ? e.test.mods : [e.mod], key = e.test.id + '_m' + (e.both ? 'all' + mods.join('') : e.mod);
+  const mix = !!e.test.mix, mods = e.both ? e.test.mods : [e.mod], clipKeys = mix ? e.test.modules[0].items.map(it => it.clip) : null;
+  const key = mix ? 'mix:' + clipKeys.join(',') : e.test.id + '_m' + (e.both ? 'all' + mods.join('') : e.mod);
+  const reqs = mix ? lcClipGroups(clipKeys).map(keys => ({ action: 'getClips', keys })) : mods.map(mi => ({ action: 'getAudio', id: e.test.id, module: mi, pre: e.both ? mi + ':' : '' }));
   if (LC.key === key && (LC.clips || LC.loading)) return;
   lcRelease();
   const tok = LC.tok = {}, live = () => LC.tok === tok;
-  LC.key = key; LC.loading = true; LC.need = mods.reduce((n, mi) => n + ((e.test.packs || [])[mi] || 0), 0);
+  LC.key = key; LC.loading = true; LC.need = mix ? (e.test.packs || [])[0] || 0 : mods.reduce((n, mi) => n + ((e.test.packs || [])[mi] || 0), 0);
   render();
   // 45초 동안 한 글자도 오지 않으면 끊고 '다시 받기'를 보여 준다
   const ctl = LC.ctl = window.AbortController ? new AbortController() : null;
@@ -141,10 +161,10 @@ async function lcLoad() {
   const SLOW = '음원을 받는 데 너무 오래 걸려요. 인터넷 연결을 확인하고 다시 받아 주세요.';
   const clips = {}, drop = () => Object.values(clips).forEach(u => URL.revokeObjectURL(u));
   try {
-    for (const mi of mods) {
+    for (const rq of reqs) {
       if (!live()) break;
       let res;
-      try { res = await fetch(window.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action: 'getAudio' }, me(), { id: e.test.id, module: mi })), signal: ctl ? ctl.signal : undefined }); }
+      try { res = await fetch(window.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action: rq.action }, me(), rq.keys ? { keys: rq.keys } : { id: rq.id, module: rq.module })), signal: ctl ? ctl.signal : undefined }); }
       catch (x) { throw new Error(ctl && ctl.signal.aborted ? SLOW : '서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.'); }
       let text;
       try {
@@ -152,11 +172,11 @@ async function lcLoad() {
           const reader = res.body.getReader(), parts = [];
           for (;;) { const { done, value } = await reader.read(); if (done) break; last = Date.now(); parts.push(value); if (live()) { LC.got += value.length; lcProgress(); } }
           text = await new Blob(parts).text();
-        } else { text = await res.text(); if (live()) LC.got += (e.test.packs || [])[mi] || 0; }
+        } else { text = await res.text(); if (live()) LC.got += text.length; }
       } catch (x) { throw new Error(ctl && ctl.signal.aborted ? SLOW : '음원을 받다가 끊겼어요. 다시 받아 주세요.'); }
       let j; try { j = JSON.parse(text); } catch (x) { throw new Error('음원을 받지 못했어요. 잠시 후 다시 시도해 주세요.'); }
       if (!j.ok) throw new Error(j.error || '음원을 받지 못했어요.');
-      Object.entries(j.pack.clips).forEach(([k, b64]) => { clips[(e.both ? mi + ':' : '') + k] = URL.createObjectURL(new Blob([b64bytes(b64)], { type: 'audio/mpeg' })); });
+      Object.entries(j.pack.clips).forEach(([k, b64]) => { clips[(rq.pre || '') + k] = URL.createObjectURL(new Blob([b64bytes(b64)], { type: 'audio/mpeg' })); });
     }
     if (live()) LC.clips = clips; else drop();
   } catch (x) { drop(); if (live()) LC.err = x.message; }
@@ -301,15 +321,17 @@ function lcTopBar() {
   const waiting = e.step < 0 || e.resumed || !LC.clips;  // 안내·음원 준비·이어서 풀기 화면에서는 시간이 가지 않는다
   const timer = !waiting && e.phase === 'answer' && e.qEndsAt ? `<span class="timer num" id="timer" aria-label="남은 시간">${fmtTime(Math.ceil((e.qEndsAt - Date.now()) / 1000))}</span>`
     : `<span class="timer num up" id="timer">${!waiting && e.phase === 'audio' ? '듣는 중' : '--:--'}</span>`;
-  return `<span class="chip">리스닝 ${esc(e.test.title)}</span><span class="chip">${m.name}${e.secs ? ' · ' + esc(lcSecNames(e.secs)) : ''}</span><span class="spacer"></span>
+  return `<span class="chip">리스닝 ${esc(e.test.title)}</span>${e.test.mix ? '' : `<span class="chip">${m.name}${e.secs ? ' · ' + esc(lcSecNames(e.secs)) : ''}</span>`}<span class="spacer"></span>
     ${LC_VOL_OK ? `<label class="vol" title="소리 크기">🔊<input type="range" id="lcvol" min="0" max="1" step="0.05" value="${LC.vol}" aria-label="소리 크기"></label>` : ''}${timer}`;
 }
 function viewLcExam() {
   const e = S.exam, m = e.test.modules[e.mod], steps = lcStepsOf(e), total = lcCount(m, e.secs);
   const part = e.secs ? ` (${esc(lcSecNames(e.secs))})` : '';
   // 섹션만 골라 풀거나 이어 풀 때는 원래 문항 번호와 함께 이번에 푸는 문항 중 몇 번째인지 보여 준다 (이어 풀기는 모듈도)
-  const where = (it, n, pos) => (e.both ? `Module ${it.mi + 1} · Question ${n} · ${pos}/${total}` : e.secs ? `Question ${n} · ${pos}/${total}` : `Question ${n} of ${total}`);
-  const intro = e.both ? `Module 1과 2에서 ${e.secs ? '고른 섹션 ' : ''}<b>${total}문제</b>를 이어서 풀어요.`
+  const mix = !!e.test.mix;
+  const where = (it, n, pos) => (mix ? `${esc(it.src)} · Question ${n} · ${pos}/${total}` : e.both ? `Module ${it.mi + 1} · Question ${n} · ${pos}/${total}` : e.secs ? `Question ${n} · ${pos}/${total}` : `Question ${n} of ${total}`);
+  const intro = mix ? `여러 회차에서 고른 <b>${esc(m.name)}</b> 문제 <b>${total}문제</b>를 풀어요. 마지막에 틀렸던 문제를 먼저 골라 넣었어요.`
+    : e.both ? `Module 1과 2에서 ${e.secs ? '고른 섹션 ' : ''}<b>${total}문제</b>를 이어서 풀어요.`
     : e.secs ? `${m.name}에서 고른 섹션 <b>${total}문제</b>를 풀어요.` : `${m.name}은 <b>${total}문제</b>예요.`;
   // 안내 화면 (처음) 또는 새로고침 뒤 음원을 다시 받는 화면
   if (e.step < 0 || !LC.clips || e.resumed) {
@@ -322,7 +344,7 @@ function viewLcExam() {
          <div class="note num" id="lctxt">${LC.clips ? '음원 준비 완료' : `음원 준비 중 ${pct}% (${lcMB(LC.got)} / ${lcMB(LC.need)}MB)`}</div>`;
     return `<div class="sheet stack lcintro">
       <div class="eyebrow">Listening · ${m.name}</div>
-      <h2>${e.step < 0 ? `${esc(e.test.title)} ${m.name}${part}` : '이어서 풀기'}</h2>
+      <h2>${e.step < 0 ? (mix ? `리스닝 ${esc(e.test.title)}` : `${esc(e.test.title)} ${m.name}${part}`) : '이어서 풀기'}</h2>
       ${e.step < 0 ? `<p class="note" style="margin:0">${intro} The clock will show you how much time you have to complete each question. You WILL NOT be able to return to previous questions.</p>
       <ul class="note lcrules"><li>음원은 한 번만 나와요.</li><li>Best Response·Conversation·Announcement는 문제마다 20초, Academic Talk는 30초예요.</li><li>답을 고르면 Next로 넘어가요. 시간이 다 되면 저절로 넘어가요.</li></ul>`
         : `<p class="note" style="margin:0">페이지를 새로 열어서 음원을 다시 받아요. 듣던 음원은 다시 나오지 않고, 풀던 문제는 남아 있던 시간만큼 이어서 풀어요.</p>`}
@@ -344,6 +366,7 @@ function viewLcExam() {
       ${e.phase === 'audio' ? listening : options(st.q)}`;
   }
   if (st.t === 'listen') {
+    if (mix) return `<div class="qhead"><h2>${esc(it.heading)}</h2><span class="note num">${esc(it.src)} · ${st.from === st.to ? st.from : `${st.from}–${st.to}`}/${total}</span></div>${listening}`;
     return `<div class="qhead"><h2>${esc(it.heading)}</h2><span class="note num">${e.both ? `Module ${it.mi + 1} · ` : ''}Questions ${it.from}–${it.to}${e.secs || e.both ? ` · ${st.from}–${st.to}/${total}` : ` of ${total}`}</span></div>${listening}`;
   }
   return `<div class="qhead"><h2>${esc(it.heading)}</h2><span class="note num">${where(it, st.q.n, st.pos)}</span></div>${options(st.q)}`;
@@ -418,18 +441,21 @@ function rvSync() {
   if (LCR.au && LCR.cur && !document.querySelector(`.rvplay[data-clip="${CSS.escape(LCR.cur)}"]`)) LCR.au.pause();
   rvTick();
 }
-// 음원 이름은 "모듈:이름"으로 둔다 (모듈 두 개를 받아도 이름이 겹치지 않게)
+// 음원 이름은 "모듈:이름"으로 둔다 (모듈 두 개를 받아도 이름이 겹치지 않게). 유형 연습 기록은 그 기록의 음원만 getClips로 (이름은 it.clip 그대로)
+const rvKey = (r, t) => (t.mix ? 'mix:' + r.id : r.lc.id + '_m' + rvMods(r, t).join(''));
 async function rvAudioLoad() {
   const V = S.review; if (!V || !V.r || !V.r.lc || !V.content) return;
-  const id = V.r.lc.id, mods = rvMods(V.r, V.content.test), key = id + '_m' + mods.join('');
+  const t = V.content.test, id = V.r.lc.id, mods = rvMods(V.r, t), key = rvKey(V.r, t);
   if (LCR.key === key && (LCR.clips || LCR.loading)) return;
   rvRelease(); lcMediaFree();
   const tok = LCR.tok = {}; LCR.key = key; LCR.loading = true; render();
   const clips = {}, drop = () => Object.values(clips).forEach(u => URL.revokeObjectURL(u));
+  const reqs = t.mix ? lcClipGroups(t.modules[0].items.map(it => it.clip)).map(keys => ({ action: 'getClips', body: { keys }, pre: '' }))
+    : mods.map(mi => ({ action: 'getAudio', body: { id, module: mi }, pre: mi + ':' }));
   try {
-    for (const mi of mods) {
-      const j = await api('getAudio', Object.assign(me(), { id, module: mi }));
-      Object.entries(j.pack.clips).forEach(([k, b64]) => { clips[mi + ':' + k] = URL.createObjectURL(new Blob([b64bytes(b64)], { type: 'audio/mpeg' })); });
+    for (const rq of reqs) {
+      const j = await api(rq.action, Object.assign(me(), rq.body));
+      Object.entries(j.pack.clips).forEach(([k, b64]) => { clips[rq.pre + k] = URL.createObjectURL(new Blob([b64bytes(b64)], { type: 'audio/mpeg' })); });
       if (LCR.tok !== tok) break;
     }
     if (LCR.tok === tok) LCR.clips = clips; else drop();
@@ -442,12 +468,12 @@ async function rvAudioLoad() {
 function lcReviewBody(V) {
   const r = V.r, t = V.content.test, mods = rvMods(r, t);
   if (!mods.length || mods.some(mi => !t.modules[mi])) return '';
-  const key = r.lc.id + '_m' + mods.join(''), mine = LCR.key === key;
-  const mb = lcMB(mods.reduce((n, mi) => n + ((t.packs || [])[mi] || 0), 0));
+  const key = rvKey(r, t), mine = LCR.key === key;
+  const mb = lcMB(t.mix ? (t.packs || [])[0] || 0 : mods.reduce((n, mi) => n + ((t.packs || [])[mi] || 0), 0));
   const bar = mine && LCR.clips ? '' : mine && LCR.loading ? `<div class="banner">음원을 불러오는 중이에요… (약 ${mb}MB)</div>`
     : `<div class="toolbar"><button class="btn" data-act="rvAudio">음원 불러오기 · 약 ${mb}MB</button><span class="note">불러오면 이 화면에서 문항 묶음마다 다시 들을 수 있어요.</span></div>
        ${mine && LCR.err ? `<div class="banner bad">${esc(LCR.err)}</div>` : ''}`;
-  const body = lcReviewItems(V, (mi, it) => (mine ? rvPlayer(mi + ':' + it.clip, it.heading) : ''));
+  const body = lcReviewItems(V, (mi, it) => (mine ? rvPlayer(t.mix ? it.clip : mi + ':' + it.clip, it.heading) : ''));
   return body ? bar + body : '';
 }
 
