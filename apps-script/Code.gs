@@ -31,10 +31,60 @@ function rqType_(q) {
   if (/^\W*(\d+\.\s*)?identify the sentence/i.test(s)) return 'sentence';
   return 'detail';
 }
+// 리스닝 문제 유형 (약점 분석): 묶음 종류(it.type)와 문제 글(q.q)로 가른다. 위에서부터 처음 맞는 것.
+// response 응답 고르기, purpose 의도·태도, main 주제·목적, infer 추론·예측, detail 세부 내용(나머지)
+function lqType_(q, itemType) {
+  if (itemType === 'response') return 'response';
+  const s = String(q.q || '').replace(/[“”]/g, '"').replace(/’/g, "'");
+  // 의도·태도: 왜 그 말·예를 꺼냈나, 그 말이 무슨 뜻인가, 화자의 태도·의견·감정
+  if (/\bmeans? (when|by)\b|\b(imply|suggest|indicate) when\b|\bwhy (most likely |probably )?(does|did|do) (the |a )?[\w.' -]{1,40}? (say|mention|talk about|refer to|bring up|discuss|describe|note|tell|cite|compare|ask|point out|stress|emphasi[sz]e|give|use the (word|term|phrase|example|analogy))\b|\bin order to\b|\battitude\b|\bopinion\b|\bhow (does|did) the [\w' ]{1,30}? feel\b|\bfeel(ing)? (does|did)\b|\bwhat does the (man|woman|speaker|student|professor) feel\b|\bthink (of|about) (the|her|his|a|an)\b/i.test(s)) return 'purpose';
+  // 주제·목적: 무엇에 관한 대화·강의·안내인가, 왜 찾아왔나, 어떻게 짜였나 ("According to ..., what is the main idea behind X"는 세부)
+  if (!/^according to/i.test(s) && /\b(mainly|mostly) (about|discuss\w*|talk\w*( about)?|address\w*|providing|focus\w*)\b|\bmain (topic|idea|point|focus|subject)\b|\bpurpose of (the|this) ([\w-]+ ){0,2}(talk|conversation|announcement|lecture|podcast|discussion|session|message|call)\b|\bhow (does the speaker|is the (talk|lecture))[^?]*(organi[sz]e|begin)|\bwhat (\w+ )?(are|were) the (man and (the )?woman|speakers) (mainly )?(talking|discussing)( about)?\?|\bwhy (is|does|did) the (man|woman|student) (calling|call|visit(ing)?|go(ing)? to see|com(e|ing) to see|seek(ing)?|speak(ing)? (with|to)|talk(ing)? (with|to)|contact(ing)?|meet(ing)? with|stop(ping)? by)\b/i.test(s)) return 'main';
+  // 조언·요청 ("What does the woman suggest the man do?")은 들은 그대로라 세부 내용
+  if (/\b(suggest|recommend|advise|encourage|urge)s? (that )?(the |her |his )?\w+ (to )?do\b/i.test(s)) return 'detail';
+  // 추론·예측: 직접 말하지 않은 것, 다음에 할 일
+  if (/\binfer|\bimpl(y|ied|ies)\b|\bsuggest(s|ed)? (about|that|\?)|\bsuggest\?|\bis suggested\b|\bsuggests? (that )?(he|she|they|it) |\bconclude|\bprobably\b|\blikely\b(?! about)|\b(do|discuss|happen|talk about|cover) next\b|\bwhat will (the )?(man|woman|speakers?|students?|class|he|she|they) (do|discuss|be doing)\b/i.test(s)) return 'infer';
+  return 'detail';
+}
+
+// 재배열(Build a Sentence) 문장 유형 (약점 분석): 정답 문장(b.answer) 하나를 유형 하나로 가른다. 위에서부터 처음 맞는 것.
+// 정답을 읽으므로 서버에서만 부른다. embq 간접 의문문(질문형), embs 간접 의문문(평서형), q 직접 의문문, rel 관계사절, neg 부정문, basic 평서문 기본 구조
+// (수동태·완료·to부정사는 데이터에서 각 5% 미만이라 따로 두지 않고 basic에 든다)
+const BS_EMB = /\b(know|knows|knew|tell (me|us|him|her)|ask(s|ed|ing)?( (me|him|her|us|them))?|wonder(s|ed|ing)?|sure|unsure|certain|curious( about)?|recall|remember|idea|check|see|find out|found out|understand|decide|discuss(ed)?|explain(ed)?|announce|learn|emphasi[sz]ed|aware|about|concerned|clarify|realized?|show (me|us)|let (me|us) know)\s+(if|whether|what|who|whom|whose|where|when|why|how|which)\b/i;
+// 관계사 바로 앞에 와도 꾸밈받는 명사가 아닌 말 (that절·지시어 that·부사절 when 등을 거른다)
+const BS_NOT_ANTE = /^(at|in|on|to|for|of|by|with|from|up|out|off|down|over|and|but|or|so|than|now|where|when|what|who|which|why|how|if|because|while|after|before|until|since|though|is|was|are|were|be|been|am|it|me|him|her|us|them|this|that|not|say|says|said|hear|heard|think|thought|know|knew|believe|hope|suggest|sure|glad|afraid|possible|likely|clear|true|certain|aware|such|matters|\w+ed)$/i;
+function bsType_(b) {
+  const s = String(b.answer || '').replace(/’/g, "'").trim(), body = s.replace(/^(no|yes|well|actually|unfortunately|sure|i'm sorry),\s*(but\s+)?/i, '');
+  const ask = /\?\s*$/.test(s);
+  if (BS_EMB.test(body)) return ask ? 'embq' : 'embs';
+  if (ask) return 'q';
+  const w = body.split(/\s+/), rel =
+    // 명사 + that/who/whom/which/whose/where (지시어 "that evening"은 뺀다), 시간 명사 + when
+    (body.match(/\b[a-z]+ (that|who|whom|which|whose|where|when)\b(?! (evening|morning|afternoon|night|day|week|time|year|kind|type|one|late|much|far|long|many)\b)/gi) || [])
+      .some(m => { const [ante, r] = m.split(' '); return !BS_NOT_ANTE.test(ante) && (r.toLowerCase() !== 'when' || /^(time|times|day|days|date|dates|moment|year|week|period)$/i.test(ante)); })
+    // 전치사 + which/whom: "The room to which I moved"
+    || /\b(to|in|on|at|for|of|with|from|by) (which|whom)\b/i.test(body)
+    // 관계사 생략: "The email I received ...", "a prior commitment I can't get out of"
+    || w.some((d, j) => /^(the|this|that|these|those|my|your|his|her|our|their|a|an|another|any|some)$/i.test(d) && [1, 2, 3].some(i => w[j + i + 1] && /^(I|you|we|they|he|she)('m|'re|'ve|'ll|'d)?$/.test(w[j + i + 1]) && !BS_NOT_ANTE.test(w[j + i]) && !/(ly|[,.])$/.test(w[j + i])))
+    // 분사 수식: "the one known for", "a book written by"
+    || /\b(?!(is|are|was|were|be|been|being|it|they)\b)[a-z]+ (known|located|called|named|written|built|designed|held|offered|filled|recommended|published|made) (by|for|near|in|on|at|with)\b/i.test(body);
+  if (rel) return 'rel';
+  if (/\b(not|never|no|none|nobody|nothing|neither|nor)\b|n't\b/i.test(body)) return 'neg';
+  return 'basic';
+}
+// 유형 이름 (기록 이름·약점 분석). 학생 페이지 wrong.js의 LQ·BS와 같은 이름 (설명은 학생 페이지에)
+const LQ_NAME = { response: '응답 고르기', main: '주제·목적', detail: '세부 내용', infer: '추론·예측', purpose: '의도·태도' };
+const BS_NAME = { embq: '간접 의문문 (질문형)', embs: '간접 의문문 (평서형)', q: '직접 의문문', rel: '관계사절', neg: '부정문', basic: '평서문 기본 구조' };
 // 모아 풀기 섹션과 기록 이름 ("빈칸 TEST 1-10", "Daily Life TEST 1-10", "Academic TEST 1-10", "동의어 TEST 1-10"). sec가 없으면 빈칸이다 (예전 기록)
 // 동의어(syn)는 섹션이 아니라 문제 유형: 모든 리딩 지문에서 "closest in meaning" 문제만 고른다
-const PRAC_NAME = { words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' };
-const pracSec_ = v => (v === 'daily' || v === 'academic' || v === 'syn' ? v : 'words');
+// 리딩 유형 연습(rq-유형): 약점 분석에서 한 문제 유형만 모아 푼다. 기록 이름 "리딩 유형 연습 · 추론" (범위 없음). 학생 페이지 wrong.js의 RQ와 같은 이름
+const RQ_NAME = { main: '주제·목적', detail: '세부 내용', infer: '추론', vocab: '어휘', not: 'NOT·EXCEPT', purpose: '의도·구조', insert: '문장 넣기', sentence: '문장 고르기' };
+const PRAC_NAME = Object.assign({ words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' }, ...Object.keys(RQ_NAME).map(k => ({ ['rq-' + k]: '리딩 유형 연습 · ' + RQ_NAME[k] })));
+const has_ = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+const pracSec_ = v => (has_(PRAC_NAME, v) ? v : 'words');
+const rqOf_ = sec => (/^rq-/.test(sec || '') && has_(RQ_NAME, sec.slice(3)) ? sec.slice(3) : null);
+// 한 번에 내는 유형 연습 문항 수: 리딩·리스닝·재배열
+const RQ_PRAC_MAX = 15, LQ_PRAC_MAX = 12, BS_PRAC_MAX = 15;
 // TPO 연습: 문제 시트에 지문 하나를 회차 하나로 둔다. 번호는 빈칸 1001~, Daily Life 2001~, Academic 3001~.
 // 모의고사 회차 목록에는 안 나오고 모아 풀기에서만 쓰며, 열린 회차 설정과 상관없이 늘 열려 있다. 기록 이름은 "빈칸 TPO 1-10"
 // shortcut: 섹션마다 지문 999개까지, 넘으면 번호 체계를 바꾼다
@@ -102,6 +152,8 @@ const API = {
   // 빈칸은 글자 수만, 리딩은 정답을 뺀 문제. 답 키는 "회차-모듈-번호"
   getWords(r) {
     checkCode_(r.code);
+    // 리딩 유형 연습: 범위 없이 열린 회차에서 그 유형 문항만 (마지막에 틀린 문항 먼저, 그다음 안 푼 문항)
+    if (rqOf_(r.sec)) return { sets: rqSets_(r, openNow_(r), rqOf_(r.sec)).map(pracRead_) };
     // 동의어 단어 목록은 새 화면만 달라고 한다(all). 예전 화면이 열어 둔 탭은 예전처럼 열린 회차의 지문으로 받는다
     const sec = pracSec_(r.sec), all = sec === 'syn' && !!r.all, sets = pracSets_(r.from, r.to, openNow_(r), sec, all);
     if (all) {
@@ -115,8 +167,10 @@ const API = {
   submitWords(r) {
     checkCode_(r.code);
     // 동의어는 학생이 받은 문항(keys)만 채점한다: 시작한 뒤 회차를 새로 올렸거나 예전 화면에서 시작한 답안도 받은 문항 그대로. 정답은 서버 것으로
-    const sec = pracSec_(r.sec), keys = sec === 'syn' && Array.isArray(r.keys) ? new Set(r.keys.slice(0, 2000).map(String)) : null;
-    const sets = pracSets_(r.from, r.to, openNow_(r), sec, !!keys, keys), answers = r.answers || {}, rows = [];
+    // 리딩 유형 연습도 받은 문항(keys)만: 지금 열린 회차의 그 유형 문항인지 서버가 다시 확인한다
+    const sec = pracSec_(r.sec), qt = rqOf_(sec), keys = (sec === 'syn' || qt) && Array.isArray(r.keys) ? new Set(r.keys.slice(0, 2000).map(String)) : null;
+    if (qt && !keys) throw new Error('채점할 문항이 없어요. 화면을 새로 고친 뒤 다시 풀어 주세요.');
+    const sets = qt ? rqSets_(r, openNow_(r), qt, keys) : pracSets_(r.from, r.to, openNow_(r), sec, !!keys, keys), answers = r.answers || {}, rows = [];
     const order = keys && r.order && typeof r.order === 'object' ? r.order : {};
     sets.forEach(s => {
       if (s.type === 'words') blanks_(s).forEach(b => {
@@ -143,6 +197,8 @@ const API = {
   // ---------- 리스닝 ----------
   getListening(r) {
     checkCode_(r.code);
+    // mix: 리스닝 유형 연습 (약점 분석에서 한 문제 유형만 여러 회차에서 모은다)
+    if (r.mix) { const open = openNow_(r); return { test: lqMixTest_(r, open), showAnswers: open.showAnswers }; }
     const t = loadLc_(r.id), open = openNow_(r);
     if (!t || !lcOpen_(open, t)) throw new Error('지금은 열려 있지 않은 회차예요.');
     return { test: stripLc_(t), showAnswers: open.showAnswers };
@@ -155,9 +211,15 @@ const API = {
     if (!(mi === 0 || mi === 1)) throw new Error('모듈을 다시 골라 주세요.');
     return { rawPack: lcFile_(t.id + '_m' + (mi + 1) + '.json').getBlob().getDataAsString() };
   },
+  // 고른 음원만 ({ clips: { "회차 ID|모듈:음원": base64 } }): 리스닝 유형 연습과 그 다시 보기. 열린 회차 것만, 한 번에 모듈 파일 4개까지
+  getClips(r) {
+    checkCode_(r.code);
+    return { rawPack: lcClips_(r.keys, openNow_(r)) };
+  },
   // module이 'both'면 모든 모듈을 이어서 푼 답안이다 (기록 하나, module은 null)
   submitListening(r) {
     checkCode_(r.code);
+    if (r.mix) return submitLcMix_(r);
     const t = loadLc_(r.id), mi = r.module === 'both' ? null : Number(r.module);
     if (!t) throw new Error('회차를 찾을 수 없어요.');
     const secs = lcSecs_(t, mi, r.secs);
@@ -315,9 +377,10 @@ const API = {
     const hidden = () => ({ result: Object.assign(rec, { hidden: true, score: null, total: Number(row[4]) || 0, parts: {}, rows: [] }), showAnswers: false, content: null });
     if (!recOpen_(rec, open)) return hidden();
     let rows = Array.isArray(d.rows) ? d.rows : [], cut = 0;
-    if ((rec.practice && rec.practice.sec !== 'syn') || (rec.wr && rec.wr.wrong) || (rec.sp && rec.sp.wrong)) {
+    const mix = !!rec.lc && rec.lc.id === 'mix';
+    if ((rec.practice && rec.practice.sec !== 'syn') || (rec.wr && rec.wr.wrong) || (rec.sp && rec.sp.wrong) || mix) {
       const before = rows.length;
-      rows = rows.filter(x => (rec.wr ? wrOpen_(open, x.t) : rec.sp ? spOpen_(open, x.t) : rcOpen_(open, x.t)));
+      rows = rows.filter(x => (rec.wr ? wrOpen_(open, x.t) : rec.sp ? spOpen_(open, x.t) : mix ? lcIdOpen_(open, x.t) : rcOpen_(open, x.t)));
       cut = before - rows.length;
       // 고른 회차가 지금 모두 닫혔으면 닫힌 회차 기록처럼 숨긴다
       if (!rows.length) return hidden();
@@ -335,13 +398,24 @@ const API = {
   // 스피킹은 Listen and Repeat만 (인터뷰는 채점하지 않는다): 문장 길이별 정답률(stats.sp)과 지금 틀린 문장(sp, 「틀린 문장 다시 풀기」와 같은 목록). 문장 키 "회차-번호"
   myWrong(r) {
     checkCode_(r.code);
-    const who = who_(r), open = openNow_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, tally = {}, spTally = {}, paTally = {};
+    const who = who_(r), open = openNow_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, tally = {}, spTally = {}, paTally = {}, wrTally = {};
     if (n > 0) {
       const head = sheet.getRange(2, 2, n, 2).getValues(), cls = sheet.getRange(2, 16, n, 1).getValues(), at = sheet.getRange(2, 1, n, 1).getValues();
       for (let i = 0; i < n; i++) {
         if (!mine_(who, head[i][0], cls[i][0])) continue;
         let d = null; try { d = JSON.parse(sheet.getRange(i + 2, 13).getValue()); } catch (e) {}
-        if (!d || !Array.isArray(d.rows) || d.wr || d.voc) continue;  // 라이팅·구문단어는 약점 분석에 넣지 않는다
+        if (!d || !Array.isArray(d.rows) || d.voc) continue;  // 구문단어는 약점 분석에 넣지 않는다
+        if (d.wr) {
+          // 라이팅은 재배열만 (이메일·토론은 채점하지 않는다). 답을 낸 문항만 세고(lastAns_와 같게), last는 가장 늦게 낸 기록의 답
+          const when = time_(at[i][0]);
+          d.rows.forEach(x => {
+            if (!x || x.kind !== 'b' || !String(x.given || '')) return;
+            const k = Number(x.t != null ? x.t : d.wr.id) + '-' + Number(x.n), c = wrTally[k] || (wrTally[k] = { wrong: 0, seen: 0 });
+            c.seen++; if (!x.ok) c.wrong++;
+            if (when >= (c.at || 0)) { c.at = when; c.last = !!x.ok; }
+          });
+          continue;
+        }
         const info = labelInfo_(head[i][1]), testId = info.testId, syn = info.practice && info.practice.sec === 'syn';
         if (d.sp) {
           // 맞았는지 아는 문장만 센다: 자동 확인한 문장(m)과 녹음이 없는 문장. 휴대폰에서 녹음만 한 문장은 뺀다
@@ -365,7 +439,7 @@ const API = {
         }
         d.rows.forEach(x => {
           if (syn && !String(x.given || '')) return;  // 동의어 모아 풀기에서 고르지 않은 단어는 푼 것으로 세지 않는다 (lastWrong_와 같게)
-          const k = d.lc ? ['l', d.lc.id, x.mi, x.n].join('|') : [x.kind === 'w' ? 'w' : 'r', x.t != null ? x.t : testId, x.mi, x.n].join('|');
+          const k = d.lc ? ['l', x.t != null ? x.t : d.lc.id, x.mi, x.n].join('|') : [x.kind === 'w' ? 'w' : 'r', x.t != null ? x.t : testId, x.mi, x.n].join('|');
           const c = tally[k] || (tally[k] = { wrong: 0, seen: 0, type: x.type }); c.seen++; if (!x.ok) c.wrong++;
         });
       }
@@ -376,15 +450,19 @@ const API = {
       if (set.type === 'words') blanks_(set).forEach(b => { meta['w|' + id + '|' + mi + '|' + b.n] = { sec: 'words' }; });
       else set.questions.forEach(q => { meta['r|' + id + '|' + mi + '|' + q.n] = { sec: rcSecOf_(set), qt: rqType_(q) }; });
     })));
+    // 리스닝 문항의 문제 유형(lqType_): 푼 열린 리스닝 회차를 시트 한 번 읽어 찾는다
+    const lcTests = lcById_([...new Set(Object.keys(tally).filter(k => k[0] === 'l').map(k => k.split('|')[1]))].filter(id => lcIdOpen_(open, id))), lq = {};
+    Object.keys(lcTests).forEach(id => lcTests[id].modules.forEach((m, mi) => m.items.forEach(it => it.questions.forEach(q => { lq['l|' + id + '|' + mi + '|' + q.n] = lqType_(q, it.type); }))));
     // 정답률 [맞힌 수, 푼 수]: 리딩 rc { w: Complete the Words, r: Reading } (옛 화면용), rsec { words, daily, academic }, rq { 문제 유형 },
-    // 리스닝 lc { response, conversation, announcement, talk }
-    const stats = { rc: {}, lc: {}, rsec: {}, rq: {} };
+    // 리스닝 lc { response, conversation, announcement, talk }, lq { 문제 유형 }
+    const stats = { rc: {}, lc: {}, rsec: {}, rq: {}, lq: {} };
     Object.keys(tally).forEach(k => {
       const p = k.split('|'), c = tally[k], lc = p[0] === 'l', id = p[1].split('-');
       if (!(lc ? lcOpen_(open, { set: id[0], no: id[1] }) : rcOpen_(open, p[1]))) return;
       const add = (box, type) => { const st = box[type] || (box[type] = [0, 0]); st[0] += c.seen - c.wrong; st[1] += c.seen; };
       add(lc ? stats.lc : stats.rc, lc ? c.type || 'etc' : p[0]);
       if (meta[k]) { add(stats.rsec, meta[k].sec); if (meta[k].qt) add(stats.rq, meta[k].qt); }
+      if (lq[k]) add(stats.lq, lq[k]);
     });
     const wrong = Object.keys(tally).filter(k => tally[k].wrong).map(k => { const p = k.split('|'); return { k, kind: p[0], t: p[1], mi: Number(p[2]), n: Number(p[3]) }; });
     const groups = [], cnt = k => tally[k];
@@ -405,11 +483,11 @@ const API = {
     })); });
     // 리스닝: 문항 묶음마다 틀린 문항만 (음원은 그 회차·모듈 묶음을 getAudio로 받는다)
     [...new Set(wrong.filter(w => w.kind === 'l').map(w => w.t))].forEach(id => {
-      const t = loadLc_(id); if (!t || !lcOpen_(open, t)) return;
+      const t = lcTests[id]; if (!t) return;
       t.modules.forEach((m, mi) => m.items.forEach(it => {
         const qs = it.questions.filter(q => cnt('l|' + id + '|' + mi + '|' + q.n) && cnt('l|' + id + '|' + mi + '|' + q.n).wrong);
         if (qs.length) groups.push({ kind: 'l', t: id, title: t.title, mi, type: it.type, heading: it.heading, clip: it.audio.split('/').pop().replace(/\.mp3$/, ''),
-          mb: (t.packs || [])[mi] || 0, qs: qs.map(q => { const c = cnt('l|' + id + '|' + mi + '|' + q.n); return { n: q.n, q: q.q, c: q.c, wrong: c.wrong, seen: c.seen }; }) });
+          mb: (t.packs || [])[mi] || 0, qs: qs.map(q => { const c = cnt('l|' + id + '|' + mi + '|' + q.n); return { n: q.n, q: q.q, c: q.c, lq: lqType_(q, it.type), wrong: c.wrong, seen: c.seen }; }) });
       }));
     });
     // 스피킹: 열린 회차의 문장만. 길이는 대본 단어 수로 짧은(8 이하)·중간(9~11)·긴(12 이상) 문장
@@ -434,7 +512,14 @@ const API = {
       if (lo < PA_LOW) paLow.push({ k, t: Number(kp[0]), n: Number(kp[1]), title: spTitle_(kp[0]), a: q.last.a, p: q.last.p, f: q.last.f, lo });
     });
     paLow.sort((a, b) => a.lo - b.lo || a.t - b.t || a.n - b.n);
-    return { stats, groups, sp, pa: paLow.slice(0, 10), paOn: !!paConf_(), showAnswers: open.showAnswers };
+    // 라이팅 재배열: 열린 회차 문항의 문장 유형(bsType_)별 정답률(stats.bs)과 지금 틀린 문항(bs: 마지막 답이 틀린 것, 「틀린 문제 다시 풀기」와 같은 목록).
+    // 유형은 정답 문장으로 가르므로 유형 이름만 보내고 정답 문장은 보내지 않는다
+    const wrIt = Object.keys(wrTally).length ? wrItems_(Object.keys(wrTally), open) : [];
+    stats.bs = {};
+    wrIt.forEach(x => { x.p = bsType_(x.b); const c = wrTally[x.k], st = stats.bs[x.p] || (stats.bs[x.p] = [0, 0]); st[0] += c.seen - c.wrong; st[1] += c.seen; });
+    const bs = wrIt.filter(x => wrTally[x.k].last === false).map(x => ({ k: x.k, t: x.t, n: x.n, p: x.p, title: wrTitle_(x.t), ctx: x.b.ctx, wrong: wrTally[x.k].wrong, seen: wrTally[x.k].seen }))
+      .sort((a, b) => b.wrong - a.wrong || a.t - b.t || a.n - b.n);
+    return { stats, groups, sp, pa: paLow.slice(0, 10), paOn: !!paConf_(), showAnswers: open.showAnswers, bs };
   },
   // 틀린 문제 다시 푼 답 채점 (기록은 남기지 않는다). answers: { 문항 키: 답 }. 정답·해설은 정답 공개일 때만
   checkWrong(r) {
@@ -785,6 +870,31 @@ function pracSets_(from, to, open, sec, all, keys) {
   if (!out.length) throw new Error(all ? '동의어 문제가 없어요.' : '그 범위의 열린 회차에는 ' + PRAC_NAME[sec] + (sec === 'syn' ? ' 문제가' : ' 지문이') + ' 없어요.');
   return out;
 }
+// 리딩 유형 연습 지문: 열린 회차(TPO 연습 포함)에서 qt 유형 문항만 담은 지문들 [{ t, mi, ...지문, questions }] (정답 포함, 서버 안에서만 쓴다)
+// keys(Set "회차-모듈-번호")가 있으면 그 문항만 (채점). 없으면 고른다: 내 리딩 기록에서 마지막 답이 틀린 문항을 섞어 먼저, 모자라면 답을 낸 적 없는 문항을 섞어 RQ_PRAC_MAX개까지
+function rqSets_(r, open, qt, keys) {
+  const cand = [];
+  allTests_().filter(t => rcOpen_(open, t.id)).forEach(t => t.modules.forEach((m, mi) => m.sets.forEach((s, si) => {
+    if (s.type === 'read') s.questions.forEach(q => { const k = t.id + '-' + mi + '-' + q.n; if (rqType_(q) === qt && (!keys || keys.has(k))) cand.push({ k, t: t.id, mi, si, s, q }); });
+  })));
+  let pick = cand;
+  if (!keys) {
+    const last = lastAns_(r, rcPick_, rcKeyOf_);
+    pick = mix_(cand.filter(c => last[c.k] && !last[c.k].ok)).concat(mix_(cand.filter(c => !last[c.k]))).slice(0, RQ_PRAC_MAX);
+  }
+  if (!pick.length) throw new Error(keys ? '채점할 문항이 없어요. 회차가 닫혔을 수 있어요.' : '지금 열린 회차에 풀 ' + RQ_NAME[qt] + ' 문제가 없어요. 이 유형은 모두 맞혔어요.');
+  // 고른 문항을 지문마다 모은다 (회차·모듈·지문 순서)
+  const by = new Map();
+  pick.slice().sort((a, b) => a.t - b.t || a.mi - b.mi || a.si - b.si || a.q.n - b.q.n).forEach(c => {
+    const id = c.t + '-' + c.mi + '-' + c.si;
+    if (!by.has(id)) by.set(id, Object.assign({ t: c.t, mi: c.mi }, c.s, { questions: [] }));
+    by.get(id).questions.push(c.q);
+  });
+  return [...by.values()];
+}
+// 리딩 객관식 기록 줄의 문항 키 "회차-모듈-번호" (모의고사 줄은 회차가 기록 이름에, 모아 풀기 줄은 x.t에 있다)
+const rcPick_ = info => info.testId != null || !!info.practice;
+const rcKeyOf_ = (y, info) => y.kind === 'r' && (y.t != null ? y.t : info.testId) + '-' + y.mi + '-' + y.n;
 // 학생에게 보낼 리딩 지문 (정답 뺀 문제)
 const pracRead_ = s => ({ type: 'read', t: s.t, mi: s.mi, kind: s.kind, title: s.title, passage: s.passage, questions: s.questions.map(q => ({ n: q.n, q: q.q, c: q.c, insert: q.insert })) });
 
@@ -863,10 +973,12 @@ const synItems_ = sets => sets.flatMap(s => s.questions.map(q => ({ k: s.t + '-'
 const synWrongKeys_ = r => lastWrong_(r, info => info.practice && info.practice.sec === 'syn', y => y.k);
 // 내 기록(고른 종류, pick(회차 칸으로 읽은 기록 종류))에서 문항마다 마지막으로 낸 답이 틀린 문항의 키 (keyOf(줄, 기록 종류)). 답을 비운 문항은 세지 않는다
 // okOf(y): 그 줄이 맞았으면 true, 틀렸으면 false, 세지 않을 줄이면 null (기본: 답을 낸 줄만 ok로)
-function lastWrong_(r, pick, keyOf, okOf) {
+function lastWrong_(r, pick, keyOf, okOf) { const last = lastAns_(r, pick, keyOf, okOf); return Object.keys(last).filter(k => !last[k].ok); }
+// 문항마다 마지막으로 낸 답 { 키: { ok, at(낸 시각) } } (lastWrong_과 같은 규칙)
+function lastAns_(r, pick, keyOf, okOf) {
   okOf = okOf || (y => (String(y.given || '') ? !!y.ok : null));
   const who = who_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, last = {};
-  if (n < 1) return [];
+  if (n < 1) return last;
   const head = sheet.getRange(2, 1, n, 3).getValues(), cls = sheet.getRange(2, 16, n, 1).getValues(), mine = [];
   for (let i = 0; i < n; i++) {
     if (!mine_(who, head[i][1], cls[i][0])) continue;
@@ -875,9 +987,9 @@ function lastWrong_(r, pick, keyOf, okOf) {
   }
   mine.sort((a, b) => a.at - b.at).forEach(x => {
     let d = null; try { d = JSON.parse(sheet.getRange(x.i + 2, 13).getValue()); } catch (e) {}
-    (d && Array.isArray(d.rows) ? d.rows : []).forEach(y => { const ok = y ? okOf(y) : null, k = ok != null && keyOf(y, x.info); if (k) last[k] = ok; });
+    (d && Array.isArray(d.rows) ? d.rows : []).forEach(y => { const ok = y ? okOf(y) : null, k = ok != null && keyOf(y, x.info); if (k) last[k] = { ok, at: x.at }; });
   });
-  return Object.keys(last).filter(k => !last[k]);
+  return last;
 }
 // 모든 회차의 동의어 합계 { tests, paras, items, from, to } (동의어 모아 풀기는 닫힌 회차도 쓴다)
 function synAll_(tests) {
@@ -1249,7 +1361,19 @@ function wrContent_(t, withModels, essays) {
 const WR_WRONG_TITLE = '틀린 문제';
 // 한 번에 내는 문항 수 (41초씩 20분쯤). 남은 문항은 여전히 틀린 문항이라 다음에 나온다. 기록 한 줄이 시트 칸 하나(5만 자)를 넘지 않게도 막는다
 const WR_WRONG_MAX = 30;
-const wrWrongKeys_ = r => lastWrong_(r, info => info.wr, (y, info) => y.kind === 'b' && (y.t != null ? y.t : info.wr.id) + '-' + y.n);
+const wrKeyOf_ = (y, info) => y.kind === 'b' && (y.t != null ? y.t : info.wr.id) + '-' + y.n;
+const wrWrongKeys_ = r => lastWrong_(r, info => info.wr, wrKeyOf_);
+// 재배열 유형 연습 (r.bs: bsType_ 유형): 그 유형 문항만, 마지막 답이 틀린 문항을 섞어 먼저, 모자라면 답을 낸 적 없는 문항을 섞어 BS_PRAC_MAX개까지.
+// 기록은 틀린 문제 다시 풀기와 같고 wr.title이 "유형 연습 · 관계사절", wr.bs가 유형이다. 유형은 정답 문장으로 가르므로 학생에게는 유형 이름만 보낸다
+const bsOf_ = r => (has_(BS_NAME, r.bs) ? r.bs : null);
+const bsTitle_ = bs => '유형 연습 · ' + BS_NAME[bs];
+function bsItems_(r, open, bs) {
+  const last = lastAns_(r, info => info.wr, wrKeyOf_);
+  const wrong = mix_(wrItems_(Object.keys(last).filter(k => !last[k].ok), open).filter(x => bsType_(x.b) === bs));
+  const fresh = wrong.length >= BS_PRAC_MAX ? [] : mix_(allWr_().filter(t => wrOpen_(open, t.id))
+    .flatMap(t => t.build.filter(b => !((t.id + '-' + b.n) in last) && bsType_(b) === bs).map(b => ({ k: t.id + '-' + b.n, t: t.id, n: b.n, b, w: t }))));
+  return wrong.concat(fresh).slice(0, BS_PRAC_MAX);
+}
 // "회차-번호" 키 → { t, n, b(문제), w(회차) }. 없는 문항·닫힌 회차는 뺀다. 닫힌 회차는 읽지 않고, 라이팅 시트는 한 번만 읽는다
 function wrItems_(keys, open) {
   const byT = {}, out = [], seen = new Set();
@@ -1264,18 +1388,19 @@ function wrItems_(keys, open) {
   return out;
 }
 function wrWrongTest_(r, open) {
-  const items = mix_(wrItems_(wrWrongKeys_(r), open)).slice(0, WR_WRONG_MAX);
-  if (!items.length) throw new Error('다시 풀 재배열 틀린 문제가 없어요. 지금 열린 회차에서 틀린 문항만 모아요.');
-  return { id: 0, title: WR_WRONG_TITLE, wrong: true, build: items.map((x, i) => Object.assign(stripBuild_(x.b), { n: i + 1, k: x.k, t: x.t })) };
+  const bs = bsOf_(r), items = bs ? bsItems_(r, open, bs) : mix_(wrItems_(wrWrongKeys_(r), open)).slice(0, WR_WRONG_MAX);
+  if (!items.length) throw new Error(bs ? '지금 열린 회차에 풀 ' + BS_NAME[bs] + ' 재배열 문제가 없어요. 이 유형은 모두 맞혔어요.' : '다시 풀 재배열 틀린 문제가 없어요. 지금 열린 회차에서 틀린 문항만 모아요.');
+  return { id: 0, title: bs ? bsTitle_(bs) : WR_WRONG_TITLE, wrong: true, bs: bs || undefined, build: items.map((x, i) => Object.assign(stripBuild_(x.b), { n: i + 1, k: x.k, t: x.t })) };
 }
 // 채점: keys는 받은 문항 키 (답을 비운 문항도 틀림으로 센다), answers.build는 { 키: [빈칸 순서대로 고른 조각] }
 function submitWrWrong_(r) {
   const a = r.answers || {}, build = a.build && typeof a.build === 'object' ? a.build : {}, open = openNow_(r);
+  // 유형 연습도 받은 문항 그대로 채점한다 (푸는 사이에 선생님이 회차를 다시 올려도 답안을 버리지 않게 유형은 다시 보지 않는다)
   const items = wrItems_((Array.isArray(r.keys) ? r.keys : Object.keys(build)).slice(0, 300), open).slice(0, WR_WRONG_MAX);
   if (!items.length) throw new Error('채점할 문항이 없어요. 회차가 닫혔을 수 있어요.');
   const rows = items.map(x => Object.assign(gradeWr_({ build: [x.b] }, { [x.n]: build[x.k] })[0], { k: x.k, t: x.t })), score = rows.filter(x => x.ok).length;
   const rec = {
-    id: newId_(), name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, wr: { id: 0, title: WR_WRONG_TITLE, wrong: true }, secs: ['build'], module: null, limit: 0,
+    id: newId_(), name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, wr: Object.assign({ id: 0, title: bsOf_(r) ? bsTitle_(bsOf_(r)) : WR_WRONG_TITLE, wrong: true }, bsOf_(r) ? { bs: bsOf_(r) } : {}), secs: ['build'], module: null, limit: 0,
     finishedAt: Date.now(), used: (r.used || []).map(Number), score, total: rows.length, parts: { build: [score, rows.length] }, rows
   };
   const out = saveResult_(rec, r.attempt, true, wrWrongShow_(open, rows));
@@ -1309,6 +1434,113 @@ function lcTitle_(t) { return (LC_SET_NAME[t.set] || t.set) + ' TEST ' + t.no; }
 function lcCount_(t) { return t.modules.reduce((n, m) => n + m.items.reduce((k, it) => k + it.questions.length, 0), 0); }
 function lcSummary_(t) {
   return { id: t.id, set: t.set, no: t.no, title: t.title, modules: t.modules.map(m => ({ name: m.name, count: m.items.reduce((k, it) => k + it.questions.length, 0) })) };
+}
+// ---------- 리스닝 유형 연습 ----------
+// 약점 분석에서 한 문제 유형(lqType_)만 열린 회차에서 모아 푼다. 문항 키 "회차 ID|모듈|번호", 음원 이름 "회차 ID|모듈:음원".
+// 기록 lc: { id: 'mix', title: '유형 연습 · 추론·예측', mix: 유형 }, 줄마다 t(회차 ID). 기록 이름 "리스닝 유형 연습 · 추론·예측"
+// 음원을 아끼려고 새 음원이 드는 문항은 음원 크기 어림값(LQ_CLIP_BYTES) 합이 LQ_PRAC_BYTES 안일 때만 넣는다 (이미 넣은 음원의 다른 문항은 그냥)
+const LQ_PRAC_BYTES = 5e6, LQ_CLIP_BYTES = { response: 3e4, conversation: 3e5, announcement: 3e5, talk: 1e6 };
+const LC_KEY_RE = /^((?:new|tpo)-\d+)\|([01])\|(\d+)$/, LC_CLIP_RE = /^((?:new|tpo)-\d+)\|([01]):(\d+(?:-\d+)?)$/;
+const lcClip_ = it => String(it.audio || '').split('/').pop().replace(/\.mp3$/, '');
+const lcIdOpen_ = (open, id) => { const p = String(id).split('-'); return lcOpen_(open, { set: p[0], no: p[1] }); };
+const lqTitle_ = type => '유형 연습 · ' + LQ_NAME[type];
+// 여러 회차를 리스닝 시트 한 번 읽어서 { 회차 ID: 문제 }
+function lcById_(ids) {
+  const want = new Set(ids.map(String)), rows = sheet_(SH.lc).getDataRange().getValues(), out = {};
+  for (let i = 1; i < rows.length; i++) if (want.has(String(rows[i][0]))) { try { const t = JSON.parse(rows[i][4]); t.title = lcTitle_(t); out[t.id] = t; } catch (e) {} }
+  return out;
+}
+// 내 리스닝 기록에서 문항마다 마지막 답 { "회차 ID|모듈|번호": { ok, at } }. 시간이 다 돼 비운 답도 틀림으로 센다 (약점 분석과 같게)
+const lcLast_ = r => lastAns_(r, info => !!info.lc, (y, info) => y.kind === 'l' && [y.t != null ? y.t : info.lc.id, y.mi, y.n].join('|'), y => !!y.ok);
+// 연습 문제 (정답 없음): 같은 문제가 여러 회차에 실려 있어서(TPO·NEW) 문제 글·보기가 같으면 한 문제로 보고 가장 늦게 낸 답을 쓴다.
+// 마지막 답이 틀린 문항을 섞어 먼저, 모자라면 답을 낸 적 없는 문항을 섞어 LQ_PRAC_MAX개까지
+function lqMixTest_(r, open) {
+  const type = has_(LQ_NAME, r.mix) ? r.mix : null;
+  if (!type) throw new Error('연습할 유형을 다시 골라 주세요.');
+  const tests = allLc_(), last = lcLast_(r), sig = q => String(q.q || '') + '|' + (q.c || []).join('|'), bySig = {};
+  tests.forEach(t => t.modules.forEach((m, mi) => m.items.forEach(it => it.questions.forEach(q => {
+    const a = last[t.id + '|' + mi + '|' + q.n], s = a && sig(q);
+    if (a && (!bySig[s] || a.at >= bySig[s].at)) bySig[s] = a;
+  }))));
+  const cand = [], seen = new Set();
+  tests.filter(t => lcOpen_(open, t)).forEach(t => t.modules.forEach((m, mi) => m.items.forEach(it => it.questions.forEach(q => {
+    const s = sig(q);
+    if (lqType_(q, it.type) !== type || seen.has(s)) return;
+    seen.add(s); cand.push({ t, mi, it, q, ck: t.id + '|' + mi + ':' + lcClip_(it), a: bySig[s] });
+  }))));
+  const clips = new Map(); let bytes = 0, count = 0;
+  for (const c of mix_(cand.filter(c => c.a && !c.a.ok)).concat(mix_(cand.filter(c => !c.a)))) {
+    if (count >= LQ_PRAC_MAX) break;
+    let g = clips.get(c.ck);
+    if (!g) { const b = LQ_CLIP_BYTES[c.it.type] || 3e5; if (count && bytes + b > LQ_PRAC_BYTES) continue; bytes += b; clips.set(c.ck, g = { c, qs: [] }); }
+    g.qs.push(c.q); count++;
+  }
+  if (!count) throw new Error('지금 열린 회차에 풀 ' + LQ_NAME[type] + ' 문제가 없어요. 이 유형은 모두 맞혔어요.');
+  // 묶음은 시험 순서처럼 Best Response → Conversation → Announcement → Academic Talk
+  const ord = Object.keys(LC_TYPE_NAME), items = [...clips.values()].map(({ c, qs }) => ({ t: c.t.id, mi: c.mi, src: c.t.title + ' · Module ' + (c.mi + 1), type: c.it.type, heading: c.it.heading,
+    from: c.it.from, to: c.it.to, clip: c.ck, secs: c.it.secs, questions: qs.sort((a, b) => a.n - b.n).map(q => ({ n: q.n, q: q.q, c: q.c })) })).sort((a, b) => ord.indexOf(a.type) - ord.indexOf(b.type));
+  return { id: 'mix', mix: type, title: lqTitle_(type), packs: [bytes], modules: [{ name: LQ_NAME[type], items }] };
+}
+// 고른 음원만 꺼낸 묶음 글자 '{"clips":{...}}'. 음원 파일은 {"clips":{"13-14":"base64",...}} 꼴이라 JSON을 풀지 않고 글자로 찾는다 (못 찾으면 풀어서)
+function lcClips_(raw, open) {
+  const keys = [...new Set((Array.isArray(raw) ? raw : []).map(String))], ps = keys.map(k => LC_CLIP_RE.exec(k)), out = {}, files = {};
+  if (!keys.length || keys.length > 60 || ps.some(p => !p)) throw new Error('음원을 받을 수 없어요. 화면을 새로 고친 뒤 다시 시도해 주세요.');
+  if (new Set(ps.map(p => p[1] + '|' + p[2])).size > 4) throw new Error('한 번에 받을 음원이 너무 많아요.');
+  const tests = lcById_([...new Set(ps.map(p => p[1]))]);
+  ps.forEach(p => {
+    const t = tests[p[1]], mi = +p[2], m = t && t.modules[mi], clip = p[3];
+    if (!t || !lcOpen_(open, t) || !m || !m.items.some(it => lcClip_(it) === clip)) throw new Error('지금은 열려 있지 않은 회차의 음원이에요. 화면을 새로 고친 뒤 다시 시도해 주세요.');
+    const fk = t.id + '_m' + (mi + 1), s = files[fk] || (files[fk] = lcFile_(fk + '.json').getBlob().getDataAsString()), i = s.indexOf('"' + clip + '":"');
+    let b64 = null;
+    if (i >= 0) { const st = i + clip.length + 4; b64 = s.slice(st, s.indexOf('"', st)); } else { try { b64 = (JSON.parse(s).clips || {})[clip] || null; } catch (e) {} }
+    if (!b64) throw new Error('음원 파일에 빠진 음원이 있어요 (' + t.title + ' M' + (mi + 1) + '). 선생님께 문의하세요.');
+    out[p[0]] = b64;
+  });
+  return JSON.stringify({ clips: out });
+}
+// 채점: keys는 받은 문항 키 (화면 순서), 정답은 서버 것으로. 지금 닫힌 회차·없어진 문항은 뺀다
+function submitLcMix_(r) {
+  const type = has_(LQ_NAME, r.mix) ? r.mix : null;
+  if (!type) throw new Error('연습할 유형을 다시 골라 주세요.');
+  const open = openNow_(r), answers = r.answers && typeof r.answers === 'object' ? r.answers : {}, seen = new Set(), rows = [];
+  const ps = (Array.isArray(r.keys) ? r.keys : []).slice(0, 100).map(k => LC_KEY_RE.exec(String(k))).filter(Boolean);
+  const tests = lcById_([...new Set(ps.map(p => p[1]))]);
+  // 키는 서버에서 다시 만든다 ("new-1|0|05" 같은 키로 같은 문항을 여러 번 내지 못하게). 고른 유형 문항만, 한 번에 받는 만큼(LQ_PRAC_MAX)만 채점
+  ps.forEach(p => {
+    const t = tests[p[1]], mi = +p[2], n = +p[3], k = p[1] + '|' + mi + '|' + n;
+    if (!t || !lcOpen_(open, t) || !t.modules[mi] || seen.has(k)) return;
+    seen.add(k);
+    t.modules[mi].items.forEach(it => it.questions.forEach(q => {
+      if (q.n !== n || lqType_(q, it.type) !== type || rows.length >= LQ_PRAC_MAX) return;
+      const given = String(has_(answers, k) ? answers[k] : '').slice(0, 5);
+      rows.push({ k, t: t.id, mi, n, kind: 'l', type: it.type, given, correct: q.a, ok: given === q.a });
+    }));
+  });
+  if (!rows.length) throw new Error('채점할 문항이 없어요. 회차가 닫혔을 수 있어요.');
+  const score = rows.filter(x => x.ok).length;
+  const rec = {
+    id: newId_(), name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, lc: { id: 'mix', title: lqTitle_(type), mix: type }, secs: null, module: null, limit: 0,
+    finishedAt: Date.now(), used: (r.used || []).map(Number), score, total: rows.length, parts: partsOf_(rows, null), rows
+  };
+  return saveResult_(rec, r.attempt, true);
+}
+// 다시 보기: 기록 줄 순서대로 묶음마다 푼 문항만 (정답 없음). 해설·스크립트는 관리자(open 없음)에게는 늘, 학생에게는 정답 공개일 때만 (lcExtraFor_와 같은 규칙)
+// 해설 키: 묶음 "회차 ID|모듈:첫 문항", 문항 "회차 ID|모듈|번호"
+function lcMixContent_(rec, rows, open) {
+  const tests = lcById_([...new Set(rows.map(x => String(x.t)))]), withEx = !open || open.showAnswers, by = {}, items = [], extra = { i: {}, q: {} }, xs = {};
+  rows.forEach(x => {
+    const t = tests[x.t], m = t && t.modules[x.mi], it = m && m.items.find(i => i.questions.some(q => q.n === x.n));
+    if (!it) return;
+    const q = it.questions.find(y => y.n === x.n), ik = t.id + '|' + x.mi + ':' + it.from;
+    if (!by[ik]) items.push(by[ik] = { t: t.id, mi: x.mi, src: t.title + ' · Module ' + (x.mi + 1), type: it.type, heading: it.heading, from: it.from, to: it.to, clip: t.id + '|' + x.mi + ':' + lcClip_(it), secs: it.secs, questions: [] });
+    by[ik].questions.push({ n: q.n, q: q.q, c: q.c });
+    if (!withEx) return;
+    const ex = t.id in xs ? xs[t.id] : (xs[t.id] = loadLcx_(t.id));
+    if (ex && ex.i && ex.i[x.mi + ':' + it.from]) extra.i[ik] = ex.i[x.mi + ':' + it.from];
+    if (ex && ex.q && ex.q[x.mi + '-' + x.n]) extra.q[t.id + '|' + x.mi + '|' + x.n] = ex.q[x.mi + '-' + x.n];
+  });
+  if (!items.length) return null;
+  return { test: { id: 'mix', mix: rec.lc.mix || '', title: rec.lc.title, packs: [items.reduce((n, it) => n + (LQ_CLIP_BYTES[it.type] || 3e5), 0)], modules: [{ name: rec.lc.title, items }] }, extra: withEx ? extra : null };
 }
 function validateLc_(t) {
   if (!t || !/^(new|tpo)-\d+$/.test(String(t.id)) || !Array.isArray(t.modules) || !t.modules.length) throw new Error('리스닝 회차 형식이 잘못됐어요 (id, modules 필요).');
@@ -1386,7 +1618,7 @@ function findRecord_(id) {
   d = d || {};
   // 회차 칸보다 상세 칸이 정확하다 (리스닝 회차 ID, 모듈, 섹션)
   const rec = labelInfo_(row[2]);
-  if (d.lc && d.lc.id) rec.lc = { id: String(d.lc.id), title: String(d.lc.title || '') };
+  if (d.lc && d.lc.id) rec.lc = Object.assign({ id: String(d.lc.id), title: String(d.lc.title || '') }, d.lc.mix ? { mix: String(d.lc.mix) } : {});
   if (d.practice) rec.practice = d.practice;
   if (d.module === 0 || d.module === 1) rec.module = d.module;
   if (Array.isArray(d.secs)) rec.secs = d.secs;
@@ -1437,6 +1669,7 @@ function reviewContent_(rec, rows, open) {
     const t = loadWr_(rec.wr.id);
     return t ? wrContent_(t, !open || wrKeyOpen_(open, t.id), rec.essays || {}) : null;
   }
+  if (rec.lc && rec.lc.id === 'mix') return lcMixContent_(rec, rows, open);
   if (rec.lc) {
     const t = loadLc_(rec.lc.id);
     return t ? { test: stripLc_(t), extra: !open || open.showAnswers ? lcExtraFor_(t, rows) : null } : null;
@@ -1607,11 +1840,12 @@ function appendResult_(rec) {
     const label = rec.sp ? '스피킹 ' + rec.sp.title + (rec.secs ? ' (' + SP_SEC_NAME[rec.secs[0]] + ')' : '')
       : rec.voc ? '구문단어 ' + rec.voc.id + ' · ' + rec.voc.title
       : rec.wr ? '라이팅 ' + rec.wr.title + (rec.secs ? ' (재배열)' : '')
-      : rec.practice ? PRAC_NAME[pracSec_(rec.practice.sec)] + ' ' + pracSpan_(rec.practice)
+      : rec.practice ? PRAC_NAME[pracSec_(rec.practice.sec)] + (rqOf_(rec.practice.sec) ? '' : ' ' + pracSpan_(rec.practice))
       : rec.lc ? '리스닝 ' + rec.lc.title + (rec.module != null ? ' M' + (rec.module + 1) : '') + (rec.secs ? ' (' + rec.secs.map(s => LC_TYPE_NAME[s]).join(' · ') + ')' : '')
       : 'TEST ' + rec.testId + (rec.module != null ? ' M' + (rec.module + 1) : '') + (rec.secs ? ' (' + rec.secs.map(s => RC_SEC_NAME[s]).join(' · ') + ')' : '');
     const where = x => (x.kind === 'sl' || x.kind === 'si' ? (x.kind === 'sl' ? '따라 말하기 ' : '인터뷰 ') + (x.sn != null ? 'T' + x.t + '-' + x.sn : x.n)
-      : x.kind === 'v' || x.kind === 'p' ? (x.kind === 'v' ? '단어 ' : '구문 ') + x.n : x.t != null && isTpo_(x.t) ? 'TPO' + x.t % 1000 + '-' + x.n : (x.t != null ? 'T' + x.t + ' ' : '') + 'M' + (x.mi + 1) + '-' + x.n);
+      : x.kind === 'v' || x.kind === 'p' ? (x.kind === 'v' ? '단어 ' : '구문 ') + x.n : typeof x.t === 'string' ? x.t.replace(/^new-/, 'NEW ').replace(/^tpo-/, 'TPO ') + ' M' + (x.mi + 1) + '-' + x.n  // 리스닝 유형 연습 (회차 ID)
+      : x.t != null && isTpo_(x.t) ? (['', '', 'DL ', 'AC '][Math.floor(x.t / 1000)] || '') + 'TPO' + x.t % 1000 + '-' + x.n : (x.t != null ? 'T' + x.t + ' ' : '') + 'M' + (x.mi + 1) + '-' + x.n);
     const wrong = rec.rows.filter(x => !x.ok || (x.kind === 'sl' && lnrWrong_(x)));
     const sheet = sheet_(SH.results);
     // 기간·반 열은 나중에 생겼다. 예전에 만든 시트면 머리글을 채운다.
@@ -1627,11 +1861,11 @@ function appendResult_(rec) {
     ]);
   }
 }
-// 유형별 [맞은 수, 문항 수]: 리딩 '0w' '0r' '1w' '1r', 모아 풀기 'w'(빈칸) 'd'(Daily Life) 'a'(Academic) 's'(동의어), 리스닝 'resp' 'conv' 'ann' 'talk', 구문단어 'vw'(단어) 'vp'(구문)
+// 유형별 [맞은 수, 문항 수]: 리딩 '0w' '0r' '1w' '1r', 모아 풀기 'w'(빈칸) 'd'(Daily Life) 'a'(Academic) 's'(동의어) 'q'(리딩 유형 연습), 리스닝 'resp' 'conv' 'ann' 'talk', 구문단어 'vw'(단어) 'vp'(구문)
 // practice: 모아 풀기 기록의 { from, to, sec } (아니면 null)
 function partsOf_(rows, practice) {
   const key = { response: 'resp', conversation: 'conv', announcement: 'ann', talk: 'talk' }, parts = {};
-  rows.forEach(x => { const k = x.kind === 'l' ? key[x.type] : x.kind === 'v' ? 'vw' : x.kind === 'p' ? 'vp' : x.kind === 'sl' || x.kind === 'si' ? x.kind : practice ? (x.kind === 'w' ? 'w' : practice.sec === 'academic' ? 'a' : practice.sec === 'syn' ? 's' : 'd') : x.mi + x.kind; if (!k) return;
+  rows.forEach(x => { const k = x.kind === 'l' ? key[x.type] : x.kind === 'v' ? 'vw' : x.kind === 'p' ? 'vp' : x.kind === 'sl' || x.kind === 'si' ? x.kind : practice ? (x.kind === 'w' ? 'w' : rqOf_(practice.sec) ? 'q' : practice.sec === 'academic' ? 'a' : practice.sec === 'syn' ? 's' : 'd') : x.mi + x.kind; if (!k) return;
     const p = parts[k] || (parts[k] = [0, 0]); p[1]++; if (x.ok) p[0]++; });
   return parts;
 }
@@ -1653,10 +1887,13 @@ function labelInfo_(label) {
   const s = String(label == null ? '' : label).trim(), out = { testId: null, module: null, practice: null, lc: null, secs: null, wr: null, voc: null, sp: null };
   let m;
   if (s === '라이팅 ' + WR_WRONG_TITLE + ' (재배열)') return Object.assign(out, { wr: { id: 0, title: WR_WRONG_TITLE, wrong: true }, secs: ['build'] });
+  // 재배열 유형 연습 "라이팅 유형 연습 · 관계사절 (재배열)": 틀린 문제 다시 풀기처럼 여러 회차 문항 (유형은 상세 칸 wr.bs)
+  if ((m = s.match(/^라이팅 (유형 연습 · .+) \(재배열\)$/))) return Object.assign(out, { wr: { id: 0, title: m[1], wrong: true }, secs: ['build'] });
   if ((m = s.match(/^라이팅 (NEW TOEFL 3 TEST (\d+))( \(재배열\))?$/))) return Object.assign(out, { wr: { id: +m[2], title: m[1] }, secs: m[3] ? ['build'] : null });
   if ((m = s.match(/^구문단어 (\d+) · (.+)$/))) return Object.assign(out, { voc: { id: +m[1], title: m[2] } });
   if (s === '스피킹 ' + SP_WRONG_TITLE + ' (Listen and Repeat)') return Object.assign(out, { sp: { id: 0, title: SP_WRONG_TITLE, wrong: true }, secs: ['lnr'] });
   if ((m = s.match(/^스피킹 (NEW TOEFL 3 TEST (\d+))(?: \((Listen and Repeat|Take an Interview)\))?$/))) return Object.assign(out, { sp: { id: +m[2], title: m[1] }, secs: m[3] ? [m[3] === 'Listen and Repeat' ? 'lnr' : 'iv'] : null });
+  if (s.indexOf('리딩 유형 연습 · ') === 0) { const sec = Object.keys(PRAC_NAME).find(k => PRAC_NAME[k] === s); if (sec) return Object.assign(out, { practice: { sec } }); }
   if ((m = s.match(/^(빈칸|Daily Life|Academic|동의어) (TEST|TPO) (\d+)(?:-(\d+))?$/))) {
     const sec = Object.keys(PRAC_NAME).find(k => PRAC_NAME[k] === m[1]), base = m[2] === 'TPO' ? TPO_BASE[sec] || 0 : 0;
     return Object.assign(out, { practice: Object.assign({ from: base + +m[3], to: base + +(m[4] || m[3]) }, sec === 'words' ? {} : { sec }) });
@@ -1665,6 +1902,8 @@ function labelInfo_(label) {
     const secs = m[3] ? m[3].split(' · ').map(x => Object.keys(RC_SEC_NAME).find(k => RC_SEC_NAME[k] === x)).filter(Boolean) : [];
     return Object.assign(out, { testId: +m[1], module: m[2] ? m[2] - 1 : null, secs: secs.length ? secs : null });
   }
+  // 리스닝 유형 연습 "리스닝 유형 연습 · 추론·예측" (이름이 바뀌어도 기록은 보이게 유형을 못 찾아도 mix로)
+  if ((m = s.match(/^리스닝 (유형 연습 · (.+))$/))) return Object.assign(out, { lc: { id: 'mix', title: m[1], mix: Object.keys(LQ_NAME).find(k => LQ_NAME[k] === m[2]) || '' } });
   if ((m = s.match(/^리스닝 (.+? TEST \d+)(?: M([12]))?(?: \((.+)\))?$/))) {
     // 이름을 NEW TOEFL 3으로 바꾸기 전에는 새 문제집 회차 제목이 "새 TEST 1"이었다
     const title = m[1], names = [[LC_SET_NAME.new, 'new'], [LC_SET_NAME.tpo, 'tpo'], ['새', 'new']];
@@ -1683,6 +1922,7 @@ function recOpen_(info, open) {
   if (info.voc) return vocOpen_(open, info.voc.id);
   if (info.sp) return info.sp.wrong || spOpen_(open, info.sp.id);  // 틀린 문제 다시 풀기는 줄마다 (myResult가 열린 회차 것만)
   if (info.testId != null) return !open.rc || open.rc.has(Number(info.testId));
+  if (info.lc && info.lc.id === 'mix') return true;  // 리스닝 유형 연습은 모아 풀기처럼 (문항은 myResult가 열린 회차 것만)
   if (info.lc && /^(new|tpo)-\d+$/.test(info.lc.id || '')) {
     const p = info.lc.id.split('-'), s = p[0] === 'new' ? open.lcNew : open.lcTpo;
     return !!s && s.has(Number(p[1]));
