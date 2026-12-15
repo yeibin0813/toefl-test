@@ -33,8 +33,8 @@ function viewVocExam() {
     let last = null;
     return `<section class="stack"><h3 class="rvmod">${name} <span class="note">${list.length}개</span></h3><ul class="vlist sheet">${list.map(x => {
       const k = kind + '-' + x.n, hd = x.h !== last && v.heads[x.h] ? `<li class="vhead">${esc(v.heads[x.h])}</li>` : ''; last = x.h;
-      return hd + `<li class="vrow vq"><span class="num vn">${x.n}.</span><label class="vko" for="vi${k}">${esc(x.ko)}</label>
-        <input class="vin" id="vi${k}" data-vk="${k}" value="${esc(e.answers[k] || '')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next"></li>`; }).join('')}</ul></section>`;
+      return hd + `<li class="vrow vq"><span class="num vn">${esc(x.n)}.</span><label class="vko" for="vi${esc(k)}">${esc(x.ko)}</label>
+        <input class="vin" id="vi${esc(k)}" data-vk="${esc(k)}" value="${esc(e.answers[k] || '')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next"></li>`; }).join('')}</ul></section>`;
   };
   const submit = e.ask ? `<span class="note">${left ? `아직 <b>${left}개</b>를 쓰지 않았어요. ` : ''}제출하면 고칠 수 없어요.</span><button class="btn" data-act="vocAsk" data-v="">계속 쓰기</button><button class="btn primary" data-act="vocSubmit">제출</button>`
     : `<button class="btn primary" data-act="vocAsk" data-v="1">제출하기</button>`;

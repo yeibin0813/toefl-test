@@ -7,7 +7,7 @@
 <title>NEW TOEFL 모의고사</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
 <div id="app"></div>
@@ -16,11 +16,12 @@
 <script src="config.js"></script>
 <script src="api.js"></script>
 <script src="review.js?v=37"></script>
-<script src="listening.js?v=2"></script>
+<script src="listening.js?v=3"></script>
 <script src="wrong.js?v=35"></script>
-<script src="writing.js?v=4"></script>
-<script src="voc.js"></script>
+<script src="writing.js?v=5"></script>
+<script src="voc.js?v=2"></script>
 <script src="speaking.js?v=30"></script>
+<script src="draft.js?v=1"></script>
 <script>
 const LS = 'toefl-rq2';
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(LS + k)); } catch (e) { return null; } };
@@ -36,12 +37,12 @@ const PART_LABEL = { '0w': 'M1 Complete the Words', '0r': 'M1 Reading', '1w': 'M
 // S.exam: { test, showAnswers, mod, set, answers, startedAt, limit(분, 0이면 제한 없음), endsAt(제한 없으면 null), used }
 //   모아 풀기면 kind: 'words', from, to, sec(빈칸 'words' · Daily Life 'daily' · Academic 'academic' · 동의어 'syn', 예전 기록은 없음 = 빈칸)가 붙고,
 //   test는 그 섹션 지문만 담은 모듈 하나짜리다. 지문마다 kp("회차-모듈")가 있어 답 키가 "7-0-3"처럼 회차끼리 겹치지 않는다.
-//   리스닝 시험이면 kind: 'lc' (listening.js 참고)
+//   리스닝 시험이면 kind: 'lc' (listening.js 참고). 중간 저장한 적이 있으면 draft (draft.js 참고)
 // S.mine: 내 기록 (서버에서 같은 반·이름으로 찾은 것) { status: 'loading' | 'ok' | 'err', list, added(이번에 새로 낸 것), err, more }
 // S.review: 기록 하나 다시 보기 { id, back('home' | 'result'), status, r, showAnswers, content, onlyWrong, err }
 const S = { screen: 'home', name: lsGet(':name') || '', code: lsGet(':code') || '', period: lsGet(':period') || '', cls: lsGet(':cls') || '',
   tab: lsGet(':tab') || 'rc', entered: false, tests: [], lcTests: [], wrTests: [], wrKeys: [], vocSets: [], spTests: [], wrKey: null, pick: null, lcPick: null, exam: lsGet(':exam'), result: null, modal: null, busy: '', err: '',
-  mine: null, review: null };
+  mine: null, review: null, drafts: null };
 // 딕테이션과 같은 반 목록: 기간 → 반 그룹 → 반. 반 값은 "주니어 화목 U반"처럼 그룹 이름을 붙여 저장한다.
 const PERS = typeof PERIODS !== 'undefined' && Array.isArray(PERIODS) ? PERIODS : null;
 function periodNow() {
@@ -62,7 +63,7 @@ const tpoSaved = () => { const o = WR.tpo || (WR.tpo = {}); return o[pracSec()] 
 const setPracLim = (sec, v) => { if (sec === 'words') WR.lim = v; else (WR.lims = WR.lims || {})[sec] = v; lsSet(':wr', WR); };
 // 다 풀고 보내는 중에 끊겼던 답안은 다시 보내는 화면부터 (시험 화면으로 돌아가지 않는다)
 if (S.exam && S.exam.done) { S.screen = 'result'; S.result = { pending: S.exam, status: 'fail', err: '지난번에 답안을 다 보내지 못했어요.' }; }
-else if (S.exam && (S.exam.limit != null || S.exam.kind === 'lc')) S.screen = 'exam'; else if (S.exam) { S.exam = null; lsSet(':exam', null); }
+else if (S.exam && (S.exam.limit != null || S.exam.kind === 'lc' || S.exam.kind === 'wr')) S.screen = 'exam'; else if (S.exam) { S.exam = null; lsSet(':exam', null); }
 // 새로 들어올 때는 이번 달 기간부터 (지난달에 저장된 기간으로 기록이 쌓이지 않게). 이어 푸는 시험·다시 보내는 답안은 저장된 기간 그대로.
 if (S.screen === 'home') S.period = '';
 const limitOf = (id, mi, m) => (LIM[id + '-' + mi] != null ? LIM[id + '-' + mi] : m.minutes);
@@ -118,11 +119,12 @@ async function enter() {
 /* ---------- 내 기록 ---------- */
 // 서버에서 같은 반·이름의 기록을 받는다. 받는 동안 새로 낸 기록(added)은 받은 목록 앞에 붙인다.
 async function loadMine() {
-  const cur = S.mine = { status: 'loading', list: null, added: (S.mine && S.mine.added) || [], more: false };
+  const cur = S.mine = { status: 'loading', list: null, added: (S.mine && S.mine.added) || [], more: false }, dv = DR.v;
   const shows = () => ['home', 'pick', 'lcpick'].includes(S.screen);
   try {
     const j = await api('myResults', me());
     if (S.mine !== cur) return;  // 그사이 반·이름을 바꿨다
+    if (DR.v === dv) S.drafts = j.drafts || [];  // 중간 저장 목록 (받는 사이에 저장·지우기를 했으면 그때 받은 목록이 더 새것)
     const ids = new Set(j.results.map(a => a.id));
     cur.list = cur.added.filter(a => !ids.has(a.id)).concat(j.results.map(a => Object.assign(a, { mod: a.practice ? 'w' : a.module })));
     cur.capped = j.results.length >= 300; cur.status = 'ok';
@@ -207,6 +209,7 @@ async function finish() {
   // 다 풀었다는 표시와 응시 ID를 먼저 저장한다. 같은 응시 ID로 다시 보내면 서버가 두 번 기록하지 않는다.
   if (!e.attempt) e.attempt = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   e.done = true; persist();
+  S.modal = null;  // 시간이 다 돼 자동으로 낼 때 열려 있던 중간 저장 창도 닫는다
   S.result = { pending: e, status: 'saving' }; S.screen = 'result'; render(); window.scrollTo(0, 0);
   const words = e.kind === 'words', lc = e.kind === 'lc', wr = e.kind === 'wr', voc = e.kind === 'voc', sp = e.kind === 'sp';
   const recs = sp ? await spRecsB64() : null, wav = sp && e.pa ? await spWavs() : null;  // wav: 발음 평가용 (서버가 켜 두었을 때만)
@@ -219,13 +222,15 @@ async function finish() {
       e.sec === 'syn' ? { keys: e.test.modules[0].sets.flatMap(s => keysOfSet(0, s)), order: Object.fromEntries((e.test.modules[0].sets[0].items || []).filter(it => it.o).map(it => [it.k, it.o.map(i => LET[i]).join('')])) }
         : isRq(e) ? { keys: e.test.modules[0].sets.flatMap(s => keysOfSet(0, s)) } : {})  // 리딩 유형 연습도 받은 문항만 채점
     : lc && e.test.mix ? { code: S.code.trim(), mix: e.test.mix, keys: e.test.modules[0].items.flatMap(it => it.questions.map(q => lcKey(e, it, q))), answers: e.answers, used: e.used, startedAt: e.startedAt }
-    : { code: S.code.trim(), id: e.test.id, module: e.both ? 'both' : e.mod, limit: e.limit, answers: e.answers, used: e.used, startedAt: e.startedAt }, who, { attempt: e.attempt }, e.secs ? { secs: e.secs } : {});
+    : { code: S.code.trim(), id: e.test.id, module: e.both ? 'both' : e.mod, limit: e.limit, answers: e.answers, used: e.used, startedAt: e.startedAt }, who, { attempt: e.attempt }, e.secs ? { secs: e.secs } : {},
+    e.draft ? { draft: e.draft } : {});  // 중간 저장했던 시험이면 서버가 그 저장을 지운다
   let j = null, err = '';
   for (let i = 0; i < 3 && !j; i++) {
     try { j = await api(sp ? 'submitSpeaking' : voc ? 'submitVoc' : wr ? 'submitWriting' : words ? 'submitWords' : lc ? 'submitListening' : 'submit', body); } catch (x) { err = x.message; await new Promise(r => setTimeout(r, 1500)); }
   }
   if (j) {
     S.exam = null; lsSet(':exam', null);
+    if (e.draft && S.drafts) { S.drafts = S.drafts.filter(d => d.id !== e.draft); DR.v++; }
     // 같은 회차의 다른 모듈을 바로 풀 수 있게
     S.pick = words || lc || wr || voc || sp ? null : { test: e.test.src || e.test, showAnswers: e.showAnswers };
     S.lcPick = lc && !e.test.mix ? { test: e.test.src || e.test, showAnswers: e.showAnswers } : null;
@@ -244,7 +249,7 @@ async function finish() {
 
 /* ---------- 타이머 (제한이 있으면 남은 시간, 없으면 지난 시간) ---------- */
 setInterval(() => {
-  if (S.screen !== 'exam' || !S.exam) return;
+  if (S.screen !== 'exam' || !S.exam || DR.saving) return;  // 중간 저장하는 동안은 시간이 가지 않는다
   if (S.exam.kind === 'lc') { lcTick(); return; }
   if (S.exam.kind === 'wr') { wrTick(); return; }
   if (S.exam.kind === 'sp') { spTick(); return; }
@@ -265,13 +270,14 @@ function topBar() {
   else if (S.screen === 'exam' && S.exam && S.exam.kind === 'sp') mid = spTopBar();
   else if (S.screen === 'exam' && S.exam) {
     const e = S.exam, m = e.test.modules[e.mod];
-    mid = `${isRq(e) ? '' : `<span class="chip num">${e.kind === 'words' && isTpo(e.from) ? pracSpan(e) : `TEST ${esc(e.test.id)}`}</span>`}<span class="chip">${m.name}</span><span class="spacer"></span>` +
+    mid = `${isRq(e) ? '' : `<span class="chip num">${e.kind === 'words' && isTpo(e.from) ? pracSpan(e) : `TEST ${esc(e.test.id)}`}</span>`}<span class="chip">${esc(m.name)}</span><span class="spacer"></span>` +
       (e.endsAt ? `<span class="timer num" id="timer" aria-label="남은 시간">${fmtTime((e.endsAt - Date.now()) / 1000)}</span>`
         : `<span class="timer num up" id="timer" aria-label="지난 시간" title="제한 시간 없음">${fmtTime((Date.now() - e.startedAt) / 1000)}</span>`);
   } else {
     mid = `<span class="spacer"></span>` + (S.name && S.entered ? `<span class="chip">${esc(S.cls ? S.cls + ' · ' + S.name : S.name)}</span>` : '') +
       (S.screen !== 'home' ? `<button class="link" data-act="home">처음으로</button>` : '');
   }
+  if (S.screen === 'exam' && S.exam) mid += drBtn();
   return `<header class="bar"><div class="wrap"><span class="brand">NEW TOEFL<small>모의고사</small></span>${mid}</div></header>`;
 }
 
@@ -308,6 +314,7 @@ function viewHome() {
         : lcTab ? '회차를 고른 뒤 Module 1과 Module 2 중 하나를 골라 풀어요. 음원은 한 번만 나오고, 문제는 하나씩 정해진 시간 안에 풀어요. 끝나면 점수가 선생님께 자동으로 전달돼요.'
         : '회차를 고른 뒤 Module 1과 Module 2 중 하나를 골라 풀어요. 「모아 풀기」로 여러 회차의 빈칸 · Daily Life · Academic 지문이나 동의어 문제만 모아 풀 수도 있어요. 빈칸 문제는 빠진 글자만 입력하세요. 끝나면 점수가 선생님께 자동으로 전달돼요.'}</p></section>
     ${S.exam && S.exam.done ? `<div class="banner warn">보내지 못한 답안이 있어요. 다른 시험을 시작하면 그 답안은 사라져요. <button class="btn small" data-act="retry">다시 보내기</button></div>` : ''}
+    ${viewDrafts()}
     <div class="tabs" role="tablist">${[['rc', '리딩'], ['lc', '리스닝'], ['wr', '라이팅'], ['sp', '스피킹'], ['voc', '단어']].map(([k, l]) => `<button class="tab${tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}" role="tab" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
     ${S.err ? `<div class="banner bad">${esc(S.err)}</div>` : ''}
     ${tab === 'sp' ? viewSpList() : tab === 'voc' ? viewVocList() : tab === 'wr' ? viewWrList() : lcTab ? viewLcList() : `${S.tests.length || (S.tpo || []).length ? viewWordsCard() : ''}
@@ -348,7 +355,7 @@ function renderPassage(set, mi, q) {
   const html = set.passage.split(/\n\n/).map(p => {
     let h = esc(p).replace(/\n/g, '<br>');
     h = q.insert ? h.replace(/■/g, () => { const L = LET[i++], k = keyPre(mi, set) + '-' + q.n;
-      return `<button class="ins${S.exam.answers[k] === L ? ' on' : ''}" data-act="pick" data-k="${k}" data-v="${L}" aria-label="위치 ${L}">■ ${L}</button>`; })
+      return `<button class="ins${S.exam.answers[k] === L ? ' on' : ''}" data-act="pick" data-k="${esc(k)}" data-v="${L}" aria-label="위치 ${L}">■ ${L}</button>`; })
       : h.replace(/ ?■ ?/g, ' ').replace(/ {2,}/g, ' ').trim();
     return `<p>${h}</p>`;
   }).join('');
@@ -358,13 +365,13 @@ function renderQuestion(set, mi, q) {
   const k = keyPre(mi, set) + '-' + q.n, cur = S.exam.answers[k], choices = q.insert ? LET.map(L => `위치 ■ ${L}`) : q.c;
   return `<div class="sheet qs"><fieldset><legend><span class="num">${q.n}.</span>${q.insert ? '다음 문장이 들어갈 가장 알맞은 위치를 고르세요.' : esc(q.q)}</legend>
     ${q.insert ? `<div class="insert-sent">${esc(q.insert)}</div>` : ''}
-    ${choices.map((c, ci) => `<label class="opt"><input type="radio" name="q${k}" data-k="${k}" value="${LET[ci]}"${cur === LET[ci] ? ' checked' : ''}><b>(${LET[ci]})</b><span>${esc(c)}</span></label>`).join('')}</fieldset></div>`;
+    ${choices.map((c, ci) => `<label class="opt"><input type="radio" name="q${esc(k)}" data-k="${esc(k)}" value="${LET[ci]}"${cur === LET[ci] ? ' checked' : ''}><b>(${LET[ci]})</b><span>${esc(c)}</span></label>`).join('')}</fieldset></div>`;
 }
 function renderWords(set, mi) {
   let i = 0;
   // 앞 글자와 빈칸이 줄바꿈으로 떨어지지 않게 한 단어로 묶는다 ("popul" + 빈칸)
   const html = esc(set.text).replace(/(\S*?)\[(\d+)\]/g, (a, pre, len) => { const n = set.start + i++, k = keyPre(mi, set) + '-' + n;
-    return `<span class="wd">${pre}<input class="blank" id="b${k}" data-k="${k}" data-len="${len}" maxlength="${len}" style="--n:${len}" value="${esc(S.exam.answers[k] || '')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="빈칸 ${n}, ${len}글자"></span>`; });
+    return `<span class="wd">${pre}<input class="blank" id="b${esc(k)}" data-k="${esc(k)}" data-len="${esc(len)}" maxlength="${esc(len)}" style="--n:${esc(len)}" value="${esc(S.exam.answers[k] || '')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="빈칸 ${n}, ${len}글자"></span>`; });
   return `<div class="sheet words">${html}</div>`;
 }
 // 모아 풀기: 섹션(빈칸 · Daily Life · Academic · 동의어), 회차 범위(동의어는 모든 회차), 제한 시간(기본 0 = 제한 없음)을 고른다.
@@ -415,7 +422,7 @@ function viewExam() {
   const dots = pages.map((pg, i) => { const done = keysOfPage(e.mod, pg).every(k => (e.answers[k] || '').trim());
     const label = e.kind === 'words' ? `${i + 1}` : pg.q ? `${pg.q.n}` : rangeOf(pg.s);
     const full = e.kind === 'words' ? `${setName(pg.s)} ${pg.q ? `Question ${pg.q.n}` : rangeOf(pg.s).replace(/^(?:DL |AC )?(T|TPO)\d+ /, '')}` : `문제 ${label}`;
-    return `<button class="dot${done ? ' done' : ''}${i === pi ? ' cur' : ''}" data-act="go" data-i="${i}" aria-label="${full}" title="${full}">${label}</button>`; }).join('');
+    return `<button class="dot${done ? ' done' : ''}${i === pi ? ' cur' : ''}" data-act="go" data-i="${i}" aria-label="${esc(full)}" title="${esc(full)}">${esc(label)}</button>`; }).join('');
   const body = set.type === 'words' ? renderWords(set, e.mod) : `<div class="split">${renderPassage(set, e.mod, p.q)}${renderQuestion(set, e.mod, p.q)}</div>`;
   const keys = m.sets.flatMap(s => keysOfSet(e.mod, s)), total = keys.length, pk = keysOfPage(e.mod, p), pos = k => keys.indexOf(k) + 1;
   // 모아 풀기의 리딩은 원래 문항 번호와 함께 이번에 푸는 문항 중 몇 번째인지 보여 준다
@@ -425,7 +432,7 @@ function viewExam() {
   return `<div class="qhead"><h2>${set.type === 'words' ? 'Fill in the missing letters in the paragraph' : esc(set.kind)}</h2><span class="note num">${where}</span></div>
     ${body}
     <div class="navrow"><button class="btn" data-act="go" data-i="${pi - 1}"${pi === 0 ? ' disabled' : ''}>이전</button><div class="dots">${dots}</div>
-      ${last ? `<button class="btn primary" data-act="askSubmit">${m.name} 제출</button>` : `<button class="btn primary" data-act="go" data-i="${pi + 1}">다음</button>`}</div>`;
+      ${last ? `<button class="btn primary" data-act="askSubmit">${esc(m.name)} 제출</button>` : `<button class="btn primary" data-act="go" data-i="${pi + 1}">다음</button>`}</div>`;
 }
 
 // 동의어 모아 풀기: 지문 없이 단어와 보기 넷만, 한 장에 모두
@@ -519,8 +526,9 @@ function viewReview() {
 }
 function viewModal() {
   const md = S.modal; if (!md) return '';
+  if (md.kind === 'draft') return viewDraftModal();
   if (md.kind === 'submit') { const n = unanswered(), m = S.exam.test.modules[S.exam.mod];
-    return `<div class="modal" role="dialog" aria-modal="true"><div class="box"><h3>${m.name} 답안을 제출할까요?</h3>
+    return `<div class="modal" role="dialog" aria-modal="true"><div class="box"><h3>${esc(m.name)} 답안을 제출할까요?</h3>
       <p class="note" style="margin:0">${n ? `아직 <b>${n}문제</b>를 풀지 않았어요. ` : ''}제출하면 이 답안으로 다시 돌아올 수 없어요.</p>
       <div class="row"><button class="btn" data-act="closeModal">계속 풀기</button><button class="btn primary" data-act="submit">제출</button></div></div></div>`; }
   return '';
@@ -530,7 +538,8 @@ function render() {
   const view = S.screen === 'exam' && S.exam ? viewExam() : S.screen === 'result' && S.result ? viewResult() : S.screen === 'pick' && S.pick ? viewPick()
     : S.screen === 'lcpick' && S.lcPick ? viewLcPick() : S.screen === 'review' && S.review ? viewReview() : S.screen === 'wrong' && W ? viewWrong()
     : S.screen === 'wrkey' && S.wrKey ? viewWrKey() : viewHome();
-  app.innerHTML = topBar() + `<main class="wrap">${view}</main>` + viewModal();
+  const modal = viewModal();  // 창이 떠 있으면 뒤 화면은 키보드로도 못 건드린다
+  app.innerHTML = topBar() + `<main class="wrap"${modal ? ' inert' : ''}>${view}</main>` + modal;
   spAfterRender();
   document.body.classList.toggle('exam-on', S.screen === 'exam' && !!S.exam);
   document.body.classList.toggle('review-on', (S.screen === 'review' && !!S.review) || (S.screen === 'wrong' && !!W) || (S.screen === 'wrkey' && !!S.wrKey));
@@ -558,7 +567,7 @@ document.addEventListener('click', ev => {
   else if (act === 'pick') { S.exam.answers[b.dataset.k] = b.dataset.v; persist(); render(); }
   else if (act === 'pickAgain') { S.screen = 'pick'; S.result = null; S.err = ''; render(); window.scrollTo(0, 0); }
   else if (act === 'home') { rvRelease(); if (S.screen === 'result' && S.result && S.result.r && S.mineSub && S.mineSub !== 'all') S.mineSub = subjOf(S.result.r); S.screen = 'home'; S.result = null; S.pick = null; S.lcPick = null; S.review = null; S.err = ''; render(); }
-  else if (act === 'changeWho') { S.entered = false; S.tests = []; S.lcTests = []; S.wrTests = []; S.wrKeys = []; S.vocSets = []; S.spTests = []; S.pick = null; S.lcPick = null; S.mine = null; S.err = ''; render(); }
+  else if (act === 'changeWho') { S.entered = false; S.tests = []; S.lcTests = []; S.wrTests = []; S.wrKeys = []; S.vocSets = []; S.spTests = []; S.pick = null; S.lcPick = null; S.mine = null; S.drafts = null; S.err = ''; render(); }
   else if (act === 'review') openReview(b.dataset.id, b.dataset.back || 'home');
   else if (act === 'reviewRetry' && S.review) openReview(S.review.id, S.review.back);
   else if (act === 'reviewBack') closeReview();
@@ -600,7 +609,7 @@ document.addEventListener('change', ev => {
   const el = ev.target;
   if (el.type === 'radio' && el.dataset.k) {
     S.exam.answers[el.dataset.k] = el.value; persist();
-    document.querySelectorAll(`button.ins[data-k="${el.dataset.k}"]`).forEach(x => x.classList.toggle('on', x.dataset.v === el.value));
+    document.querySelectorAll(`button.ins[data-k="${CSS.escape(el.dataset.k)}"]`).forEach(x => x.classList.toggle('on', x.dataset.v === el.value));
     updateDots();
   } else if (el.id === 'onlyWrong') { S.result.onlyWrong = el.checked; render(); }
   else if (el.id === 'rvOnlyWrong' && S.review) { S.review.onlyWrong = el.checked; render(); }
@@ -624,7 +633,7 @@ function updateDots() {
   const pages = pagesOf(m);
   document.querySelectorAll('.dot').forEach((d, i) => { const p = pages[i]; if (p) d.classList.toggle('done', keysOfPage(S.exam.mod, p).every(k => (S.exam.answers[k] || '').trim())); });
 }
-render();
+try { render(); } catch (x) { S.exam = null; lsSet(':exam', null); S.screen = 'home'; S.modal = null; render(); }
 </script>
 </body>
 </html>

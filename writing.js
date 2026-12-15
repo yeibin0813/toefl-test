@@ -52,7 +52,7 @@ async function startWr(id, only, wrong, bs) {
 function wrNextPart() {
   const e = S.exam; if (!e || e.kind !== 'wr' || e.done) return;
   const now = Date.now();
-  e.used[e.part] = Math.round((now - e.partStart) / 1000); e.ask = false;
+  e.used[e.part] = Math.round((Math.min(now, e.partEnds) - e.partStart) / 1000); e.ask = false;  // 창을 닫아 둔 동안은 세지 않는다
   if (e.part >= wrLast(e)) { persist(); finish(); return; }
   e.part++; e.item = 0; e.partStart = now; e.partEnds = now + WR_PARTS[e.part][1] * 1000;
   persist(); render(); window.scrollTo(0, 0);
@@ -91,7 +91,7 @@ function viewWrExam() {
         : `<button class="wrslot" data-act="wrUnpick" data-i="${i}" data-slot="${i}" aria-label="빈칸 ${i + 1}: ${esc(b.bank[v])} (누르면 빼기)">${esc(b.bank[v])}</button>${esc(x.end)}`;
     }).join(' ');
     const dots = t.build.map((x, i) => { const p = e.pick[x.n] || []; const full = p.length && p.filter(v => v != null).length === x.slots.filter(s => s.w == null).length;
-      return `<button class="dot${full ? ' done' : ''}${i === e.item ? ' cur' : ''}" data-act="wrItem" data-i="${i}">${x.n}</button>`; }).join('');
+      return `<button class="dot${full ? ' done' : ''}${i === e.item ? ' cur' : ''}" data-act="wrItem" data-i="${i}">${esc(x.n)}</button>`; }).join('');
     return `<div class="stack">${head}
       <p class="note" style="margin:0">Make an appropriate sentence. 아래 조각을 끌어서 빈칸에 놓으세요. 채운 조각은 다른 빈칸으로 끌어 자리를 바꾸거나, 아래로 끌어 빼요. 눌러서 채우고 빼도 돼요. 쓰지 않는 조각도 있어요.</p>
       <div class="sheet stack wrbuild"><div class="wrctx"><span class="who">A</span><p>${esc(b.ctx)}</p></div>

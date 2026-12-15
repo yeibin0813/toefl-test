@@ -321,7 +321,7 @@ function lcTopBar() {
   const waiting = e.step < 0 || e.resumed || !LC.clips;  // 안내·음원 준비·이어서 풀기 화면에서는 시간이 가지 않는다
   const timer = !waiting && e.phase === 'answer' && e.qEndsAt ? `<span class="timer num" id="timer" aria-label="남은 시간">${fmtTime(Math.ceil((e.qEndsAt - Date.now()) / 1000))}</span>`
     : `<span class="timer num up" id="timer">${!waiting && e.phase === 'audio' ? '듣는 중' : '--:--'}</span>`;
-  return `<span class="chip">리스닝 ${esc(e.test.title)}</span>${e.test.mix ? '' : `<span class="chip">${m.name}${e.secs ? ' · ' + esc(lcSecNames(e.secs)) : ''}</span>`}<span class="spacer"></span>
+  return `<span class="chip">리스닝 ${esc(e.test.title)}</span>${e.test.mix ? '' : `<span class="chip">${esc(m.name)}${e.secs ? ' · ' + esc(lcSecNames(e.secs)) : ''}</span>`}<span class="spacer"></span>
     ${LC_VOL_OK ? `<label class="vol" title="소리 크기">🔊<input type="range" id="lcvol" min="0" max="1" step="0.05" value="${LC.vol}" aria-label="소리 크기"></label>` : ''}${timer}`;
 }
 function viewLcExam() {
@@ -332,7 +332,7 @@ function viewLcExam() {
   const where = (it, n, pos) => (mix ? `${esc(it.src)} · Question ${n} · ${pos}/${total}` : e.both ? `Module ${it.mi + 1} · Question ${n} · ${pos}/${total}` : e.secs ? `Question ${n} · ${pos}/${total}` : `Question ${n} of ${total}`);
   const intro = mix ? `여러 회차에서 고른 <b>${esc(m.name)}</b> 문제 <b>${total}문제</b>를 풀어요. 마지막에 틀렸던 문제를 먼저 골라 넣었어요.`
     : e.both ? `Module 1과 2에서 ${e.secs ? '고른 섹션 ' : ''}<b>${total}문제</b>를 이어서 풀어요.`
-    : e.secs ? `${m.name}에서 고른 섹션 <b>${total}문제</b>를 풀어요.` : `${m.name}은 <b>${total}문제</b>예요.`;
+    : e.secs ? `${esc(m.name)}에서 고른 섹션 <b>${total}문제</b>를 풀어요.` : `${esc(m.name)}은 <b>${total}문제</b>예요.`;
   // 안내 화면 (처음) 또는 새로고침 뒤 음원을 다시 받는 화면
   if (e.step < 0 || !LC.clips || e.resumed) {
     // 새로고침으로 멈춘 순간 그 문제에 남아 있던 시간을 적어 둔다 (이어서 풀 때 그만큼만 준다)
@@ -343,8 +343,8 @@ function viewLcExam() {
       : `<div class="lcbar"><div id="lcfill" style="width:${pct}%"></div></div>
          <div class="note num" id="lctxt">${LC.clips ? '음원 준비 완료' : `음원 준비 중 ${pct}% (${lcMB(LC.got)} / ${lcMB(LC.need)}MB)`}</div>`;
     return `<div class="sheet stack lcintro">
-      <div class="eyebrow">Listening · ${m.name}</div>
-      <h2>${e.step < 0 ? (mix ? `리스닝 ${esc(e.test.title)}` : `${esc(e.test.title)} ${m.name}${part}`) : '이어서 풀기'}</h2>
+      <div class="eyebrow">Listening · ${esc(m.name)}</div>
+      <h2>${e.step < 0 ? (mix ? `리스닝 ${esc(e.test.title)}` : `${esc(e.test.title)} ${esc(m.name)}${part}`) : '이어서 풀기'}</h2>
       ${e.step < 0 ? `<p class="note" style="margin:0">${intro} The clock will show you how much time you have to complete each question. You WILL NOT be able to return to previous questions.</p>
       <ul class="note lcrules"><li>음원은 한 번만 나와요.</li><li>Best Response·Conversation·Announcement는 문제마다 20초, Academic Talk는 30초예요.</li><li>답을 고르면 Next로 넘어가요. 시간이 다 되면 저절로 넘어가요.</li></ul>`
         : `<p class="note" style="margin:0">페이지를 새로 열어서 음원을 다시 받아요. 듣던 음원은 다시 나오지 않고, 풀던 문제는 남아 있던 시간만큼 이어서 풀어요.</p>`}
@@ -359,7 +359,7 @@ function viewLcExam() {
     <div class="lcbar thin"><div id="lcplay" style="width:0%"></div></div>${blocked}</div>`;
   const options = q => { const k = lcKey(e, it, q), cur = e.answers[k];
     return `<div class="sheet qs"><fieldset><legend><span class="num">${q.n}.</span>${q.q ? esc(q.q) : '가장 알맞은 응답을 고르세요.'}</legend>
-      ${q.c.map((c, ci) => `<label class="opt"><input type="radio" name="lc${k}" data-lck="${k}" value="${LET[ci]}"${cur === LET[ci] ? ' checked' : ''}><b>(${LET[ci]})</b><span>${esc(c)}</span></label>`).join('')}</fieldset></div>
+      ${q.c.map((c, ci) => `<label class="opt"><input type="radio" name="lc${esc(k)}" data-lck="${esc(k)}" value="${LET[ci]}"${cur === LET[ci] ? ' checked' : ''}><b>(${LET[ci]})</b><span>${esc(c)}</span></label>`).join('')}</fieldset></div>
       <div class="navrow"><span class="note">답을 고르면 Next를 누를 수 있어요.</span><button class="btn primary" data-act="lcNext"${cur ? '' : ' disabled'}>Next</button></div>`; };
   if (st.t === 'resp') {
     return `<div class="qhead"><h2>Choose the best response.</h2><span class="note num">${where(it, st.q.n, st.pos)}</span></div>
