@@ -5,7 +5,7 @@
 // 입장 코드가 맞는 학생에게만 이 서버가 꺼내 보낸다.
 // 리스닝 해설(문항별 해설·해석과 묶음별 스크립트·해석)은 "리스닝해설" 시트에 회차마다 한 줄로 있고, 정답 공개일 때 다시 보기에서만 보낸다.
 
-const SH = { settings: '설정', tests: '문제', results: '결과', lc: '리스닝', lcx: '리스닝해설', wr: '라이팅', voc: '구문단어', sp: '스피킹', spdiag: '스피킹진단' };
+const SH = { settings: '설정', tests: '문제', results: '결과', lc: '리스닝', lcx: '리스닝해설', wr: '라이팅', voc: '구문단어', sp: '스피킹', spdiag: '스피킹진단', draft: '중간저장' };
 // 학생 스피킹 녹음을 두는 드라이브 폴더 (기록 하나당 파일 하나, 선생님 드라이브에만 있다)
 const SP_REC_FOLDER = '토플 스피킹 녹음';
 const LC_FOLDER = '토플 리스닝 음원';
@@ -100,6 +100,11 @@ const LET = ['A', 'B', 'C', 'D'];
 // 조각이 =, +, - 나 숫자·날짜처럼 보이면 시트가 바꿔 버리므로 조각마다 앞에 ~를 붙여 글자로 두고, 읽을 때 뗀다.
 const LCX_CHUNK = 45000, LCX_CELLS = 8;
 const LCX_HEADERS = ['ID', '해설 수'].concat(Array.from({ length: LCX_CELLS }, (_, i) => 'JSON ' + (i + 1)));
+// "중간저장" 시트: 학생이 시험 중에 「중간 저장」을 누른 시험 화면 상태 (문제·고른 답·남은 시간. 정답은 학생 화면에 없으니 여기에도 없다).
+// 한 줄에 하나, 리스닝해설처럼 4만 5천 자씩 나눠 JSON 1~20 칸에 ~를 붙여 둔다. 학생 한 명이 10개까지 두고, 그 시험을 내면 지운다
+// 중간 저장: JSON 칸 수, 학생 한 명당 개수, 앞 칸 수, 시트 전체 줄·글자 한도, 오래된 저장을 지우는 날 수
+const DRAFT_CELLS = 20, DRAFT_MAX = 10, DRAFT_HEAD = 8, DRAFT_ROWS = 1500, DRAFT_CHARS = 20000000, DRAFT_DAYS = 30;
+const DRAFT_HEADERS = ['ID', '저장 시각', '이름', '기간', '반', '시험', '진행', '크기'].concat(Array.from({ length: DRAFT_CELLS }, (_, i) => 'JSON ' + (i + 1)));
 
 function doGet() { return json_({ ok: true, message: '서버가 작동 중이에요.' }); }
 
@@ -110,6 +115,8 @@ function doPost(e) {
     const fn = API[req.action];
     if (!fn) return json_({ ok: false, error: '알 수 없는 요청: ' + req.action });
     const out = fn(req) || {};
+    // 중간 저장해 둔 시험을 냈으면 그 저장을 지운다 (처음 화면 「이어 풀기」에서 빠지게). 못 지워도 낸 답안은 그대로다
+    if (req.draft && /^submit/.test(req.action)) { try { const who = who_(req); withLock_(() => dropDraft_(who, req.draft)); } catch (err) {} }
     // 음원 묶음은 이미 JSON 글자라 다시 풀었다 묶지 않고 그대로 감싸 보낸다 (몇 MB라 시간이 아깝다)
     if (out.rawPack != null) return ContentService.createTextOutput('{"ok":true,"pack":' + out.rawPack + '}').setMimeType(ContentService.MimeType.JSON);
     return json_(Object.assign({ ok: true }, out));
@@ -355,8 +362,8 @@ const API = {
   // 지금 닫힌 회차의 기록은 점수를 돌려주지 않는다 (닫힌 회차에 답을 바꿔 내 보며 점수로 정답을 알아내지 못하게).
   myResults(r) {
     checkCode_(r.code);
-    const who = who_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, out = [];
-    if (n < 1) return { results: out };
+    const who = who_(r), sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, out = [], drafts = myDrafts_(who, draftRows_());
+    if (n < 1) return { results: out, drafts };
     const head = sheet.getRange(2, 1, n, 5).getValues(), tail = sheet.getRange(2, 14, n, 3).getValues(), open = openNow_(r);
     for (let i = 0; i < n; i++) {
       if (!tail[i][0] || !mine_(who, head[i][1], tail[i][2])) continue;
@@ -365,7 +372,52 @@ const API = {
     }
     // 선생님이 시트를 정렬해 두었을 수도 있어서 줄 순서 대신 제출 시각으로 줄 세운다
     out.sort((a, b) => b.finishedAt - a.finishedAt);
-    return { results: out.slice(0, 300) };
+    return { results: out.slice(0, 300), drafts };
+  },
+
+  // ---------- 중간 저장 ----------
+  // 시험 중 「중간 저장」: 시험 화면 상태(snap, JSON 글자)를 둔다. 같은 ID면 덮어쓴다 (이어 풀던 시험을 다시 저장할 때).
+  // 같은 반·이름으로 들어오면 다른 기기에서도 이어 푼다. 남은 시간은 학생 화면이 멈춰서 보낸다 (기기마다 시계가 달라도 되게 시각 대신 남은 ms)
+  saveDraft(r) {
+    checkCode_(r.code);
+    const who = who_(r), id = draftId_(r.draft), snap = String(r.snap || '');
+    if (snap.length > LCX_CHUNK * DRAFT_CELLS) throw new Error('푼 범위가 너무 커서 저장할 수 없어요. 범위를 줄여 풀어 주세요.');
+    let x = null; try { x = JSON.parse(snap); } catch (e) {}
+    if (!x || typeof x !== 'object' || Array.isArray(x) || [undefined, 'words', 'lc', 'wr', 'voc'].indexOf(x.kind) < 0 || !(x.test || x.set)) throw new Error('저장할 시험이 없어요.');
+    if (!draftSafe_(x)) throw new Error('저장할 수 없는 글자가 있어요. 화면을 새로 고친 뒤 다시 저장해 주세요.');
+    const line = [id, new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), clip_(r.label, 100), clip_(r.info, 100), snap.length]
+      .concat(Array.from({ length: DRAFT_CELLS }, (_, i) => snap.slice(i * LCX_CHUNK, (i + 1) * LCX_CHUNK)).map(c => (c ? '~' + c : '')));
+    return withLock_(() => {
+      const sheet = sheet_(SH.draft), old = Date.now() - DRAFT_DAYS * 864e5;
+      dropRows_(sheet, draftRows_(sheet).filter(d => d.at < old));  // 한 달 넘게 안 푼 저장은 지운다
+      const rows = draftRows_(sheet), at = rows.find(d => d.id === id);
+      if (at && !draftMine_(who, at)) throw new Error('저장하지 못했어요. 화면을 새로 고친 뒤 다시 저장해 주세요.');
+      // 10개가 차 있으면 목록을 돌려준다 (시험 화면에서 하나를 지우고 다시 저장하게)
+      if (!at && rows.filter(d => draftMine_(who, d)).length >= DRAFT_MAX) return { full: DRAFT_MAX, drafts: myDrafts_(who, rows) };
+      const used = rows.reduce((n, d) => n + (d === at ? 0 : d.size), snap.length);
+      if ((!at && rows.length >= DRAFT_ROWS) || used > DRAFT_CHARS) throw new Error('중간 저장 자리가 다 찼어요. 선생님께 알려 주세요.');
+      if (at) sheet.getRange(at.row, 1, 1, line.length).setValues([line]); else sheet.appendRow(line);  // appendRow는 시트 줄이 모자라면 늘린다
+      return { drafts: myDrafts_(who, draftRows_(sheet)) };
+    });
+  },
+  // 저장해 둔 시험 하나 (내 것이고, 그 시험의 회차가 지금도 열려 있을 때만. 닫힌 회차 문제는 다시 보내지 않는다)
+  getDraft(r) {
+    checkCode_(r.code);
+    const who = who_(r), id = draftId_(r.draft), d = draftRows_().find(x => x.id === id && draftMine_(who, x));
+    if (!d) throw new Error('저장한 시험을 찾을 수 없어요. 이미 냈거나 지웠을 수 있어요.');
+    // 줄 전체를 한 번에 읽어 ID·반·이름을 다시 본다 (그 사이 위 줄이 지워져 줄이 밀렸으면 다른 학생 것을 읽게 된다)
+    const v = sheet_(SH.draft).getRange(d.row, 1, 1, DRAFT_HEAD + DRAFT_CELLS).getValues()[0];
+    if (String(v[0]) !== id || !draftMine_(who, { name: v[2], cls: v[4] })) throw new Error('잠시 후 다시 눌러 주세요.');
+    let snap = null;
+    try { snap = JSON.parse(v.slice(DRAFT_HEAD).map(c => String(c).replace(/^~/, '')).join('')); } catch (e) {}
+    if (!snap || typeof snap !== 'object') throw new Error('저장한 시험을 읽을 수 없어요. 지우고 처음부터 다시 풀어 주세요.');
+    if (!draftOpen_(snap, openNow_(r))) throw new Error('선생님이 이 회차를 닫아서 이어 풀 수 없어요.');
+    return { snap };
+  },
+  dropDraft(r) {
+    checkCode_(r.code);
+    const who = who_(r);
+    return withLock_(() => { dropDraft_(who, r.draft); return { drafts: myDrafts_(who, draftRows_()) }; });
   },
   // 기록 하나를 문제와 함께 다시 보기. 내 기록이고 지금 열린 회차일 때만 점수·채점 결과·문제(정답 뺀 것)를 보낸다.
   // 정답은 정답 공개가 켜져 있을 때만 보낸다. 빈칸 모아 풀기는 지금 열린 회차의 문항만 보여 준다 (동의어는 모든 회차).
@@ -1930,6 +1982,54 @@ function recOpen_(info, open) {
   return false;
 }
 
+// ---------- 중간 저장 ----------
+function draftId_(v) {
+  const s = String(v == null ? '' : v);
+  if (!/^d[a-z0-9]{1,39}$/i.test(s)) throw new Error('저장한 시험을 다시 골라 주세요.');  // 학생 화면은 'd' + 36진수. 시트가 숫자·날짜·수식으로 읽지 않는다
+  return s;
+}
+// 중간저장 시트의 앞 칸들: [{ row(시트 줄), id, at, name, cls, label, info, size(JSON 글자 수) }]. 시트가 없으면 만들지 않고 빈 목록 (읽기만 하는 요청)
+function draftRows_(sheet) {
+  sheet = sheet || SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH.draft);
+  const n = sheet ? sheet.getLastRow() - 1 : 0;
+  if (n < 1) return [];
+  return sheet.getRange(2, 1, n, DRAFT_HEAD).getValues().map((v, i) => ({ row: i + 2, id: String(v[0]), at: time_(v[1]), name: v[2], cls: v[4], label: String(v[5]).trim(), info: String(v[6]).trim(), size: Number(v[7]) || 0 }));
+}
+// 반·이름이 모두 같아야 내 것 (반 칸이 빈 옛 기록을 넣는 mine_과 달리 늘 반이 있다)
+function draftMine_(who, d) { return norm_(d.name) === who.name && norm_(d.cls) === who.cls; }
+function myDrafts_(who, rows) {
+  return rows.filter(d => draftMine_(who, d)).sort((a, b) => b.at - a.at).map(d => ({ id: d.id, savedAt: d.at, label: d.label, info: d.info }));
+}
+// 내 중간 저장 하나를 지운다 (부르는 쪽이 잠근다)
+function dropDraft_(who, id) {
+  id = draftId_(id);
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH.draft);
+  if (sheet) dropRows_(sheet, draftRows_(sheet).filter(d => d.id === id && draftMine_(who, d)));
+}
+// 중간저장 줄들을 지운다. 지우는 만큼 끝에 빈 줄을 먼저 붙인다 (시트 줄 수가 줄지 않아야 마지막 줄을 지울 때도 오류가 안 난다)
+function dropRows_(sheet, rows) {
+  if (!rows.length) return;
+  sheet.insertRowsAfter(sheet.getMaxRows(), rows.length);
+  rows.slice().sort((a, b) => b.row - a.row).forEach(d => sheet.deleteRow(d.row));
+}
+// 학생 화면이 그대로 그려도 되는 저장인가: 실제 문제에는 < > 가 없다. 학생이 친 답(answers의 값, 라이팅 email·disc)은 화면이 늘 이스케이프하니 보지 않는다
+function draftSafe_(x) {
+  const ok = o => typeof o === 'string' ? !/[<>]|on[a-z]+\s*=|javascript:/i.test(o)
+    : !o || typeof o !== 'object' || Object.keys(o).every(k => ok(k) && ok(o[k]));
+  return Object.keys(x).every(k => ok(k) && (k === 'answers' ? !x[k] || typeof x[k] !== 'object' || Object.keys(x[k]).every(ok)
+    : k === 'email' || k === 'disc' ? x[k] == null || typeof x[k] === 'string' : ok(x[k])));
+}
+// 저장한 시험의 문제가 모두 지금 열린 회차 것인가
+function draftOpen_(s, open) {
+  const t = s.test || {}, m = (t.modules || [])[0] || {};
+  if (s.kind === 'voc') return !!s.set && vocOpen_(open, s.set.id);
+  if (s.kind === 'wr') return t.wrong ? (t.build || []).every(b => wrOpen_(open, b.t)) : wrOpen_(open, t.id);
+  if (s.kind === 'lc') return t.mix ? (m.items || []).every(it => lcIdOpen_(open, it.t)) : lcIdOpen_(open, t.id);
+  // 모아 풀기는 지문마다 회차가 있다 (동의어 단어 목록은 닫힌 회차까지 모두 열려 있다)
+  if (s.kind === 'words') return (m.sets || []).every(x => x.type === 'syn' || rcOpen_(open, x.t));
+  return rcOpen_(open, t.id);
+}
+
 // 시트를 읽고 쓰는 동안 다른 요청이 끼어들지 못하게 잠근다.
 function withLock_(fn) {
   const lock = LockService.getScriptLock();
@@ -1971,6 +2071,8 @@ function sheet_(name) {
     sheet.appendRow(['세트', '제목', '단어 수', '구문 수', 'JSON']);
   } else if (name === SH.lcx) {
     sheet.appendRow(LCX_HEADERS);
+  } else if (name === SH.draft) {
+    sheet.appendRow(DRAFT_HEADERS); sheet.getRange('B:B').setNumberFormat('yyyy-mm-dd hh:mm');
   } else if (name === SH.results) {
     sheet.appendRow(RESULT_HEADERS); sheet.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm');
   }
