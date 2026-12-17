@@ -7,7 +7,7 @@
 <title>NEW TOEFL 모의고사</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=33">
 </head>
 <body>
 <div id="app"></div>
@@ -22,6 +22,7 @@
 <script src="voc.js?v=2"></script>
 <script src="speaking.js?v=30"></script>
 <script src="draft.js?v=1"></script>
+<script src="note.js?v=1"></script>
 <script>
 const LS = 'toefl-rq2';
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(LS + k)); } catch (e) { return null; } };
@@ -337,7 +338,7 @@ function viewMine() {
   const mine = of(sub), nm = sub === 'all' ? '' : SUBJ.find(([k]) => k === sub)[1] + ' ';
   const SHOW = 20, list = M.more === sub ? mine : mine.slice(0, SHOW);
   return `<section class="stack">${head}
-    <div class="toolbar"><button class="btn" data-act="wrongOpen"${S.busy ? ' disabled' : ''}>약점 분석</button><span class="note">과목별로 약한 유형을 보고 틀린 문제를 다시 풀어요</span></div>
+    <div class="toolbar"><button class="btn" data-act="wrongOpen"${S.busy ? ' disabled' : ''}>약점 분석</button><span class="note">과목별로 약한 유형을 보고 틀린 문제를 다시 풀어요</span><span class="spacer"></span><button class="btn" data-act="wbOpen">단어장</button></div>
     <div class="toolbar" role="group" aria-label="과목">${SUBJ.map(([k, l]) => `<button class="dchip" data-act="mineSub" data-k="${k}" aria-pressed="${sub === k}">${l} <span class="num">${of(k).length}</span></button>`).join('')}</div>
     ${!mine.length ? `<div class="note">${M.capped ? `최근 기록 300개 안에는 ${nm}기록이 없어요.` : `아직 낸 ${nm}기록이 없어요.`}</div>` : `<div class="tablebox"><table><thead><tr><th>날짜</th><th>시험</th><th>점수</th><th></th></tr></thead><tbody>
     ${list.map(a => `<tr><td class="num">${fmtDate(a.finishedAt)}</td><td>${esc(recLabel(a))}</td><td class="num"><b>${scoreText(a)}</b></td>
@@ -520,7 +521,7 @@ function viewReview() {
   return `<div class="stack">${head}${scoreBlock(r)}
     ${V.showAnswers ? '' : `<div class="banner">${r.wr ? `이 회차 해설지가 아직 열리지 않아서 정답${r.secs ? '' : '과 모범 답안'}은 보이지 않아요. 맞았는지 틀렸는지만 보여요.` : '선생님이 정답 공개를 꺼 두셔서 맞았는지 틀렸는지만 보여요.'}</div>`}
     ${r.cut ? `<div class="banner">지금 닫혀 있는 회차의 ${r.cut}문항은 빼고 보여 줘요. 위 점수는 남은 문항만 센 거예요${r.orig ? ` (처음 점수 <span class="num">${r.orig.score}/${r.orig.total}</span>)` : ''}.</div>` : ''}
-    <div class="toolbar"><label class="check note"><input type="checkbox" id="rvOnlyWrong"${V.onlyWrong ? ' checked' : ''}> 틀린 문항만 보기</label><span class="spacer"></span>${back}</div>
+    <div class="toolbar"><label class="check note"><input type="checkbox" id="rvOnlyWrong"${V.onlyWrong ? ' checked' : ''}> 틀린 문항만 보기</label><span class="spacer"></span>${typeof noteBtn === 'function' ? noteBtn(V) : ''}${back}</div>
     ${none || body + table}
     <div class="toolbar"><span class="spacer"></span>${back}</div></div>`;
 }
@@ -537,12 +538,12 @@ function render() {
   const app = document.getElementById('app'), active = document.activeElement && document.activeElement.id;
   const view = S.screen === 'exam' && S.exam ? viewExam() : S.screen === 'result' && S.result ? viewResult() : S.screen === 'pick' && S.pick ? viewPick()
     : S.screen === 'lcpick' && S.lcPick ? viewLcPick() : S.screen === 'review' && S.review ? viewReview() : S.screen === 'wrong' && W ? viewWrong()
-    : S.screen === 'wrkey' && S.wrKey ? viewWrKey() : viewHome();
+    : S.screen === 'wrkey' && S.wrKey ? viewWrKey() : S.screen === 'note' && N ? viewNote() : S.screen === 'wb' ? viewWb() : viewHome();
   const modal = viewModal();  // 창이 떠 있으면 뒤 화면은 키보드로도 못 건드린다
   app.innerHTML = topBar() + `<main class="wrap"${modal ? ' inert' : ''}>${view}</main>` + modal;
   spAfterRender();
   document.body.classList.toggle('exam-on', S.screen === 'exam' && !!S.exam);
-  document.body.classList.toggle('review-on', (S.screen === 'review' && !!S.review) || (S.screen === 'wrong' && !!W) || (S.screen === 'wrkey' && !!S.wrKey));
+  document.body.classList.toggle('review-on', (S.screen === 'review' && !!S.review) || (S.screen === 'wrong' && !!W) || (S.screen === 'wrkey' && !!S.wrKey) || (S.screen === 'note' && !!N) || S.screen === 'wb');
   if (S.screen === 'review' || S.screen === 'wrong') rvSync();
   if (active) { const el = document.getElementById(active); if (el) el.focus(); }
 }
@@ -581,8 +582,9 @@ document.addEventListener('click', ev => {
 });
 // 시험·다시 보기 화면에서는 문제를 복사하지 못하게 한다
 const guarded = () => document.body.classList.contains('exam-on') || document.body.classList.contains('review-on');
-document.addEventListener('contextmenu', ev => { if (guarded()) ev.preventDefault(); });
-document.addEventListener('copy', ev => { if (guarded() && !(ev.target.classList && (ev.target.classList.contains('blank') || ev.target.classList.contains('wrtext') || ev.target.classList.contains('vin')))) ev.preventDefault(); });
+const ownText = t => t.id === 'nTr' || t.id === 'nMemo';
+document.addEventListener('contextmenu', ev => { if (guarded() && !ownText(ev.target)) ev.preventDefault(); });
+document.addEventListener('copy', ev => { if (guarded() && !(ev.target.classList && (ev.target.classList.contains('blank') || ev.target.classList.contains('wrtext') || ev.target.classList.contains('vin') || ownText(ev.target)))) ev.preventDefault(); });
 document.addEventListener('input', ev => {
   const el = ev.target;
   if (el.id === 'name') { S.name = el.value; return; }

@@ -314,7 +314,7 @@ u.trap { text-decoration-color: var(--bad); text-decoration-thickness: 1.5px; te
 .rvlines .ko { font-size: 14px; color: var(--muted); line-height: 1.6; }
 .evmark { font-family: var(--font-num); font-size: 12px; font-weight: 600; color: var(--ok); margin-right: 3px; white-space: nowrap; }
 .evd { background: var(--ok-soft); border-radius: 3px; }
-.review-on .passage, .review-on .words, .review-on .rvq, .review-on .rvscript { user-select: none; -webkit-user-select: none; }
+.review-on .passage, .review-on .words, .review-on .rvq, .review-on .rvscript, .review-on .nsent, .review-on .mkbox, .review-on .rvx, .review-on .ngloss, .review-on .wbsent { user-select: none; -webkit-user-select: none; }
 .insmark.mine { background: var(--accent-soft); }
 .insmark.mine.bad { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
 .insmark.right { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
@@ -333,3 +333,40 @@ u.trap { text-decoration-color: var(--bad); text-decoration-thickness: 1.5px; te
 .drlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .drlist li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
 .modal .drlist { max-height: 40vh; overflow-y: auto; }  /* 저장이 다 찼을 때 창 안의 목록: 휴대폰에서도 버튼이 화면 안에 */
+
+/* ---------- 오답 노트 · 단어장 ---------- */
+.review-on textarea { user-select: text; -webkit-user-select: text; }
+#nTr, #nMemo { font-size: 16px; font-weight: 400; }
+.nstick { position: sticky; bottom: 0; z-index: 5; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: 0 -4px 14px rgba(0,0,0,.08); }
+.nps p { line-height: 1.9; }
+.nps .ns { padding: 1px 0; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.nps [role="button"].ns { cursor: pointer; }
+.nps [role="button"].ns:hover { background: var(--accent-soft); }
+.nps .ns.pick { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.nps .ns.cur { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.nps .ns.ev { background: var(--ok-soft); box-shadow: inset 0 -2px 0 var(--ok); }
+.nsent { font-family: var(--font-read); font-size: 17px; line-height: 1.9; margin: 0; }
+.nw { font: inherit; color: inherit; background: none; border: 0; padding: 0 1px; border-radius: 4px; cursor: pointer; }
+.nw:hover { background: var(--accent-soft); }
+.nw.on { background: #fff3b0; color: #18212b; }
+.ngloss { margin: 0; padding-left: 18px; font-size: 14px; }
+.mkbox { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--paper); }
+.mk { font-family: var(--font-read); font-size: 17px; line-height: 2.3; margin: 6px 0; }
+.mkp { color: #2f7d32; font-weight: 700; }
+.mkc { color: #c2410c; font-weight: 700; }
+.mk-s, .mk-v, .mk-vp { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.mk-h, .mk-hp { background: #cfe3f6; border-radius: 3px; color: #18212b; }
+.mklab { font-family: var(--font-ui); font-size: 10px; font-weight: 700; color: var(--accent); margin-left: 1px; }
+.mklab.ps { color: var(--warn); }
+.mkleg { margin: 0; }
+.mkleg sub, .mkleg span { font-size: inherit; }
+.svtab { border-collapse: collapse; font-size: 14px; margin-top: 8px; width: 100%; }
+.svtab th, .svtab td { border-top: 1px solid var(--line); padding: 4px 8px; text-align: left; }
+.svtab th { font-size: 12px; color: var(--muted); font-weight: 600; }
+.wblist { list-style: none; margin: 0; padding: 0; }
+.wbrow { padding: 10px 14px; border-top: 1px solid var(--line); }
+.wbrow:first-child { border-top: 0; }
+.wbw { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.wbko.hid { color: transparent; background: var(--line); border-radius: 4px; cursor: pointer; }
+.wbsent { margin: 4px 0 2px; font-family: var(--font-read); font-size: 14px; color: var(--muted); }
+.wbsent mark { background: #fff3b0; color: #18212b; }
