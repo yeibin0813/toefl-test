@@ -109,12 +109,15 @@ const DRAFT_HEADERS = ['ID', '저장 시각', '이름', '기간', '반', '시험
 // JSON은 리스닝해설처럼 4만 5천 자씩 나눠 ~를 붙여 둔다. "오답노트" 시트: 학생이 해석을 채점받은 줄·틀린 이유를 고른 줄. "단어장" 시트: 학생이 모르는 단어로 표시한 단어
 const MK_CELLS = 4, MK_HEADERS = ['지문', '저장 시각', '문장 수'].concat(Array.from({ length: MK_CELLS }, (_, i) => 'JSON ' + (i + 1)));
 const NOTE_HEADERS = ['시각', '이름', '기간', '반', '기록 ID', '문항', '단계', '문장', '내 해석', '판정', '피드백', '틀린 이유', '메모'];
-const WB_HEADERS = ['시각', '이름', '반', '단어', '기본형', '뜻', '문장', '출처', '회차'];
+// 빈칸: 빈칸 문항에서 넣은 단어면 '빈칸' (그 문장에는 정답이 채워져 있어서 정답 공개가 꺼지면 문장·출처를 보내지 않는다)
+const WB_HEADERS = ['시각', '이름', '반', '단어', '기본형', '뜻', '문장', '출처', '회차', '빈칸'];
 // 단어장 한도(학생 한 명), 학생 한 명이 6시간에 받을 수 있는 해석 채점 수, 모두 합쳐 6시간에 받을 수 있는 채점 수 (Claude API 요금 보호)
 const WB_MAX = 1000, NOTE_PER = 80, NOTE_ALL = 1500;
 // 오답노트·단어장 시트 전체 줄 한도 (시트 칸 한도를 지키려고), 학생 한 명이 6시간에 남길 수 있는 틀린 이유 수
 const NOTE_ROWS = 60000, WB_ROWS = 60000, NOTE_SAVE_PER = 400, WB_PER = 300, WB_ALL = 8000;
 const NOTE_REASONS = ['단어 뜻을 몰랐어요', '문장 구조를 잘못 읽었어요', '근거 문장을 못 찾았어요', '선택지를 잘못 이해했어요', '두 개 중에 헷갈렸어요', '시간이 부족했어요', '실수했어요'];
+// 빈칸 문항의 틀린 이유
+const NOTE_REASONS_W = ['단어를 몰랐어요', '철자를 틀렸어요', '형태(품사·시제·수)를 틀렸어요', '앞뒤 문맥을 못 읽었어요', '시간이 부족했어요', '실수했어요'];
 const CLAUDE_MODEL = 'claude-sonnet-5-5';
 
 function doGet() { return json_({ ok: true, message: '서버가 작동 중이에요.' }); }
@@ -436,9 +439,9 @@ const API = {
     n.rows.forEach(x => { const s = noteSet_(tests, x, n.rec); if (s) { keys[x.k] = s.key; sets[s.key] = s.set; } });
     const mk = mkLoad_(Object.keys(sets)), out = {};
     Object.keys(mk).forEach(k => { if (mkFits_(mk[k], sets[k].passage)) out[k] = mk[k]; });  // 지문이 바뀌었으면 묶기는 보내지 않는다
-    return { keys, mk: out, grade: !!claudeKey_(), reasons: NOTE_REASONS };
+    return { keys, mk: out, grade: !!claudeKey_(), reasons: NOTE_REASONS, reasonsW: NOTE_REASONS_W };
   },
-  // 해석 채점: 학생이 고른 문장(그 지문에 있어야 한다)과 학생 해석을 Claude에게 보내 판정(ok 정확 / close 거의 / wrong 다시)과 한두 문장 피드백을 받는다
+  // 해석 채점: 학생이 고른 문장(그 지문에 있어야 한다)과 학생 해석을 Claude에게 보내 판정(ok 정확 / close 거의 / wrong 다시)과 한두 문장 피드백을 받는다. 빈칸 문항은 정답을 채운 지문의 문장
   noteGrade(r) {
     const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || ''));
     if (!x) throw new Error('틀린 문항에서만 해석을 채점받을 수 있어요.');
@@ -451,18 +454,18 @@ const API = {
     noteQuota_('ng', n.me, NOTE_PER, NOTE_ALL, '해석 채점을 너무 많이 받았어요. 몇 시간 뒤에 다시 해 주세요.', '오늘은 해석 채점이 많아서 잠시 쉬어요. 선생님께 알려 주세요.');
     const sents = mkLoad_([s.key])[s.key], ref = sents && mkFits_(sents, s.set.passage) ? sents.find(y => mkNorm_(y.text) === mkNorm_(sent)) : null;
     const g = claudeGrade_(key, sent, tr, ref);
-    try { withLock_(() => { const sh = sheet_(SH.note); if (sh.getLastRow() <= NOTE_ROWS) sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, r.step === 'ev' ? '근거 문장' : '고른 문장', clip_(sent, 800), clip_(tr, 800), g.verdict, clip_(g.feedback, 500), '', '']); }); } catch (e) {}
+    try { withLock_(() => { const sh = sheet_(SH.note); if (sh.getLastRow() <= NOTE_ROWS) sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'w' ? '빈칸 문장' : r.step === 'ev' ? '근거 문장' : '고른 문장', clip_(sent, 800), clip_(tr, 800), g.verdict, clip_(g.feedback, 500), '', '']); }); } catch (e) {}
     return g;
   },
   // 틀린 이유 (여러 개)와 메모를 남긴다. 근거 문장을 맞게 골랐는지(hit)도
   noteSave(r) {
     const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || ''));
     if (!x) throw new Error('틀린 문항에서만 오답 노트를 남길 수 있어요.');
-    const why = (Array.isArray(r.reasons) ? r.reasons : []).map(String).filter(v => NOTE_REASONS.indexOf(v) >= 0);
+    const why = (Array.isArray(r.reasons) ? r.reasons : []).map(String).filter(v => (x.kind === 'w' ? NOTE_REASONS_W : NOTE_REASONS).indexOf(v) >= 0);
     noteQuota_('ns', n.me, NOTE_SAVE_PER, 0, '오답 노트를 너무 많이 저장했어요. 몇 시간 뒤에 다시 해 주세요.');
     withLock_(() => {
       const sh = sheet_(SH.note); if (sh.getLastRow() > NOTE_ROWS) throw new Error('오답 노트 칸이 가득 찼어요. 선생님께 알려 주세요.');
-      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음', clip_(r.pick, 800), '', '', '', why.join(', '), clip_(r.memo, 300)]);
+      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'w' ? '빈칸' : r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음', clip_(r.pick, 800), '', '', '', why.join(', '), clip_(r.memo, 300)]);
     });
     return {};
   },
@@ -477,14 +480,15 @@ const API = {
     noteQuota_('wb', n.me, WB_PER, WB_ALL, '단어를 너무 많이 넣었어요. 몇 시간 뒤에 다시 해 주세요.', '지금은 단어장에 넣는 사람이 많아서 잠시 쉬어요. 선생님께 알려 주세요.');
     withLock_(() => {
       const sheet = sheet_(SH.wb), keys = wbKeys_(sheet), mine = keys.filter(k => mine_(n.who, k.v[0], k.v[1]));
-      const line = [new Date(), clip_(r.name, 60), clip_(r.cls, 60), clip_(w, 60), clip_(base, 60), clip_(r.ko, 120), clip_(r.sent, 800), clip_(r.src, 60), "'" + n.tid(x)];
+      const line = [new Date(), clip_(r.name, 60), clip_(r.cls, 60), clip_(w, 60), clip_(base, 60), clip_(r.ko, 120), clip_(r.sent, 800), clip_(r.src, 60), "'" + n.tid(x), x.kind === 'w' ? '빈칸' : ''];
+      if (!sheet.getRange(1, WB_HEADERS.length).getValue()) sheet.getRange(1, WB_HEADERS.length).setValue(WB_HEADERS[WB_HEADERS.length - 1]);  // 이 칸이 생기기 전에 만든 시트
       const at = mine.find(k => String(k.v[3]).toLowerCase() === base);
       if (at) {
-        // 묶기 데이터가 없는 지문에서 다시 누르면 뜻이 비어 온다: 있던 것을 지우지 않는다 (문장은 그 회차와 같이)
-        const old = sheet.getRange(at.row, 6, 1, 4).getValues()[0];
+        // 묶기 데이터가 없는 지문에서 다시 누르면 뜻이 비어 온다: 있던 것을 지우지 않는다 (문장은 그 회차와 같이, 남긴 문장·출처가 빈칸에서 왔으면 빈칸 표시도)
+        const old = sheet.getRange(at.row, 6, 1, 5).getValues()[0];
         if (!String(line[5]).trim()) line[5] = clip_(old[0], 120);
-        if (!String(line[6]).trim()) { line[6] = clip_(old[1], 800); line[8] = "'" + String(old[3]).replace(/^'/, ''); }
-        if (!String(line[7]).trim()) line[7] = clip_(old[2], 60);
+        if (!String(line[6]).trim()) { line[6] = clip_(old[1], 800); line[8] = "'" + String(old[3]).replace(/^'/, ''); if (old[4]) line[9] = '빈칸'; }
+        if (!String(line[7]).trim()) { line[7] = clip_(old[2], 60); if (old[4]) line[9] = '빈칸'; }
         sheet.getRange(at.row, 1, 1, line.length).setValues([line]);
       } else {
         if (mine.length >= WB_MAX) throw new Error(`단어장에는 ${WB_MAX}개까지 넣을 수 있어요. 외운 단어를 지운 뒤 넣어 주세요.`);
@@ -896,7 +900,8 @@ const API = {
     });
     return { added, updated, total: mkCount_() };
   },
-  listMk(r) { checkPw_(r.pw); return { total: mkCount_(), grade: !!claudeKey_() }; },
+  // stale: 지금 문제에 그 지문이 없거나 지문 글이 달라져 학생에게 보내지 않는 묶기 키
+  listMk(r) { checkPw_(r.pw); return { total: mkCount_(), grade: !!claudeKey_(), stale: mkStale_() }; },
   deleteVoc(r) {
     checkPw_(r.pw);
     withLock_(() => deleteRows_(SH.voc, 0, r.id));
@@ -2121,7 +2126,7 @@ function draftSafe_(x) {
     : k === 'email' || k === 'disc' ? x[k] == null || typeof x[k] === 'string' : ok(x[k])));
 }
 // ---------- 오답 노트 ----------
-// 내 기록이고, 리딩 기록이고, 지금 열린 회차이고, 정답 공개가 켜져 있어야 한다. rows는 지금 열린 회차의 틀린 리딩 문항
+// 내 기록이고, 리딩 기록이고, 지금 열린 회차이고, 정답 공개가 켜져 있어야 한다. rows는 지금 열린 회차의 틀린 리딩·빈칸 문항
 function noteRec_(r) {
   checkCode_(r.code);
   const who = who_(r), f = findRecord_(r.id);
@@ -2131,15 +2136,20 @@ function noteRec_(r) {
   if (!recOpen_(rec, open)) throw new Error('이 회차는 지금 닫혀 있어요. 선생님께 회차를 열어 달라고 하세요.');
   if (!open.showAnswers) throw new Error('선생님이 정답 공개를 꺼 두셔서 지금은 오답 노트를 할 수 없어요.');
   const tid = x => (x.t != null ? x.t : rec.testId);
-  const rows = (Array.isArray(f.d.rows) ? f.d.rows : []).filter(x => x && x.kind === 'r' && !x.ok && tid(x) != null && rcOpen_(open, tid(x)));
+  const rows = (Array.isArray(f.d.rows) ? f.d.rows : []).filter(x => x && (x.kind === 'r' || x.kind === 'w') && !x.ok && tid(x) != null && rcOpen_(open, tid(x)));
   return { who, rec, rows, open, tid, me: norm_(f.row[1]) + '|' + norm_(f.row[15]) };
 }
-// 틀린 문항이 든 지문과 그 지문 키 ("회차-모듈-첫 문항 번호")
+// 틀린 문항이 든 지문과 그 지문 키 ("회차-모듈-첫 문항 번호"). 빈칸은 "회차-모듈-첫 빈칸 번호"이고, passage는 정답을 채운 글
 function noteSet_(tests, x, rec) {
   const t = tests[x.t != null ? x.t : rec.testId], m = t && t.modules[x.mi];
+  if (x.kind === 'w') {
+    const w = m && m.sets.find(s => s.type === 'words' && blanks_(s).some(b => String(b.n) === String(x.n)));
+    return w ? { key: t.id + '-' + x.mi + '-' + w.start, set: { passage: wordsFull_(w) } } : null;
+  }
   const set = m && m.sets.find(s => s.type === 'read' && s.questions.some(q => String(q.n) === String(x.n)));
   return set ? { key: t.id + '-' + x.mi + '-' + set.questions[0].n, set } : null;
 }
+const wordsFull_ = s => String(s.text).replace(/\[([a-z]+)\]/g, '$1');
 // 지문·문장 비교용: ■ 표시를 빼고 빈칸을 하나로
 const mkNorm_ = s => String(s == null ? '' : s).replace(/■/g, ' ').replace(/\s+/g, ' ').trim();
 // 묶기 문장들을 이어 붙인 글이 지금 지문과 같아야 쓴다 (지문을 고친 뒤 옛 묶기가 엇나가지 않게)
@@ -2158,6 +2168,21 @@ function mkLoad_(keys) {
   return out;
 }
 function mkCount_() { const n = sheet_(SH.mk).getLastRow() - 1; return n > 0 ? n : 0; }
+function mkStale_() {
+  const want = {}, out = [];
+  allTests_().forEach(t => t.modules.forEach((m, mi) => m.sets.forEach(s => {
+    if (s.type === 'words') want[t.id + '-' + mi + '-' + s.start] = wordsFull_(s);
+    else if (s.type === 'read' && s.questions.length) want[t.id + '-' + mi + '-' + s.questions[0].n] = s.passage;
+  })));
+  const sheet = sheet_(SH.mk), n = sheet.getLastRow() - 1;
+  if (n > 0) sheet.getRange(2, 1, n, 3 + MK_CELLS).getValues().forEach(v => {
+    let sents = null;
+    try { sents = JSON.parse(v.slice(3).map(c => String(c || '').replace(/^~/, '')).join('')); } catch (e) {}
+    const k = String(v[0]);
+    if (!Object.prototype.hasOwnProperty.call(want, k) || !mkFits_(sents, want[k])) out.push(k);
+  });
+  return out;
+}
 // 올린 묶기 한 지문을 시트 한 줄로. 모양과 길이를 확인한다 (학생 화면에 그대로 그리므로 글자는 화면에서 이스케이프한다)
 function mkLine_(it) {
   const key = String(it && it.key || '');
@@ -2214,10 +2239,10 @@ function wbRows_(sheet) { const n = sheet.getLastRow() - 1; return n > 0 ? sheet
 // 잠금 안에서 찾기용: 이름·반·단어·기본형만 (긴 문장 칸은 읽지 않는다). v[0] 이름 v[1] 반 v[2] 단어 v[3] 기본형
 function wbKeys_(sheet) { const n = sheet.getLastRow() - 1; return n > 0 ? sheet.getRange(2, 2, n, 4).getValues().map((v, i) => ({ row: i + 2, v })) : []; }
 function wbMine_(who, open) {
-  // 아래 줄이 나중에 넣은 것이라 뒤집은 뒤 시각순으로 (같은 시각이면 나중 것이 먼저). 지금 닫힌 회차의 지문 문장은 보내지 않는다
+  // 아래 줄이 나중에 넣은 것이라 뒤집은 뒤 시각순으로 (같은 시각이면 나중 것이 먼저). 지금 닫힌 회차의 지문 문장은 보내지 않는다. 빈칸에서 넣은 것은 정답 공개가 꺼지면 문장·출처도
   return wbRows_(sheet_(SH.wb)).filter(x => mine_(who, x.v[1], x.v[2])).reverse().map(x => {
-    const t = String(x.v[8]).replace(/^'/, '').trim();  // 회차는 '를 붙여 글자로 넣었다
-    return { at: time_(x.v[0]), w: String(x.v[3]).trim(), base: String(x.v[4]).trim(), ko: String(x.v[5]), sent: t && rcOpen_(open, t) ? String(x.v[6]) : '', src: String(x.v[7]) };
+    const t = String(x.v[8]).replace(/^'/, '').trim(), hide = !!x.v[9] && !open.showAnswers;  // 회차는 '를 붙여 글자로 넣었다
+    return { at: time_(x.v[0]), w: String(x.v[3]).trim(), base: String(x.v[4]).trim(), ko: String(x.v[5]), sent: t && rcOpen_(open, t) && !hide ? String(x.v[6]) : '', src: hide ? '' : String(x.v[7]) };
   })
     .sort((a, b) => b.at - a.at);
 }
