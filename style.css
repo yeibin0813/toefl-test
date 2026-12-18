@@ -336,7 +336,7 @@ u.trap { text-decoration-color: var(--bad); text-decoration-thickness: 1.5px; te
 
 /* ---------- 오답 노트 · 단어장 ---------- */
 .review-on textarea { user-select: text; -webkit-user-select: text; }
-#nTr, #nMemo { font-size: 16px; font-weight: 400; }
+#nTr, #nTrX, #nMemo { font-size: 16px; font-weight: 400; }
 .nstick { position: sticky; bottom: 0; z-index: 5; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: 0 -4px 14px rgba(0,0,0,.08); }
 .nps p { line-height: 1.9; }
 .nps .ns { padding: 1px 0; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
@@ -345,6 +345,10 @@ u.trap { text-decoration-color: var(--bad); text-decoration-thickness: 1.5px; te
 .nps .ns.pick { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
 .nps .ns.cur { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
 .nps .ns.ev { background: var(--ok-soft); box-shadow: inset 0 -2px 0 var(--ok); }
+/* 오답 노트: 해석 단계부터 지문의 다른 문장도 누를 수 있다. 지금 펼친 다른 문장은 점선 */
+.nps .ns.more { background: var(--accent-soft); box-shadow: none; outline: 1px dashed var(--accent); outline-offset: 1px; }
+.nps .ns.more:focus-visible { outline: 2px solid var(--accent); }
+.nps .nhint { margin: 0 0 8px; font-family: var(--font-ui); }
 .nsent { font-family: var(--font-read); font-size: 17px; line-height: 1.9; margin: 0; }
 .nw { font: inherit; color: inherit; background: none; border: 0; padding: 0 1px; border-radius: 4px; cursor: pointer; }
 .nw:hover { background: var(--accent-soft); }

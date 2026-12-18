@@ -3,6 +3,7 @@
    2) 그 문장을 해석하고 채점받는다 (틀리면 묶기와 주어·동사). 모르는 단어는 눌러서 단어장에 넣는다
    3) 해설의 근거 문장을 보여 준다. 고른 문장과 다르면 그 문장도 해석한다
    4) 틀린 이유를 고르고 해설을 본 뒤 다음 문제로
+   해석 단계부터는 지문의 다른 문장도 눌러 따로 해석·채점받고(N.more), 그 문장의 모르는 단어도 단어장에 넣는다
    묶기 표기: ( ) 구, [ ] 절, {s|주어} {v|동사} {vp|수동 동사} {p|수동(비정형)} {h|분사} {hp|수동 분사}, \( \) 원문 괄호 */
 let N = null;  // 지금 하는 오답 노트
 const WB = { list: null, err: '', hide: false, v: 0, gone: new Set() };  // 단어장 화면. v: 요청 세대 (처음으로·반 바꾸기·새로 열기마다 올려, 그 전 요청의 늦은 응답은 버린다)
@@ -17,9 +18,9 @@ const nKey = w => String(w).toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
 const nToks = t => String(t).split(/(\s+|[—–/]+)/);
 // 다시 그리되, 해석 칸에 쓰던 자리(커서)는 그대로 (늦게 온 응답이 쓰던 글 앞으로 커서를 옮기지 않게)
 function nRender() {
-  const t = document.getElementById('nTr'), sel = t && document.activeElement === t ? [t.selectionStart, t.selectionEnd] : null;
+  const t = document.getElementById('nTr') || document.getElementById('nTrX'), sel = t && document.activeElement === t ? [t.selectionStart, t.selectionEnd] : null;
   render();
-  const u = sel && document.getElementById('nTr'); if (u) u.setSelectionRange(sel[0], sel[1]);
+  const u = sel && document.getElementById(t.id); if (u) u.setSelectionRange(sel[0], sel[1]);
 }
 function nSay(t) {
   let el = document.getElementById('nLive');
@@ -28,7 +29,7 @@ function nSay(t) {
 }
 // 단계를 바꾼 뒤: 넓은 화면은 맨 위로, 좁은 화면(지문 아래에 문제가 오는 한 줄 배치)은 해야 할 곳으로 (빈칸 문항은 내 답·정답 카드부터)
 function nTop() {
-  const el = window.innerWidth <= 820 && N && N.step !== 'pick' && (document.querySelector('.nbcard') || document.querySelector('.nstep')), bar = document.querySelector('.bar');
+  const el = window.innerWidth <= 820 && N && N.step !== 'pick' && ((N.more && document.querySelector('.nmore')) || document.querySelector('.nbcard') || document.querySelector('.nstep')), bar = document.querySelector('.bar');
   window.scrollTo(0, el ? el.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 0) - 8 : 0);
 }
 
@@ -43,7 +44,7 @@ function noteBtn(V) {
 const nSetsOf = (C, x) => (C.test ? (C.test.modules[x.mi] || { sets: [] }).sets : (C.sets || []).filter(s => String(s.t) === String(x.t) && s.mi === x.mi));
 function nFind(C, x) {
   const set = nSetsOf(C, x).find(s => s.type === 'read' && s.questions.some(q => String(q.n) === String(x.n)));
-  return set ? { set, q: set.questions.find(q => String(q.n) === String(x.n)) } : null;
+  return set ? { set, q: set.questions.find(q => String(q.n) === String(x.n)), ws: set.questions[0].n } : null;
 }
 // 빈칸 문항: 기록의 정답 글자(correct)로 칸을 채운 지문. bw는 틀린 칸이 든 단어(nToks 한 조각)와, 그 단어가 지문에서 몇 번째로 나오는지 (문장에서 찾아 칠하려고)
 function nFindW(V, x) {
@@ -81,10 +82,10 @@ async function noteStart() {
 // 문제 하나를 처음부터. 빈칸은 고르는 단계 없이 칸이 든 문장 해석부터 (같은 문장을 이 노트에서 이미 해석했으면 그 결과를 그대로 보여 준다)
 function nReset() {
   const it = nItem(), w = !!(it && it.w && N.status === 'ok'), cur = w ? nBlank(it).si : null, d = w ? N.done[nDoneKey(it, cur)] : null;
-  Object.assign(N, { step: w ? 'tr1' : 'pick', pick: null, cur, todo: [], again: !!d, tr: d ? d.tr : '', g: d ? d.g : null, gErr: false, why: new Set(), memo: '', busy: '', msg: '', unk: new Set() });
+  Object.assign(N, { step: w ? 'tr1' : 'pick', pick: null, cur, todo: [], again: !!d, tr: d ? d.tr : '', g: d ? d.g : null, gErr: false, why: new Set(), memo: '', busy: '', msg: '', unk: new Set(), more: null, moreBy: {} });
 }
 const nItem = () => N.items[N.i];
-const nDoneKey = (it, si) => it.x.k.replace(/-\d+$/, '') + '-' + it.ws + '|' + si;  // 지문(모듈·첫 칸)과 문장
+const nDoneKey = (it, si) => it.x.k.replace(/-\d+$/, '') + '-' + it.ws + '|' + si;  // 지문(모듈·첫 칸이나 첫 문항)과 문장. 이 노트에서 해석한 결과를 기억한다
 // 빈칸 단어가 든 문장 번호(si)와 그 문장 안의 단어 위치(wi). 못 찾으면 첫 문장
 function nBlank(it) {
   if (it.bk) return it.bk;
@@ -202,11 +203,15 @@ function viewNote() {
   const marks = nInsMarks(it, sents), mk = i => marks[i] ? marks[i].join(' ') : '';
   // 빈칸 문항은 칸이 든 문장을 늘 칠하고, 그 안의 칸 단어를 형광으로
   const txt = i => (bk && i === bk.si && bk.wi >= 0 ? nToks(sents[i].text).map((t, wi) => (wi === bk.wi ? `<mark class="nbw">${esc(t)}</mark>` : esc(t))).join('') : esc(sents[i].text));
-  const span = i => { const cls = (i === N.pick ? ' pick' : '') + (ev.includes(i) ? ' ev' : '') + (i === (bk ? bk.si : N.cur) ? ' cur' : '');
+  const more = N.more ? N.more.si : null;
+  const span = i => { const cls = (i === N.pick ? ' pick' : '') + (ev.includes(i) ? ' ev' : '') + (i === (bk ? bk.si : N.cur) ? ' cur' : '') + (i === more ? ' more' : '');
     // 버튼 대신 글처럼 이어지는 span (버튼은 문장마다 줄이 바뀐다). 키보드로도 고를 수 있게 role·tabindex, 다시 그린 뒤 포커스가 돌아오게 id
-    return (marks[i] ? mk(i) + ' ' : '') + (N.step === 'pick' ? `<span class="ns${cls}" id="ns-${i}" role="button" tabindex="0" aria-pressed="${i === N.pick}" data-act="nPick" data-si="${i}">${esc(sents[i].text)}</span>` : `<span class="ns${cls}">${txt(i)}</span>`) + (marks['e' + i] ? ' ' + mk('e' + i) : ''); };
+    // 고르는 단계: 근거로 고르기. 그 뒤: 그 문장도 해석하고 단어 넣기 (nMore)
+    const pick = N.step === 'pick';
+    return (marks[i] ? mk(i) + ' ' : '') + `<span class="ns${cls}" id="ns-${i}" role="button" tabindex="0" aria-pressed="${pick ? i === N.pick : i === more}" data-act="${pick ? 'nPick' : 'nMore'}" data-si="${i}">${pick ? esc(sents[i].text) : txt(i)}</span>` + (marks['e' + i] ? ' ' + mk('e' + i) : ''); };
   const passage = nParas(it, sents).map(lines => `<p>${lines.map(line => line.map(span).join(' ')).join('<br>')}</p>`).join('');
-  const left = `<div class="sheet passage nps">${it.set.kind ? `<div class="eyebrow">${esc(it.set.kind)}</div>` : ''}${it.set.title ? `<h3>${esc(it.set.title)}</h3>` : ''}${passage}</div>`;
+  const hint = N.step === 'pick' ? '' : `<p class="note nhint">다른 문장도 누르면 해석해 보고, 모르는 단어를 단어장에 넣을 수 있어요.</p>`;
+  const left = `<div class="sheet passage nps">${it.set.kind ? `<div class="eyebrow">${esc(it.set.kind)}</div>` : ''}${it.set.title ? `<h3>${esc(it.set.title)}</h3>` : ''}${hint}${passage}</div>`;
   const top = N.step === 'pick' ? `<div class="banner">정답은 <b>(${esc(L)})</b>예요. 지문에서 정답의 근거라고 생각하는 문장을 눌러 고르세요.</div>` : '';
   // 고르는 단계의 「해석하기」는 지문 밖 아래에 붙여 둔다 (좁은 화면에서 지문을 내리며 골라도 보이게)
   const stick = N.step === 'pick' && N.pick != null ? `<div class="toolbar nstick"><span class="note">고른 문장을 먼저 해석해 봐요.</span><span class="spacer"></span><button class="btn primary" id="nGo" data-act="nGo">이 문장 해석하기</button></div>` : '';
@@ -235,14 +240,27 @@ function nParas(it, sents) {
   }
   return k === sents.length ? res : [[sents.map((s, i) => i)]];
 }
+// 채점 결과: 판정, 모범 해석, (정확하지 않으면) 묶기·주어동사
+function nResult(s, g) {
+  if (!g) return '';
+  return `${g.verdict ? `<div class="banner ${NV[g.verdict][1]}" role="status"><b>${NV[g.verdict][0]}</b>${g.feedback ? ` ${esc(g.feedback)}` : ''}</div>` : ''}
+      ${s.ko ? `<div class="rvx"><b>모범 해석</b><p>${esc(s.ko)}</p></div>` : ''}${g.verdict !== 'ok' ? mkBlock(s) : ''}
+      ${!g.verdict && !s.ko && !s.mk ? '<div class="banner">이 문장은 아직 모범 해석이 없어요. 해설과 비교해 보세요.</div>' : ''}`;
+}
+// 지문에서 누른 다른 문장: 해석·채점, 단어 넣기. 돌아가면 하던 단계 그대로
+function nMoreStep(it, sents) {
+  const m = N.more, s = sents[m.si], err = m.msg ? `<div class="banner bad">${esc(m.msg)}</div>` : '', back = `<button class="btn${m.g ? ' primary' : ''}" id="nBack" data-act="nMoreBack">돌아가기</button>`;
+  return `<div class="stack nmore"><div class="banner">지문에서 누른 문장이에요. 해석해 보고, 모르는 단어는 눌러서 단어장에 넣어요.</div>${nSentenceCard(it, m.si)}
+    <label class="field">내 해석<textarea id="nTrX" rows="4" maxlength="800" placeholder="이 문장을 우리말로 옮겨 보세요"${m.g ? ' disabled' : ''}>${esc(m.tr)}</textarea></label>${err}
+    ${m.g ? nResult(s, m.g) + `<div class="toolbar"><span class="spacer"></span>${m.gErr ? `<button class="btn" id="nRetryX" data-act="nGradeX"${m.busy ? ' disabled' : ''}>다시 채점 받기</button>` : ''}${back}</div>`
+      : `<div class="toolbar">${back}<span class="spacer"></span><button class="btn primary" id="nMainX" data-act="nGradeX"${m.busy ? ' disabled' : ''}>${m.busy ? '채점하는 중…' : N.grade ? '채점 받기' : '모범 해석과 비교하기'}</button></div>`}</div>`;
+}
 function nStep(it, sents, ev) {
   const busy = N.busy, err = N.msg ? `<div class="banner bad">${esc(N.msg)}</div>` : '';
   if (N.step === 'pick') return err;
+  if (N.more) return nMoreStep(it, sents);
   if (N.step === 'tr1' || N.step === 'tr2') {
-    const si = N.cur, s = sents[si], g = N.g, shown = !!g;
-    const res = !g ? '' : `${g.verdict ? `<div class="banner ${NV[g.verdict][1]}" role="status"><b>${NV[g.verdict][0]}</b>${g.feedback ? ` ${esc(g.feedback)}` : ''}</div>` : ''}
-      ${s.ko ? `<div class="rvx"><b>모범 해석</b><p>${esc(s.ko)}</p></div>` : ''}${g.verdict !== 'ok' ? mkBlock(s) : ''}
-      ${!g.verdict && !s.ko && !s.mk ? '<div class="banner">이 문장은 아직 모범 해석이 없어요. 다음 단계의 해설과 비교해 보세요.</div>' : ''}`;
+    const si = N.cur, s = sents[si], g = N.g, shown = !!g, res = nResult(s, g);
     const nextLabel = N.step === 'tr1' ? (it.w ? '해설 보기' : '진짜 근거 보기') : N.todo.length ? '다음 근거 문장 해석하기' : '틀린 이유 정하기';
     const tip = N.step === 'tr2' ? `<div class="banner ok">근거는 초록색 문장이에요. 이 문장도 해석해 봐요.</div>`
       : it.w ? `<div class="banner">${N.again ? '이 문장은 앞 빈칸에서 해석했어요. 결과를 다시 보고 넘어가요.' : '정답 단어를 채운 문장이에요. 칸이 든 이 문장을 해석해 봐요.'}</div>` : '';
@@ -269,16 +287,44 @@ async function nGrade() {
   const it = nItem(), s = nSents(it)[N.cur], tr = (document.getElementById('nTr') || {}).value || N.tr;
   N.tr = tr; N.msg = ''; N.g = null; N.gErr = false;
   if (!tr.trim()) { N.msg = '해석을 먼저 써 주세요.'; return nRender(); }
-  if (!N.grade) { N.g = { verdict: '', feedback: '' }; if (it.w) N.done[nDoneKey(it, N.cur)] = { tr, g: N.g }; return nRender(); }  // 채점이 꺼져 있으면 모범 해석·묶기만
+  if (!N.grade) { N.g = { verdict: '', feedback: '' }; N.done[nDoneKey(it, N.cur)] = { tr, g: N.g }; return nRender(); }  // 채점이 꺼져 있으면 모범 해석·묶기만
   N.busy = 'grade'; nRender();
   const cur = N, st0 = N.step, si0 = N.cur;
   try {
     const g = await api('noteGrade', Object.assign(me(), { id: N.id, k: it.x.k, sent: s.text, tr, step: st0 === 'tr2' ? 'ev' : 'pick', period: S.period }));
-    if (!nSame(cur, it, st0) || N.cur !== si0) return; N.g = { verdict: g.verdict, feedback: g.feedback };
-    if (it.w) N.done[nDoneKey(it, si0)] = { tr, g: N.g };
+    if (N === cur) N.done[nDoneKey(it, si0)] = { tr, g: { verdict: g.verdict, feedback: g.feedback } };  // 다른 데로 갔어도 받은 결과는 기억
+    if (!nSame(cur, it, st0) || N.cur !== si0) return; N.g = N.done[nDoneKey(it, si0)].g;
   } catch (e) { if (!nSame(cur, it, st0) || N.cur !== si0) return; N.msg = e.message; N.g = { verdict: '', feedback: '' }; N.gErr = true; }
-  N.busy = ''; nRender(); nKeep();
+  N.busy = ''; if (N.more) return;  // 다른 문장을 보는 중이면 그 화면은 그대로 (돌아가면 결과가 있다)
+  nRender(); nKeep();
   nSay(N.g && N.g.verdict ? NV[N.g.verdict][0] + '. ' + (N.g.feedback || '') : N.msg);
+}
+// 다른 문장 채점: 결과는 지문·문장마다 기억하고, 그 문장 칸(m)에도 넣는다 (기다리는 동안 다른 문장으로 옮겼다 돌아와도 보인다)
+async function nGradeX() {
+  const it = nItem(), m = N.more, si = m.si, s = nSents(it)[si], tr = (document.getElementById('nTrX') || {}).value || m.tr, key = nDoneKey(it, si);
+  m.tr = tr; m.msg = ''; m.g = null; m.gErr = false;
+  if (!tr.trim()) { m.msg = '해석을 먼저 써 주세요.'; return nRender(); }
+  if (!N.grade) { m.g = { verdict: '', feedback: '' }; N.done[key] = { tr, g: m.g }; return nRender(); }
+  m.busy = true; nRender();
+  const cur = N;
+  try {
+    const g = await api('noteGrade', Object.assign(me(), { id: N.id, k: it.x.k, sent: s.text, tr, step: 'more', period: S.period }));
+    if (N !== cur) return; N.done[key] = { tr, g: { verdict: g.verdict, feedback: g.feedback } }; m.g = N.done[key].g;
+  } catch (e) { if (N !== cur) return; m.msg = e.message; m.g = { verdict: '', feedback: '' }; m.gErr = true; }
+  m.busy = false;
+  if (N.more !== m || N.step === 'end') return;  // 지금 이 문장을 보고 있을 때만 다시 그린다
+  nRender();
+  const nb = document.getElementById('nBack'); if (nb && document.activeElement === document.body) nb.focus({ preventScroll: true });
+  nSay(m.g && m.g.verdict ? NV[m.g.verdict][0] + '. ' + (m.g.feedback || '') : m.msg);
+}
+// 지문의 문장을 누름: 지금 해석하는 문장이면 본 단계로, 다른 문장이면 그 문장 칸을 연다. 칸은 문제마다 문장별로 남겨 두어 쓰던 글·기다리는 채점이 그대로고,
+// 아직 결과가 없으면 이 노트에서 전에 해석한 결과(N.done)로 채운다
+function nMore(si) {
+  const it = nItem();
+  if (si === N.cur || (N.more && N.more.si === si)) { N.more = null; render(); return nTop(); }
+  const d = N.done[nDoneKey(it, si)], m = N.moreBy[si] || (N.moreBy[si] = { si, tr: '', g: null, gErr: false, busy: false, msg: '' });
+  if (d && !m.g && !m.busy) Object.assign(m, { tr: d.tr, g: d.g, msg: '' });
+  N.more = m; render(); nTop();
 }
 // 기다리는 동안 단추가 꺼져 포커스가 빠졌으면 주 단추로 (다른 곳을 누른 학생은 그대로)
 function nKeep() { const nb = document.getElementById('nMain'); if (nb && document.activeElement === document.body) nb.focus({ preventScroll: true }); }
@@ -302,7 +348,7 @@ async function nSave() {
 }
 // 단계가 바뀐 뒤 포커스: 키보드로 눌렀으면 해석 칸, 이유 단계면 첫 이유 단추 (탭으로 누른 휴대폰에서 해석 칸에 주면 키보드가 올라와 문장을 가린다)
 function nFocus(kb) { const el = (kb && document.getElementById('nTr')) || document.getElementById('nwhy-0'); if (el && !el.disabled) el.focus({ preventScroll: true }); }
-function nAdvance() { N.at = Date.now(); if (N.i + 1 < N.items.length) { N.i++; nReset(); } else N.step = 'end'; render(); nTop(); }
+function nAdvance() { N.at = Date.now(); if (N.i + 1 < N.items.length) { N.i++; nReset(); } else { N.step = 'end'; N.more = null; } render(); nTop(); }
 // 단어 누르기: 표시하고 단어장에 넣는다 (다시 누르면 표시만 지운다. 단어장에서는 단어장 화면에서 지운다)
 async function nWord(si, wi) {
   const it = nItem(), s = nSents(it)[si], w = nToks(s.text)[wi], key = si + ':' + wi;
@@ -310,7 +356,7 @@ async function nWord(si, wi) {
   N.unk.add(key); nRender();
   const g = nGloss(s.words || [], w), base = g && WB_BASE.test(g.base) ? g.base : nKey(w), cur = N;
   try { await api('wbAdd', Object.assign(me(), { id: N.id, k: it.x.k, w: w.replace(/^[^A-Za-z]+|[^A-Za-z'’]+$/g, ''), base, ko: g ? g.ko : '', sent: s.text, src: nSrc(it) })); }
-  catch (e) { if (!nSame(cur, it)) return; N.unk.delete(key); N.msg = e.message; nRender(); }
+  catch (e) { if (!nSame(cur, it)) return; N.unk.delete(key); (N.more && N.more.si === si ? N.more : N).msg = e.message; nRender(); nSay(e.message); }
 }
 const nSrc = it => (isTpo(it.x.t) ? tpoName(it.x.t) : `TEST ${it.x.t != null ? it.x.t : (S.review && S.review.r.testId || '')}`) + ` ${it.w ? '빈칸 ' : ''}${it.x.n}번`;
 const nReasons = () => (nItem() && nItem().w ? N.reasonsW : N.reasons);
@@ -349,6 +395,12 @@ document.addEventListener('click', ev => {
   else if (act === 'nPick') { N.pick = +b.dataset.si; render(); }
   else if (act === 'nGo' && N.pick != null) { N.cur = N.pick; N.step = 'tr1'; N.g = null; N.tr = ''; N.msg = ''; render(); nFocus(ev.detail === 0); nTop(); }
   else if (act === 'nGrade') nGrade();
+  else if (act === 'nMore') nMore(+b.dataset.si);
+  else if (act === 'nMoreBack') {
+    N.more = null; render(); nTop();
+    if (ev.detail === 0) { const el = ['nTr', 'nMain', 'nwhy-0'].map(id => document.getElementById(id)).find(e => e && !e.disabled); if (el) el.focus({ preventScroll: true }); }  // 키보드: 본 단계로 (휴대폰 탭이면 키보드가 올라오지 않게 그대로)
+  }
+  else if (act === 'nGradeX' && N.more && !N.more.busy) nGradeX();
   else if (act === 'nNext') nNext(ev.detail === 0);  // detail 0: 키보드(Enter·Space)로 누름
   else if (act === 'nWord') nWord(+b.dataset.si, +b.dataset.wi);
   else if (act === 'nWhy') { const w = nReasons()[+b.dataset.i]; N.memo = (document.getElementById('nMemo') || {}).value || N.memo; N.why[N.why.has(w) ? 'delete' : 'add'](w); render(); }
@@ -365,4 +417,4 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('keydown', ev => { const t = ev.target; if ((ev.key === 'Enter' || ev.key === ' ') && t.matches && t.matches('span[role="button"]')) { ev.preventDefault(); t.click(); } });
 document.addEventListener('change', ev => { if (ev.target.id === 'wbHide') { WB.hide = ev.target.checked; render(); } });
-document.addEventListener('input', ev => { if (ev.target.id === 'nTr' && N) N.tr = ev.target.value; else if (ev.target.id === 'nMemo' && N) N.memo = ev.target.value; });
+document.addEventListener('input', ev => { if (ev.target.id === 'nTr' && N) N.tr = ev.target.value; else if (ev.target.id === 'nTrX' && N && N.more) N.more.tr = ev.target.value; else if (ev.target.id === 'nMemo' && N) N.memo = ev.target.value; });
