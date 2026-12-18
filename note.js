@@ -26,9 +26,9 @@ function nSay(t) {
   if (!el) { el = document.createElement('div'); el.id = 'nLive'; el.className = 'sr'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
   el.textContent = t;
 }
-// 단계를 바꾼 뒤: 넓은 화면은 맨 위로, 좁은 화면(지문 아래에 문제가 오는 한 줄 배치)은 해야 할 곳으로
+// 단계를 바꾼 뒤: 넓은 화면은 맨 위로, 좁은 화면(지문 아래에 문제가 오는 한 줄 배치)은 해야 할 곳으로 (빈칸 문항은 내 답·정답 카드부터)
 function nTop() {
-  const el = window.innerWidth <= 820 && N && N.step !== 'pick' && document.querySelector('.nstep'), bar = document.querySelector('.bar');
+  const el = window.innerWidth <= 820 && N && N.step !== 'pick' && (document.querySelector('.nbcard') || document.querySelector('.nstep')), bar = document.querySelector('.bar');
   window.scrollTo(0, el ? el.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 0) - 8 : 0);
 }
 
@@ -36,32 +36,66 @@ function nTop() {
 function noteBtn(V) {
   const r = V.r;
   if (!r || r.hidden || !V.showAnswers || !V.content || r.lc || r.wr || r.sp || r.voc || (r.practice && r.practice.sec === 'syn')) return '';
-  const n = r.rows.filter(x => x.kind === 'r' && !x.ok).length;
+  const n = r.rows.filter(x => (x.kind === 'r' || x.kind === 'w') && !x.ok).length;
   return n ? `<button class="btn primary" data-act="noteStart">오답 노트 (${n}문제)</button>` : '';
 }
 // 틀린 문항이 든 지문 찾기 (회차 기록은 content.test, 모아 풀기는 content.sets)
+const nSetsOf = (C, x) => (C.test ? (C.test.modules[x.mi] || { sets: [] }).sets : (C.sets || []).filter(s => String(s.t) === String(x.t) && s.mi === x.mi));
 function nFind(C, x) {
-  const sets = C.test ? (C.test.modules[x.mi] || { sets: [] }).sets : (C.sets || []).filter(s => String(s.t) === String(x.t) && s.mi === x.mi);
-  const set = sets.find(s => s.type === 'read' && s.questions.some(q => String(q.n) === String(x.n)));
+  const set = nSetsOf(C, x).find(s => s.type === 'read' && s.questions.some(q => String(q.n) === String(x.n)));
   return set ? { set, q: set.questions.find(q => String(q.n) === String(x.n)) } : null;
+}
+// 빈칸 문항: 기록의 정답 글자(correct)로 칸을 채운 지문. bw는 틀린 칸이 든 단어(nToks 한 조각)와, 그 단어가 지문에서 몇 번째로 나오는지 (문장에서 찾아 칠하려고)
+function nFindW(V, x) {
+  const w = nSetsOf(V.content, x).find(s => s.type === 'words' && blanksOf(s).some(b => String(b.n) === String(x.n)));
+  if (!w) return null;
+  const by = rowMap(V.r.rows), kp = x.k.replace(/-\d+$/, ''), bl = blanksOf(w), re = /\[(\d+)\]/g;
+  let out = '', last = 0, j = 0, at = -1, m;
+  while ((m = re.exec(w.text))) {
+    const b = bl[j++], r = by[kp + '-' + b.n], fill = r && r.correct;
+    if (!fill) return null;
+    out += w.text.slice(last, m.index);
+    if (String(b.n) === String(x.n)) at = out.replace(/[^\s—–/]*$/, '').length;  // 칸이 붙은 단어가 시작하는 곳 (nToks와 같은 나눔)
+    out += fill; last = re.lastIndex;
+  }
+  out += w.text.slice(last);
+  const word = nKey(nToks(out.slice(at))[0] || '');  // ti[me]-consuming처럼 칸 뒤에 글자가 더 붙은 단어 전체
+  const nth = nToks(out.slice(0, at)).filter(t => nKey(t) === word).length;
+  return { set: { kind: 'Complete the Words', title: '', passage: out, questions: [] }, q: null, w: true, ws: w.start, bw: { word, nth } };
 }
 async function noteStart() {
   const V = S.review; if (!V || !V.r) return;
-  const items = V.r.rows.filter(x => x.kind === 'r' && !x.ok).map(x => Object.assign({ x }, nFind(V.content, x))).filter(it => it.set);
+  const items = V.r.rows.filter(x => (x.kind === 'r' || x.kind === 'w') && !x.ok).map(x => Object.assign({ x }, x.kind === 'w' ? nFindW(V, x) : nFind(V.content, x))).filter(it => it.set);
   if (!items.length) return;
-  N = { id: V.r.id, items, i: 0, saved: 0, status: 'loading', err: '', mk: {}, keys: {}, grade: false, reasons: [] };
+  N = { id: V.r.id, items, i: 0, saved: 0, status: 'loading', err: '', mk: {}, keys: {}, grade: false, reasons: [], reasonsW: [], done: {} };
   nReset(); S.screen = 'note'; render(); window.scrollTo(0, 0);
   const cur = N;
   try {
     const j = await api('noteOpen', Object.assign(me(), { id: N.id }));
     if (N !== cur) return;
-    Object.assign(N, { status: 'ok', mk: j.mk || {}, keys: j.keys || {}, grade: !!j.grade, reasons: j.reasons || [] });
+    Object.assign(N, { status: 'ok', mk: j.mk || {}, keys: j.keys || {}, grade: !!j.grade, reasons: j.reasons || [], reasonsW: j.reasonsW || [] });
+    nReset();  // 빈칸 문항은 묶기 문장으로 나눈 뒤에야 칸이 든 문장을 안다
   } catch (e) { if (N !== cur) return; N.status = 'err'; N.err = e.message; }
-  if (S.screen === 'note') render();
+  if (S.screen === 'note') { render(); if (N.status === 'ok' && nItem().w) nTop(); }  // 빈칸부터면 좁은 화면에서 카드로
 }
-// 문제 하나를 처음부터
-function nReset() { Object.assign(N, { step: 'pick', pick: null, cur: null, todo: [], tr: '', g: null, gErr: false, why: new Set(), memo: '', busy: '', msg: '', unk: new Set() }); }
+// 문제 하나를 처음부터. 빈칸은 고르는 단계 없이 칸이 든 문장 해석부터 (같은 문장을 이 노트에서 이미 해석했으면 그 결과를 그대로 보여 준다)
+function nReset() {
+  const it = nItem(), w = !!(it && it.w && N.status === 'ok'), cur = w ? nBlank(it).si : null, d = w ? N.done[nDoneKey(it, cur)] : null;
+  Object.assign(N, { step: w ? 'tr1' : 'pick', pick: null, cur, todo: [], again: !!d, tr: d ? d.tr : '', g: d ? d.g : null, gErr: false, why: new Set(), memo: '', busy: '', msg: '', unk: new Set() });
+}
 const nItem = () => N.items[N.i];
+const nDoneKey = (it, si) => it.x.k.replace(/-\d+$/, '') + '-' + it.ws + '|' + si;  // 지문(모듈·첫 칸)과 문장
+// 빈칸 단어가 든 문장 번호(si)와 그 문장 안의 단어 위치(wi). 못 찾으면 첫 문장
+function nBlank(it) {
+  if (it.bk) return it.bk;
+  let k = 0;
+  const sents = nSents(it);
+  for (let si = 0; si < sents.length; si++) {
+    const toks = nToks(sents[si].text);
+    for (let wi = 0; wi < toks.length; wi++) if (nKey(toks[wi]) === it.bw.word && k++ === it.bw.nth) return (it.bk = { si, wi });
+  }
+  return (it.bk = { si: 0, wi: -1 });
+}
 // 지문의 문장들: 묶기 데이터가 있으면 그 문장, 없으면 줄·목록 기호·문장 끝에서 나눈다 (채점은 되지만 묶기·모범 해석은 없다)
 function nSents(it) {
   if (it.sents) return it.sents;
@@ -79,7 +113,7 @@ function nSents(it) {
 // 해설 첫 줄 '근거: "A … B" (번역)'의 영어 조각들이 걸친 문장 번호
 function nEvidence(it) {
   const xt = S.review && S.review.content && S.review.content.x && S.review.content.x[it.x.k];
-  const l1 = xt ? nFold(String(xt).split('\n')[0]) : '';
+  const l1 = xt && !it.w ? nFold(String(xt).split('\n')[0]) : '';  // 빈칸은 근거 찾기가 없다
   if (!l1.startsWith('근거:')) return [];
   const sents = nSents(it), joined = [], at = [];
   let len = 0; sents.forEach(s => { at.push(len); const t = nFold(s.text); joined.push(t); len += t.length + 1; });
@@ -115,11 +149,12 @@ function mkBlock(s) {
 }
 // 해석할 문장: 단어를 누르면 모르는 단어로 표시하고 단어장에 넣는다
 function nSentenceCard(it, si) {
-  const s = nSents(it)[si], words = s.words || [], toks = nToks(s.text);
+  const s = nSents(it)[si], words = s.words || [], toks = nToks(s.text), bk = it.w ? nBlank(it) : {};
   const parts = toks.map((w, wi) => {
-    if (!WB_BASE.test(nKey(w))) return esc(w);  // 빈칸·숫자·기호는 누를 수 없다
+    const bw = bk.si === si && bk.wi === wi;  // 빈칸 문항에서 틀린 칸 단어
+    if (!WB_BASE.test(nKey(w))) return bw ? `<mark class="nbw">${esc(w)}</mark>` : esc(w);  // 빈칸·숫자·기호는 누를 수 없다
     const on = N.unk.has(si + ':' + wi);
-    return `<button class="nw${on ? ' on' : ''}" id="nw-${si}-${wi}" data-act="nWord" data-si="${si}" data-wi="${wi}" aria-pressed="${on}">${esc(w)}</button>`;
+    return `<button class="nw${on ? ' on' : ''}${bw ? ' nbw' : ''}" id="nw-${si}-${wi}" data-act="nWord" data-si="${si}" data-wi="${wi}" aria-pressed="${on}">${esc(w)}</button>`;
   }).join('');
   const marked = [...N.unk].filter(k => k.startsWith(si + ':')).map(k => { const w = toks[+k.split(':')[1]], g = nGloss(words, w); return `<li><b>${esc(g ? g.base : nKey(w))}</b> ${g ? esc(g.ko) : '<span class="note">뜻은 사전에서 찾아보세요</span>'}</li>`; }).join('');
   return `<div class="sheet stack"><div class="eyebrow">해석할 문장 <span class="note" style="text-transform:none;letter-spacing:0">· 모르는 단어를 누르면 단어장에 들어가요</span></div>
@@ -129,6 +164,12 @@ function nGloss(words, w) {
   const k = nKey(w); if (!k) return null;
   // 한 단어 뜻이 먼저, 없으면 그 단어가 든 어구 (the·of 같은 짧은 말은 어구에 붙이지 않는다)
   return words.find(g => nKey(g.w) === k) || (k.length > 3 && words.find(g => String(g.w).toLowerCase().split(/\s+/).map(nKey).includes(k))) || null;
+}
+// 빈칸 문항 카드: 내 답과 정답 (칸 앞에 주어진 글자도 붙여서)
+function nBlankCard(x) {
+  const full = String(x.full || ''), pre = full.slice(0, Math.max(0, full.length - String(x.correct || '').length));
+  return `<div class="sheet stack nbcard"><div class="eyebrow">빈칸 ${esc(x.n)}번</div>
+    <p class="nblank">내 답 ${x.given ? `<b class="nbad">${esc(pre)}${esc(x.given)}</b>` : '<span class="note">(안 씀)</span>'} → 정답 <b class="ngood">${esc(pre)}<u>${esc(x.correct || '')}</u></b></p></div>`;
 }
 // 문장 넣기 문제가 있는 지문: ■ 자리(A~D)를 문장 사이에 표시한다. 돌려주는 값: 문장 번호 → 그 문장 앞에 붙일 표시, 'e'+번호 → 그 문장 뒤에 붙일 표시 (문단 끝의 ■)
 function nInsMarks(it, sents) {
@@ -153,15 +194,17 @@ function viewNote() {
   if (N.status === 'err') return `<div class="sheet stack" style="max-width:520px"><h2>오답 노트를 열 수 없어요</h2><div class="banner bad">${esc(N.err)}</div><div>${back}</div></div>`;
   if (N.step === 'end') return `<div class="sheet stack" style="max-width:560px"><h2>오답 노트를 다 했어요</h2><p class="note" style="margin:0">틀린 ${N.items.length}문제 중 ${N.saved}문제에 틀린 이유를 남겼어요. 표시한 단어는 단어장에 있어요.</p>
     <div class="toolbar"><button class="btn primary" data-act="wbOpen">단어장 보기</button>${back}</div></div>`;
-  const it = nItem(), x = it.x, q = it.q, sents = nSents(it), ev = N.step === 'pick' || N.step === 'tr1' ? [] : nEvidence(it);
+  const it = nItem(), x = it.x, q = it.q, sents = nSents(it), ev = N.step === 'pick' || N.step === 'tr1' ? [] : nEvidence(it), bk = it.w ? nBlank(it) : null;
   const L = x.correct || '';
   const head = `<div class="qhead"><h2>오답 노트 <span class="num">${N.i + 1}/${N.items.length}</span></h2><span class="spacer"></span><button class="link" id="nSkip" data-act="nSkip">${N.i + 1 < N.items.length ? '이 문제 건너뛰기' : '끝내기'}</button>${back}</div>`;
-  const card = rvChoice(q.n, q.insert ? '다음 문장이 들어갈 가장 알맞은 위치를 고르세요.' : q.q, q.insert ? LET.map(L => `위치 ■ ${L}`) : q.c, x, q.insert ? `<div class="insert-sent">${esc(q.insert)}</div>` : '', null);
+  const card = it.w ? nBlankCard(x) : rvChoice(q.n, q.insert ? '다음 문장이 들어갈 가장 알맞은 위치를 고르세요.' : q.q, q.insert ? LET.map(L => `위치 ■ ${L}`) : q.c, x, q.insert ? `<div class="insert-sent">${esc(q.insert)}</div>` : '', null);
   // 지문: 문장마다 누를 수 있다 (고르는 단계에서만). 고른 문장은 파랑, 근거는 초록. 문단은 <p>, 문단 안의 줄(목록·표)은 <br>
   const marks = nInsMarks(it, sents), mk = i => marks[i] ? marks[i].join(' ') : '';
-  const span = i => { const cls = (i === N.pick ? ' pick' : '') + (ev.includes(i) ? ' ev' : '') + (i === N.cur ? ' cur' : '');
+  // 빈칸 문항은 칸이 든 문장을 늘 칠하고, 그 안의 칸 단어를 형광으로
+  const txt = i => (bk && i === bk.si && bk.wi >= 0 ? nToks(sents[i].text).map((t, wi) => (wi === bk.wi ? `<mark class="nbw">${esc(t)}</mark>` : esc(t))).join('') : esc(sents[i].text));
+  const span = i => { const cls = (i === N.pick ? ' pick' : '') + (ev.includes(i) ? ' ev' : '') + (i === (bk ? bk.si : N.cur) ? ' cur' : '');
     // 버튼 대신 글처럼 이어지는 span (버튼은 문장마다 줄이 바뀐다). 키보드로도 고를 수 있게 role·tabindex, 다시 그린 뒤 포커스가 돌아오게 id
-    return (marks[i] ? mk(i) + ' ' : '') + (N.step === 'pick' ? `<span class="ns${cls}" id="ns-${i}" role="button" tabindex="0" aria-pressed="${i === N.pick}" data-act="nPick" data-si="${i}">${esc(sents[i].text)}</span>` : `<span class="ns${cls}">${esc(sents[i].text)}</span>`) + (marks['e' + i] ? ' ' + mk('e' + i) : ''); };
+    return (marks[i] ? mk(i) + ' ' : '') + (N.step === 'pick' ? `<span class="ns${cls}" id="ns-${i}" role="button" tabindex="0" aria-pressed="${i === N.pick}" data-act="nPick" data-si="${i}">${esc(sents[i].text)}</span>` : `<span class="ns${cls}">${txt(i)}</span>`) + (marks['e' + i] ? ' ' + mk('e' + i) : ''); };
   const passage = nParas(it, sents).map(lines => `<p>${lines.map(line => line.map(span).join(' ')).join('<br>')}</p>`).join('');
   const left = `<div class="sheet passage nps">${it.set.kind ? `<div class="eyebrow">${esc(it.set.kind)}</div>` : ''}${it.set.title ? `<h3>${esc(it.set.title)}</h3>` : ''}${passage}</div>`;
   const top = N.step === 'pick' ? `<div class="banner">정답은 <b>(${esc(L)})</b>예요. 지문에서 정답의 근거라고 생각하는 문장을 눌러 고르세요.</div>` : '';
@@ -200,8 +243,10 @@ function nStep(it, sents, ev) {
     const res = !g ? '' : `${g.verdict ? `<div class="banner ${NV[g.verdict][1]}" role="status"><b>${NV[g.verdict][0]}</b>${g.feedback ? ` ${esc(g.feedback)}` : ''}</div>` : ''}
       ${s.ko ? `<div class="rvx"><b>모범 해석</b><p>${esc(s.ko)}</p></div>` : ''}${g.verdict !== 'ok' ? mkBlock(s) : ''}
       ${!g.verdict && !s.ko && !s.mk ? '<div class="banner">이 문장은 아직 모범 해석이 없어요. 다음 단계의 해설과 비교해 보세요.</div>' : ''}`;
-    const nextLabel = N.step === 'tr1' ? '진짜 근거 보기' : N.todo.length ? '다음 근거 문장 해석하기' : '틀린 이유 정하기';
-    return `${N.step === 'tr2' ? `<div class="banner ok">근거는 초록색 문장이에요. 이 문장도 해석해 봐요.</div>` : ''}${nSentenceCard(it, si)}
+    const nextLabel = N.step === 'tr1' ? (it.w ? '해설 보기' : '진짜 근거 보기') : N.todo.length ? '다음 근거 문장 해석하기' : '틀린 이유 정하기';
+    const tip = N.step === 'tr2' ? `<div class="banner ok">근거는 초록색 문장이에요. 이 문장도 해석해 봐요.</div>`
+      : it.w ? `<div class="banner">${N.again ? '이 문장은 앞 빈칸에서 해석했어요. 결과를 다시 보고 넘어가요.' : '정답 단어를 채운 문장이에요. 칸이 든 이 문장을 해석해 봐요.'}</div>` : '';
+    return `${tip}${nSentenceCard(it, si)}
       <label class="field">내 해석<textarea id="nTr" rows="4" maxlength="800" placeholder="이 문장을 우리말로 옮겨 보세요"${shown ? ' disabled' : ''}>${esc(N.tr)}</textarea></label>${err}
       ${shown ? res + `<div class="toolbar"><span class="spacer"></span>${N.gErr ? `<button class="btn" id="nRetry" data-act="nGrade"${busy ? ' disabled' : ''}>다시 채점 받기</button>` : ''}<button class="btn primary" id="nMain" data-act="nNext">${nextLabel}</button></div>`
         : `<div class="toolbar"><span class="spacer"></span><button class="btn primary" id="nMain" data-act="nGrade"${busy ? ' disabled' : ''}>${busy === 'grade' ? '채점하는 중…' : N.grade ? '채점 받기' : '모범 해석과 비교하기'}</button></div>`}`;
@@ -209,10 +254,10 @@ function nStep(it, sents, ev) {
   if (N.step === 'why') {
     const C = S.review && S.review.content, xt = C && C.x && C.x[it.x.k];
     const hit = N.pick != null && ev.includes(N.pick);
-    return `${ev.length ? `<div class="banner ${hit ? 'ok' : ''}">${hit ? '근거 문장을 맞게 골랐어요.' : '근거는 초록색 문장이에요.'}</div>` : `<div class="banner">이 문제는 해설에 근거 문장 표시가 없어요.</div>`}
+    return `${it.w ? '' : ev.length ? `<div class="banner ${hit ? 'ok' : ''}">${hit ? '근거 문장을 맞게 골랐어요.' : '근거는 초록색 문장이에요.'}</div>` : `<div class="banner">이 문제는 해설에 근거 문장 표시가 없어요.</div>`}
       ${xt ? `<div class="rvx"><b>해설</b><p>${rvExp(xt)}</p></div>` : ''}
       <div class="sheet stack"><div class="eyebrow">왜 틀렸을까요? <span class="note" style="text-transform:none;letter-spacing:0">· 여러 개 골라도 돼요</span></div>
-      <div class="toolbar" role="group" aria-label="틀린 이유">${N.reasons.map((w, i) => `<button class="dchip" id="nwhy-${i}" data-act="nWhy" data-i="${i}" aria-pressed="${N.why.has(w)}">${esc(w)}</button>`).join('')}</div>
+      <div class="toolbar" role="group" aria-label="틀린 이유">${nReasons().map((w, i) => `<button class="dchip" id="nwhy-${i}" data-act="nWhy" data-i="${i}" aria-pressed="${N.why.has(w)}">${esc(w)}</button>`).join('')}</div>
       <label class="field">메모 (선택)<input type="text" id="nMemo" maxlength="300" value="${esc(N.memo)}" placeholder="다음에 기억할 점"></label></div>${err}
       <div class="toolbar"><span class="spacer"></span><button class="btn primary" id="nMain" data-act="nSave"${busy || !N.why.size ? ' disabled' : ''}>${busy === 'save' ? '저장하는 중…' : N.i + 1 < N.items.length ? '저장하고 다음 문제' : '저장하고 끝내기'}</button></div>`;
   }
@@ -224,12 +269,13 @@ async function nGrade() {
   const it = nItem(), s = nSents(it)[N.cur], tr = (document.getElementById('nTr') || {}).value || N.tr;
   N.tr = tr; N.msg = ''; N.g = null; N.gErr = false;
   if (!tr.trim()) { N.msg = '해석을 먼저 써 주세요.'; return nRender(); }
-  if (!N.grade) { N.g = { verdict: '', feedback: '' }; return nRender(); }  // 채점이 꺼져 있으면 모범 해석·묶기만
+  if (!N.grade) { N.g = { verdict: '', feedback: '' }; if (it.w) N.done[nDoneKey(it, N.cur)] = { tr, g: N.g }; return nRender(); }  // 채점이 꺼져 있으면 모범 해석·묶기만
   N.busy = 'grade'; nRender();
   const cur = N, st0 = N.step, si0 = N.cur;
   try {
     const g = await api('noteGrade', Object.assign(me(), { id: N.id, k: it.x.k, sent: s.text, tr, step: st0 === 'tr2' ? 'ev' : 'pick', period: S.period }));
     if (!nSame(cur, it, st0) || N.cur !== si0) return; N.g = { verdict: g.verdict, feedback: g.feedback };
+    if (it.w) N.done[nDoneKey(it, si0)] = { tr, g: N.g };
   } catch (e) { if (!nSame(cur, it, st0) || N.cur !== si0) return; N.msg = e.message; N.g = { verdict: '', feedback: '' }; N.gErr = true; }
   N.busy = ''; nRender(); nKeep();
   nSay(N.g && N.g.verdict ? NV[N.g.verdict][0] + '. ' + (N.g.feedback || '') : N.msg);
@@ -249,7 +295,7 @@ async function nSave() {
   N.memo = memo; N.busy = 'save'; N.msg = ''; nRender();
   const cur = N;
   try {
-    await api('noteSave', Object.assign(me(), { id: N.id, k: it.x.k, reasons: [...N.why], memo, pick: N.pick != null ? nSents(it)[N.pick].text : '', hit: nEvidence(it).length ? nEvidence(it).includes(N.pick) : null, period: S.period }));
+    await api('noteSave', Object.assign(me(), { id: N.id, k: it.x.k, reasons: [...N.why], memo, pick: it.w ? nSents(it)[nBlank(it).si].text : N.pick != null ? nSents(it)[N.pick].text : '', hit: nEvidence(it).length ? nEvidence(it).includes(N.pick) : null, period: S.period }));
     if (N === cur) N.saved++;
     if (!nSame(cur, it, 'why')) return; N.busy = ''; nAdvance();
   } catch (e) { if (!nSame(cur, it, 'why')) return; N.busy = ''; N.msg = e.message; nRender(); nKeep(); nSay(N.msg); }
@@ -266,7 +312,8 @@ async function nWord(si, wi) {
   try { await api('wbAdd', Object.assign(me(), { id: N.id, k: it.x.k, w: w.replace(/^[^A-Za-z]+|[^A-Za-z'’]+$/g, ''), base, ko: g ? g.ko : '', sent: s.text, src: nSrc(it) })); }
   catch (e) { if (!nSame(cur, it)) return; N.unk.delete(key); N.msg = e.message; nRender(); }
 }
-const nSrc = it => (isTpo(it.x.t) ? tpoName(it.x.t) : `TEST ${it.x.t != null ? it.x.t : (S.review && S.review.r.testId || '')}`) + ` ${it.x.n}번`;
+const nSrc = it => (isTpo(it.x.t) ? tpoName(it.x.t) : `TEST ${it.x.t != null ? it.x.t : (S.review && S.review.r.testId || '')}`) + ` ${it.w ? '빈칸 ' : ''}${it.x.n}번`;
+const nReasons = () => (nItem() && nItem().w ? N.reasonsW : N.reasons);
 
 /* ---------- 단어장 ---------- */
 const wbCanBack = () => !!(N && N.status === 'ok' && S.review);  // 하던 오답 노트로 돌아갈 수 있나
@@ -304,7 +351,7 @@ document.addEventListener('click', ev => {
   else if (act === 'nGrade') nGrade();
   else if (act === 'nNext') nNext(ev.detail === 0);  // detail 0: 키보드(Enter·Space)로 누름
   else if (act === 'nWord') nWord(+b.dataset.si, +b.dataset.wi);
-  else if (act === 'nWhy') { const w = N.reasons[+b.dataset.i]; N.memo = (document.getElementById('nMemo') || {}).value || N.memo; N.why[N.why.has(w) ? 'delete' : 'add'](w); render(); }
+  else if (act === 'nWhy') { const w = nReasons()[+b.dataset.i]; N.memo = (document.getElementById('nMemo') || {}).value || N.memo; N.why[N.why.has(w) ? 'delete' : 'add'](w); render(); }
   else if (act === 'nSave') nSave();
   else if (act === 'nSkip') { if (!(Date.now() - (N.at || 0) < 600)) nAdvance(); }
   if (act === 'wbOpen') wbOpen();

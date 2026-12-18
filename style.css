@@ -348,6 +348,12 @@ u.trap { text-decoration-color: var(--bad); text-decoration-thickness: 1.5px; te
 .nsent { font-family: var(--font-read); font-size: 17px; line-height: 1.9; margin: 0; }
 .nw { font: inherit; color: inherit; background: none; border: 0; padding: 0 1px; border-radius: 4px; cursor: pointer; }
 .nw:hover { background: var(--accent-soft); }
+/* 빈칸 문항: 틀린 칸 단어 (모르는 단어로 누른 노랑이 뒤에 와서 이긴다), 내 답 · 정답 */
+mark.nbw, .nw.nbw { background: var(--ok-soft); color: inherit; font-weight: 600; box-shadow: inset 0 -2px 0 var(--ok); border-radius: 3px; }
+.nblank { font-family: var(--font-read); font-size: 17px; margin: 0; }
+.nbad { color: var(--bad); text-decoration: line-through; text-decoration-thickness: 1px; }
+.ngood { color: var(--ok); }
+.ngood u { text-underline-offset: 3px; }
 .nw.on { background: #fff3b0; color: #18212b; }
 .ngloss { margin: 0; padding-left: 18px; font-size: 14px; }
 .mkbox { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--paper); }
