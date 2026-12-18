@@ -454,7 +454,7 @@ const API = {
     noteQuota_('ng', n.me, NOTE_PER, NOTE_ALL, '해석 채점을 너무 많이 받았어요. 몇 시간 뒤에 다시 해 주세요.', '오늘은 해석 채점이 많아서 잠시 쉬어요. 선생님께 알려 주세요.');
     const sents = mkLoad_([s.key])[s.key], ref = sents && mkFits_(sents, s.set.passage) ? sents.find(y => mkNorm_(y.text) === mkNorm_(sent)) : null;
     const g = claudeGrade_(key, sent, tr, ref);
-    try { withLock_(() => { const sh = sheet_(SH.note); if (sh.getLastRow() <= NOTE_ROWS) sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'w' ? '빈칸 문장' : r.step === 'ev' ? '근거 문장' : '고른 문장', clip_(sent, 800), clip_(tr, 800), g.verdict, clip_(g.feedback, 500), '', '']); }); } catch (e) {}
+    try { withLock_(() => { const sh = sheet_(SH.note); if (sh.getLastRow() <= NOTE_ROWS) sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, r.step === 'more' ? '다른 문장' : x.kind === 'w' ? '빈칸 문장' : r.step === 'ev' ? '근거 문장' : '고른 문장', clip_(sent, 800), clip_(tr, 800), g.verdict, clip_(g.feedback, 500), '', '']); }); } catch (e) {}
     return g;
   },
   // 틀린 이유 (여러 개)와 메모를 남긴다. 근거 문장을 맞게 골랐는지(hit)도
