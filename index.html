@@ -22,7 +22,7 @@
 <script src="voc.js?v=2"></script>
 <script src="speaking.js?v=30"></script>
 <script src="draft.js?v=1"></script>
-<script src="note.js?v=4"></script>
+<script src="note.js?v=5"></script>
 <script>
 const LS = 'toefl-rq2';
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(LS + k)); } catch (e) { return null; } };
@@ -546,6 +546,7 @@ function render() {
   document.body.classList.toggle('review-on', (S.screen === 'review' && !!S.review) || (S.screen === 'wrong' && !!W) || (S.screen === 'wrkey' && !!S.wrKey) || (S.screen === 'note' && !!N) || S.screen === 'wb');
   if (S.screen === 'review' || S.screen === 'wrong') rvSync();
   if (active) { const el = document.getElementById(active); if (el) el.focus(); }
+  nStore();  // 오답 노트에서 쓰던 것을 이 기기에 (note.js)
 }
 
 /* ---------- 이벤트 ---------- */
@@ -636,6 +637,7 @@ function updateDots() {
   document.querySelectorAll('.dot').forEach((d, i) => { const p = pages[i]; if (p) d.classList.toggle('done', keysOfPage(S.exam.mod, p).every(k => (S.exam.answers[k] || '').trim())); });
 }
 try { render(); } catch (x) { S.exam = null; lsSet(':exam', null); S.screen = 'home'; S.modal = null; render(); }
+nBoot();  // 새로 고치기 전에 보던 오답 노트·기록으로 (note.js)
 </script>
 </body>
 </html>
