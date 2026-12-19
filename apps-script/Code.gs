@@ -454,7 +454,7 @@ const API = {
     noteQuota_('ng', n.me, NOTE_PER, NOTE_ALL, '해석 채점을 너무 많이 받았어요. 몇 시간 뒤에 다시 해 주세요.', '오늘은 해석 채점이 많아서 잠시 쉬어요. 선생님께 알려 주세요.');
     const sents = mkLoad_([s.key])[s.key], ref = sents && mkFits_(sents, s.set.passage) ? sents.find(y => mkNorm_(y.text) === mkNorm_(sent)) : null;
     const g = claudeGrade_(key, sent, tr, ref);
-    try { withLock_(() => { const sh = sheet_(SH.note); if (sh.getLastRow() <= NOTE_ROWS) sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, r.step === 'more' ? '다른 문장' : x.kind === 'w' ? '빈칸 문장' : r.step === 'ev' ? '근거 문장' : '고른 문장', clip_(sent, 800), clip_(tr, 800), g.verdict, clip_(g.feedback, 500), '', '']); }); } catch (e) {}
+    try { withLock_(() => { const sh = sheet_(SH.note); if (sh.getLastRow() <= NOTE_ROWS) sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, r.step === 'more' ? '다른 문장' : x.kind === 'w' ? '빈칸 문장' : r.step === 'ev' ? '근거 문장' : '고른 문장', clip_(sent, 800), txt_(clip_(tr, 800)), g.verdict, clip_(g.feedback, 500), '', '']); }); } catch (e) {}
     return g;
   },
   // 틀린 이유 (여러 개)와 메모를 남긴다. 근거 문장을 맞게 골랐는지(hit)도
@@ -465,7 +465,7 @@ const API = {
     noteQuota_('ns', n.me, NOTE_SAVE_PER, 0, '오답 노트를 너무 많이 저장했어요. 몇 시간 뒤에 다시 해 주세요.');
     withLock_(() => {
       const sh = sheet_(SH.note); if (sh.getLastRow() > NOTE_ROWS) throw new Error('오답 노트 칸이 가득 찼어요. 선생님께 알려 주세요.');
-      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'w' ? '빈칸' : r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음', clip_(r.pick, 800), '', '', '', why.join(', '), clip_(r.memo, 300)]);
+      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'w' ? '빈칸' : r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음', clip_(r.pick, 800), '', '', '', why.join(', '), txt_(clip_(r.memo, 300))]);
     });
     return {};
   },
@@ -902,6 +902,15 @@ const API = {
   },
   // stale: 지금 문제에 그 지문이 없거나 지문 글이 달라져 학생에게 보내지 않는 묶기 키
   listMk(r) { checkPw_(r.pw); return { total: mkCount_(), grade: !!claudeKey_(), stale: mkStale_() }; },
+  // 관리자 오답 노트 탭: 오답노트 시트의 줄 전부 (해석 채점 줄과 틀린 이유 줄). shortcut: 시트를 통째로 보낸다, 줄이 수천 개를 넘어 느려지면 기간·반으로 걸러 보내기
+  // 이름·반·기간은 화면이 기록(listResults)에서 본다. 내용을 지운 줄(기록 ID가 빈 줄)은 뺀다. 해석·메모의 '는 txt_가 붙인 것 (예전 줄은 날짜·숫자로 바뀌어 있을 수 있다)
+  listNotes(r) {
+    checkPw_(r.pw);
+    const sh = sheet_(SH.note), n = sh.getLastRow() - 1;
+    if (n < 1) return { notes: [] };
+    return { notes: sh.getRange(2, 1, n, NOTE_HEADERS.length).getValues().filter(v => String(v[4]).trim()).map(v => ({ at: time_(v[0]), id: String(v[4]), k: String(v[5]).replace(/^'/, ''),
+      step: String(v[6]), sent: String(v[7]), tr: String(v[8]).replace(/^'/, ''), verdict: String(v[9]), fb: String(v[10]), why: String(v[11]), memo: String(v[12]).replace(/^'/, '') })) };
+  },
   deleteVoc(r) {
     checkPw_(r.pw);
     withLock_(() => deleteRows_(SH.voc, 0, r.id));
@@ -2328,6 +2337,8 @@ function clip_(v, max) {
   const s = String(v == null ? '' : v).slice(0, max);
   return /^[=+\-@']/.test(s) ? ' ' + s : s;
 }
+// 학생이 쓴 짧은 글은 '를 붙여 글자로 넣는다 (시트가 "3/4"를 날짜로, "50%"를 숫자로 바꾸지 않게). clip_를 거친 글이라 원래 '로 시작하는 글은 없다
+const txt_ = s => (s ? "'" + s : '');
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
