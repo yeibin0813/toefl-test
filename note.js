@@ -68,13 +68,19 @@ async function noteStart() {
   const V = S.review; if (!V || !V.r) return;
   const items = V.r.rows.filter(x => (x.kind === 'r' || x.kind === 'w') && !x.ok).map(x => Object.assign({ x }, x.kind === 'w' ? nFindW(V, x) : nFind(V.content, x))).filter(it => it.set);
   if (!items.length) return;
-  N = { id: V.r.id, items, i: 0, saved: 0, status: 'loading', err: '', mk: {}, keys: {}, grade: false, reasons: [], reasonsW: [], done: {} };
+  N = { id: V.r.id, items, i: 0, saved: 0, status: 'loading', err: '', mk: {}, keys: {}, grade: false, reasons: [], reasonsW: [], done: {}, fin: new Set() };
   nReset(); S.screen = 'note'; render(); window.scrollTo(0, 0);
   const cur = N;
   try {
     const j = await api('noteOpen', Object.assign(me(), { id: N.id }));
     if (N !== cur) return;
-    Object.assign(N, { status: 'ok', mk: j.mk || {}, keys: j.keys || {}, grade: !!j.grade, reasons: j.reasons || [], reasonsW: j.reasonsW || [] });
+    // 이어 하기: 이번 회에 마지막으로 저장한 문제의 다음 문제부터. 저장한 순서대로 보고, 마지막 문제를 저장했거나 이번 회에 이미 저장한 문제를 또 저장했으면 거기서 새 회
+    // (바로 앞과 같은 문제는 응답을 못 받아 다시 누른 것이라 한 번으로). 마지막 문제까지 저장했으면 처음부터
+    const at = {}; items.forEach((it, i) => { at[it.x.k] = i; });
+    let fin = new Set(), last = -1, prev = null;
+    (j.done || []).forEach(k => { if (!(k in at) || k === prev) return; if (fin.has(k) || last === items.length - 1) fin = new Set(); fin.add(k); last = at[k]; prev = k; });
+    if (last + 1 >= items.length) { fin = new Set(); last = -1; }
+    Object.assign(N, { status: 'ok', mk: j.mk || {}, keys: j.keys || {}, grade: !!j.grade, reasons: j.reasons || [], reasonsW: j.reasonsW || [], fin, saved: fin.size, i: last + 1, from: last + 1 });
     nReset();  // 빈칸 문항은 묶기 문장으로 나눈 뒤에야 칸이 든 문장을 안다
   } catch (e) { if (N !== cur) return; N.status = 'err'; N.err = e.message; }
   if (S.screen === 'note') { render(); if (N.status === 'ok' && nItem().w) nTop(); }  // 빈칸부터면 좁은 화면에서 카드로
@@ -197,7 +203,7 @@ function viewNote() {
     <div class="toolbar"><button class="btn primary" data-act="wbOpen">단어장 보기</button>${back}</div></div>`;
   const it = nItem(), x = it.x, q = it.q, sents = nSents(it), ev = N.step === 'pick' || N.step === 'tr1' ? [] : nEvidence(it), bk = it.w ? nBlank(it) : null;
   const L = x.correct || '';
-  const head = `<div class="qhead"><h2>오답 노트 <span class="num">${N.i + 1}/${N.items.length}</span></h2><span class="spacer"></span><button class="link" id="nSkip" data-act="nSkip">${N.i + 1 < N.items.length ? '이 문제 건너뛰기' : '끝내기'}</button>${back}</div>`;
+  const head = `<div class="qhead"><h2>오답 노트 <span class="num">${N.i + 1}/${N.items.length}</span></h2><span class="spacer"></span><button class="link" id="nSkip" data-act="nSkip">${N.i + 1 < N.items.length ? '이 문제 건너뛰기' : '끝내기'}</button>${N.from ? `<button class="link" data-act="nFirst"${N.i ? '' : ' disabled'}>처음부터</button>` : ''}${back}</div>`;
   const card = it.w ? nBlankCard(x) : rvChoice(q.n, q.insert ? '다음 문장이 들어갈 가장 알맞은 위치를 고르세요.' : q.q, q.insert ? LET.map(L => `위치 ■ ${L}`) : q.c, x, q.insert ? `<div class="insert-sent">${esc(q.insert)}</div>` : '', null);
   // 지문: 문장마다 누를 수 있다 (고르는 단계에서만). 고른 문장은 파랑, 근거는 초록. 문단은 <p>, 문단 안의 줄(목록·표)은 <br>
   const marks = nInsMarks(it, sents), mk = i => marks[i] ? marks[i].join(' ') : '';
@@ -339,10 +345,10 @@ function nNext(kb) {
 async function nSave() {
   const it = nItem(), memo = (document.getElementById('nMemo') || {}).value || '';
   N.memo = memo; N.busy = 'save'; N.msg = ''; nRender();
-  const cur = N;
+  const cur = N, fin = N.fin;
   try {
     await api('noteSave', Object.assign(me(), { id: N.id, k: it.x.k, reasons: [...N.why], memo, pick: it.w ? nSents(it)[nBlank(it).si].text : N.pick != null ? nSents(it)[N.pick].text : '', hit: nEvidence(it).length ? nEvidence(it).includes(N.pick) : null, period: S.period }));
-    if (N === cur) N.saved++;
+    if (N === cur && N.fin === fin && !fin.has(it.x.k)) { fin.add(it.x.k); N.saved++; }  // 저장 중에 처음부터를 눌렀으면 새 회에 세지 않는다
     if (!nSame(cur, it, 'why')) return; N.busy = ''; nAdvance();
   } catch (e) { if (!nSame(cur, it, 'why')) return; N.busy = ''; N.msg = e.message; nRender(); nKeep(); nSay(N.msg); }
 }
@@ -406,6 +412,7 @@ document.addEventListener('click', ev => {
   else if (act === 'nWhy') { const w = nReasons()[+b.dataset.i]; N.memo = (document.getElementById('nMemo') || {}).value || N.memo; N.why[N.why.has(w) ? 'delete' : 'add'](w); render(); }
   else if (act === 'nSave') nSave();
   else if (act === 'nSkip') { if (!(Date.now() - (N.at || 0) < 600)) nAdvance(); }
+  else if (act === 'nFirst' && !N.busy) { Object.assign(N, { i: 0, fin: new Set(), saved: 0, at: Date.now() }); nReset(); render(); nTop(); }  // 이어 하던 노트를 1번부터 새로. 단추는 1번에서 꺼진 채 자리에 남는다 (두 번 눌러도 다른 단추가 눌리지 않게)
   if (act === 'wbOpen') wbOpen();
   else if (act === 'wbBack') { S.screen = wbCanBack() ? 'note' : 'home'; render(); }
   else if (act === 'wbDrop') {
