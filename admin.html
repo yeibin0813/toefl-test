@@ -81,7 +81,7 @@ async function login(pw) {
   S.pw = pw;
   await run('login', async () => {
     const j = await call('adminLogin'); S.settings = j.settings; S.loggedIn = true; ssSet('pw', pw);
-    loadResults(); loadTests(); loadLc(); loadWr(); loadVoc(); loadSp();
+    loadResults(); loadTests(); loadLc(); loadWr(); loadVoc(); loadSp(); if (S.tab === 'notes') loadNotes();
   });
   if (!S.loggedIn) S.pw = '';
 }
@@ -114,7 +114,7 @@ function viewLogin() {
     <p class="hint">처음 비밀번호는 Apps Script 코드에 적힌 기본값이에요. 로그인한 뒤 설정 탭에서 꼭 바꿔 주세요.</p></form>`;
 }
 function tabs() {
-  const T = [['students', '학생별'], ['homework', '숙제 검사'], ['hard', '많이 틀린 문항'], ['results', '전체 기록'], ['settings', '설정'], ['tests', '문제']];
+  const T = [['students', '학생별'], ['homework', '숙제 검사'], ['hard', '많이 틀린 문항'], ['results', '전체 기록'], ['notes', '오답 노트'], ['settings', '설정'], ['tests', '문제']];
   return `<div class="tabs">${T.map(([k, l]) => `<button class="tab${S.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>`;
 }
 
@@ -285,6 +285,49 @@ function viewResults() {
         <td><button class="btn small danger" data-act="delAsk" data-id="${esc(a.id)}" aria-label="기록 삭제">삭제</button></td></tr>`).join('')}
       </tbody></table>` : `<div class="empty">아직 제출된 기록이 없어요. 학생이 시험을 끝내면 여기에 나타나요.</div>`}</div>
     ${sel ? detail(sel) : ''}</div>`;
+}
+// 오답 노트: 학생이 오답 노트에서 남긴 것 (해석 채점, 틀린 이유·메모). 기록 하나에 한 줄, 누르면 문항별로.
+// 거르기는 그 기록의 기간·반·회차·이름과, 날짜는 마지막으로 남긴 날로. 지운 기록(학생 삭제 포함)의 노트는 보여 주지 않는다 (오답노트 시트에는 남아 있다)
+const NOTE_V = { ok: ['정확', 'p-good'], close: ['거의', 'p-mid'], wrong: ['다시', 'p-bad'] };
+const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음'];  // 틀린 이유를 저장한 줄의 단계 (나머지는 해석 채점 줄)
+async function loadNotes() { await run('notes', async () => { S.notes = (await call('listNotes')).notes; }); }
+function noteGroups() {
+  const recs = new Map(S.results.map(a => [a.id, a])), by = new Map();
+  S.notes.forEach(n => { const a = recs.get(n.id); if (!a) return; if (!by.has(n.id)) by.set(n.id, { id: n.id, a, rows: [], last: 0 }); const g = by.get(n.id); g.rows.push(n); g.last = Math.max(g.last, n.at); });
+  return [...by.values()].map(g => Object.assign(g, { r: Object.assign({}, g.a, { finishedAt: g.last }),
+    saved: new Set(g.rows.filter(n => NOTE_SAVED.includes(n.step)).map(n => n.k)).size, grades: g.rows.filter(n => !NOTE_SAVED.includes(n.step)),
+    wrong: g.a.rows ? g.a.rows.filter(x => (x.kind === 'r' || x.kind === 'w') && !x.ok).length : null }));
+}
+function viewNotes() {
+  if (!S.results) return noResults();
+  if (!S.notes) return `<div class="stack">${filterBar()}<div class="tablebox"><div class="empty">${S.busy.notes ? '불러오는 중…' : '오답 노트를 불러오지 못했어요. 새로고침을 눌러 주세요.'}</div></div></div>`;
+  const list = noteGroups().filter(g => inFilter(g.r)).sort((a, b) => b.last - a.last), cols = S.cls ? 6 : 7;
+  return `<div class="stack">${filterBar()}
+    ${!list.length ? `<div class="tablebox"><div class="empty">${S.notes.length ? '이 조건에 맞는 오답 노트가 없어요.' : '아직 오답 노트를 한 학생이 없어요. 학생이 해석을 채점받거나 틀린 이유를 저장하면 여기에 나타나요.'}</div></div>` : `
+    ${tiles([['학생', `${new Set(list.map(g => g.r.cls + '|' + nk(g.r.name))).size}명`], ['기록', `${list.length}개`], ['저장한 문항', `${list.reduce((n, g) => n + g.saved, 0)}개`], ['해석 채점', `${list.reduce((n, g) => n + g.grades.length, 0)}회`]])}
+    <div class="tablebox"><table><thead><tr>${S.cls ? '' : '<th>반</th>'}<th>이름</th><th>시험</th><th>모듈</th><th>저장한 문항</th><th>해석 채점</th><th>마지막</th></tr></thead><tbody>
+      ${list.map(g => `<tr class="click${S.noteOpen === g.id ? ' sel' : ''}" data-act="noteRec" data-id="${esc(g.id)}" tabindex="0">${S.cls ? '' : `<td>${g.r.cls ? esc(g.r.cls) : '<span class="note">반 없음</span>'}</td>`}
+        <td style="white-space:nowrap"><b>${esc(g.r.name || '이름 없음')}</b></td><td>${esc(testLabel(g.a))}</td><td>${modLabel(g.a)}</td>
+        <td class="num">${g.saved}${g.wrong != null ? ` / ${g.wrong}` : ''}</td>
+        <td>${g.grades.length ? `<span class="num">${g.grades.length}회</span> ${Object.keys(NOTE_V).map(v => [v, g.grades.filter(n => n.verdict === v).length]).filter(([, c]) => c).map(([v, c]) => `<span class="pill ${NOTE_V[v][1]}">${NOTE_V[v][0]} ${c}</span>`).join(' ')}` : '<span class="note">–</span>'}</td>
+        <td class="num">${fmtDate(g.last)}</td></tr>
+        ${S.noteOpen === g.id ? `<tr class="inside"><td colspan="${cols}">${noteDetail(g)}</td></tr>` : ''}`).join('')}
+    </tbody></table></div>
+    <p class="hint">학생이 오답 노트에서 해석을 채점받거나 「저장하고 다음 문제」를 누를 때마다 쌓여요. 줄을 누르면 문항별로 학생이 쓴 해석, 채점 결과, 틀린 이유, 메모가 나와요. 「저장한 문항」은 틀린 이유를 저장한 문항 수 / 그 기록에서 틀린 리딩 문항 수예요. 날짜는 마지막으로 남긴 날로 걸러요. 새로 남긴 것은 새로고침을 누르면 보여요.</p>`}</div>`;
+}
+// 기록 하나의 오답 노트: 시험 문항 순서로, 문항마다 남긴 것을 시간 순서로
+function noteDetail(g) {
+  const xs = g.a.rows ? rowMap(g.a.rows) : {}, ks = [];
+  (g.a.rows || []).map(x => x.k).concat(g.rows.map(n => n.k)).forEach(k => { if (!ks.includes(k) && g.rows.some(n => n.k === k)) ks.push(k); });
+  // 문항 이름·학생 답·정답은 답안 표(answerTable)와 같게
+  const head = k => { const x = xs[k]; if (!x) return `<b>${esc(k)}</b>`;
+    return `<b>${esc(rowLabel(x))}</b> <span class="note">${kindLabel(x)} · 학생 답 ${x.given ? esc(x.gw || x.given) : '(빈칸)'}${x.correct == null ? '' : ` · 정답 ${x.kind === 'w' ? esc(x.correct) + (x.full ? ` (${esc(x.full)})` : '') : esc(x.cw || x.correct)}`}</span>`; };
+  const line = n => (NOTE_SAVED.includes(n.step)
+    ? `<span class="note">${fmtDate(n.at)} · 저장${n.step === '빈칸' ? '' : ' · ' + esc(n.step)}</span><br>틀린 이유: ${n.why ? esc(n.why) : '<span class="note">고르지 않음</span>'}${n.memo ? `<br>메모: ${esc(n.memo)}` : ''}${n.sent && n.step !== '빈칸' ? `<br><span class="note">고른 문장</span> ${esc(n.sent)}` : ''}`
+    : `<span class="note">${fmtDate(n.at)} · ${esc(n.step)} 해석</span><br>${esc(n.sent)}<br>→ ${esc(n.tr)}<br>${NOTE_V[n.verdict] ? `<span class="pill ${NOTE_V[n.verdict][1]}">${NOTE_V[n.verdict][0]}</span> ` : ''}${esc(n.fb)}`);
+  // 휴대폰에서 표가 옆으로 넓어도 글은 화면 폭 안에서 읽히게 (표를 옆으로 밀어도 따라온다)
+  return `<div class="sheet" style="padding:4px 16px;max-width:calc(100vw - 60px);position:sticky;left:10px">${ks.map((k, i) => `<div style="padding:12px 0${i ? ';border-top:1px solid var(--line)' : ''}">${head(k)}
+    ${g.rows.filter(n => n.k === k).sort((p, q) => p.at - q.at).map(n => `<div style="margin-top:8px">${line(n)}</div>`).join('')}</div>`).join('')}</div>`;
 }
 // 기록 하나의 답안: 문제 화면(학생 다시 보기와 같은 모양, 기본) 또는 표
 function detail(a) {
@@ -543,7 +586,7 @@ function render() {
   let body;
   if (!S.loggedIn) body = viewLogin();
   else body = tabs() + (S.msg ? `<div class="banner ${S.msg.kind}" style="margin-bottom:14px">${esc(S.msg.text)}</div>` : '') +
-    ({ students: viewStudents, homework: viewHomework, hard: viewHard, results: viewResults, settings: viewSettings, tests: viewTests }[S.tab] || viewStudents)();
+    ({ students: viewStudents, homework: viewHomework, hard: viewHard, results: viewResults, notes: viewNotes, settings: viewSettings, tests: viewTests }[S.tab] || viewStudents)();
   app.innerHTML = topBar() + `<main class="wrap">${body}</main>` + viewConfirm();
   if (active) { const el = document.getElementById(active); if (el) el.focus(); }
 }
@@ -569,13 +612,14 @@ document.addEventListener('submit', ev => {
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act;
-  if (act === 'tab') { S.tab = b.dataset.tab; ssSet('tab', S.tab); S.msg = null; render(); }
+  if (act === 'tab') { S.tab = b.dataset.tab; ssSet('tab', S.tab); S.msg = null; render(); if (S.tab === 'notes' && !S.notes) loadNotes(); }
+  else if (act === 'noteRec') { S.noteOpen = S.noteOpen === b.dataset.id ? null : b.dataset.id; render(); }
   else if (act === 'stu') { S.open = S.open === b.dataset.k ? null : b.dataset.k; S.sel = null; render(); }
   else if (act === 'day') { const d = b.dataset.d; S.days.has(d) ? S.days.delete(d) : S.days.add(d); render(); }
   else if (act === 'dq') { S.from = b.dataset.from; S.to = b.dataset.to; S.open = S.sel = null; render(); }
   else if (act === 'qclear') { S.q = ''; S.open = S.sel = null; render(); }
   else if (act === 'hwPick') { const k = b.dataset.k, cur = hwSel(); hwSave(cur.includes(k) ? cur.filter(x => x !== k) : cur.concat(k)); render(); }
-  else if (act === 'logout') { S.loggedIn = false; S.pw = ''; ssSet('pw', null); S.results = S.tests = S.lc = S.wr = S.voc = S.vocPick = S.sp = null; render(); }
+  else if (act === 'logout') { S.loggedIn = false; S.pw = ''; ssSet('pw', null); S.results = S.notes = S.tests = S.lc = S.wr = S.voc = S.vocPick = S.sp = null; render(); }
   else if (act === 'spUpload') {
     const file = S.spFile;
     if (!file) return flash('bad', '먼저 speaking_tests.json 파일을 골라 주세요.');
@@ -622,7 +666,7 @@ document.addEventListener('click', ev => {
       loadLc();  // 빠진 음원 목록도 새로
     });
   }
-  else if (act === 'reload') loadResults();
+  else if (act === 'reload') { loadResults(); if (S.tab === 'notes') loadNotes(); }
   else if (act === 'auUpload') uploadAudio();
   else if (act === 'sel') { S.sel = S.sel === b.dataset.id ? null : b.dataset.id; render(); if (S.sel && S.rvMode === 'screen') loadRecord(S.sel); }
   else if (act === 'rvMode') { S.rvMode = b.dataset.k; render(); if (S.rvMode === 'screen') loadRecord(S.sel); }
@@ -662,7 +706,7 @@ document.addEventListener('click', ev => {
     navigator.clipboard.writeText(csv).then(() => flash('ok', `${list.length}줄을 복사했어요. 엑셀이나 시트에 붙여 넣으세요.`), () => flash('bad', '복사하지 못했어요. 구글 시트의 결과 탭을 직접 열어 주세요.'));
   }
 });
-document.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-act="sel"], tr[data-act="stu"], tr[data-act="day"]')) { ev.preventDefault(); ev.target.click(); } });
+document.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-act="sel"], tr[data-act="stu"], tr[data-act="day"], tr[data-act="noteRec"]')) { ev.preventDefault(); ev.target.click(); } });
 document.addEventListener('change', ev => {
   const el = ev.target;
   if (el.id === 'auAll') { S.auAll = el.checked; render(); }
