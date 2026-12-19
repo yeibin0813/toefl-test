@@ -439,7 +439,7 @@ const API = {
     n.rows.forEach(x => { const s = noteSet_(tests, x, n.rec); if (s) { keys[x.k] = s.key; sets[s.key] = s.set; } });
     const mk = mkLoad_(Object.keys(sets)), out = {};
     Object.keys(mk).forEach(k => { if (mkFits_(mk[k], sets[k].passage)) out[k] = mk[k]; });  // 지문이 바뀌었으면 묶기는 보내지 않는다
-    return { keys, mk: out, grade: !!claudeKey_(), reasons: NOTE_REASONS, reasonsW: NOTE_REASONS_W };
+    return { keys, mk: out, grade: !!claudeKey_(), reasons: NOTE_REASONS, reasonsW: NOTE_REASONS_W, done: noteDone_(r.id) };
   },
   // 해석 채점: 학생이 고른 문장(그 지문에 있어야 한다)과 학생 해석을 Claude에게 보내 판정(ok 정확 / close 거의 / wrong 다시)과 한두 문장 피드백을 받는다. 빈칸 문항은 정답을 채운 지문의 문장
   noteGrade(r) {
@@ -2138,6 +2138,16 @@ function noteRec_(r) {
   const tid = x => (x.t != null ? x.t : rec.testId);
   const rows = (Array.isArray(f.d.rows) ? f.d.rows : []).filter(x => x && (x.kind === 'r' || x.kind === 'w') && !x.ok && tid(x) != null && rcOpen_(open, tid(x)));
   return { who, rec, rows, open, tid, me: norm_(f.row[1]) + '|' + norm_(f.row[15]) };
+}
+// 이 기록에서 틀린 이유까지 저장한 문항, 저장한 순서대로 줄마다 하나씩 (학생 화면이 마지막으로 저장한 문항 다음부터 이어 한다). 단계가 noteSave가 쓰는 값인 줄만 (채점 줄은 빼고)
+const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음'];
+function noteDone_(id) {
+  const sh = sheet_(SH.note), n = sh.getLastRow() - 1, out = [];
+  if (n < 1) return out;
+  const at = sh.getRange(2, 1, n, 1).getValues();
+  sh.getRange(2, 5, n, 3).getValues().forEach((v, i) => { if (String(v[0]) === String(id) && NOTE_SAVED.indexOf(String(v[2])) >= 0) out.push({ t: time_(at[i][0]), k: String(v[1]).replace(/^'/, '') }); });  // 문항은 '를 붙여 글자로 넣었다
+  // 선생님이 시트를 정렬해 두었을 수도 있어서 줄 순서 대신 시각으로 (같은 시각이면 줄 순서 그대로)
+  return out.sort((a, b) => a.t - b.t).map(x => x.k);
 }
 // 틀린 문항이 든 지문과 그 지문 키 ("회차-모듈-첫 문항 번호"). 빈칸은 "회차-모듈-첫 빈칸 번호"이고, passage는 정답을 채운 글
 function noteSet_(tests, x, rec) {
