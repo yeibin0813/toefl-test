@@ -109,8 +109,8 @@ const DRAFT_HEADERS = ['ID', '저장 시각', '이름', '기간', '반', '시험
 // JSON은 리스닝해설처럼 4만 5천 자씩 나눠 ~를 붙여 둔다. "오답노트" 시트: 학생이 해석을 채점받은 줄·틀린 이유를 고른 줄. "단어장" 시트: 학생이 모르는 단어로 표시한 단어
 const MK_CELLS = 4, MK_HEADERS = ['지문', '저장 시각', '문장 수'].concat(Array.from({ length: MK_CELLS }, (_, i) => 'JSON ' + (i + 1)));
 const NOTE_HEADERS = ['시각', '이름', '기간', '반', '기록 ID', '문항', '단계', '문장', '내 해석', '판정', '피드백', '틀린 이유', '메모'];
-// 빈칸: 빈칸 문항에서 넣은 단어면 '빈칸' (그 문장에는 정답이 채워져 있어서 정답 공개가 꺼지면 문장·출처를 보내지 않는다)
-const WB_HEADERS = ['시각', '이름', '반', '단어', '기본형', '뜻', '문장', '출처', '회차', '빈칸'];
+// 빈칸: 빈칸 문항에서 넣은 단어면 '빈칸' (그 문장에는 정답이 채워져 있어서 정답 공개가 꺼지면 문장·출처를 보내지 않는다). 별표: 학생이 외우기·시험에서 모르는 단어로 표시하면 ★
+const WB_HEADERS = ['시각', '이름', '반', '단어', '기본형', '뜻', '문장', '출처', '회차', '빈칸', '별표'];
 // 단어장 한도(학생 한 명), 학생 한 명이 6시간에 받을 수 있는 해석 채점 수, 모두 합쳐 6시간에 받을 수 있는 채점 수 (Claude API 요금 보호)
 const WB_MAX = 1000, NOTE_PER = 80, NOTE_ALL = 1500;
 // 오답노트·단어장 시트 전체 줄 한도 (시트 칸 한도를 지키려고), 학생 한 명이 6시간에 남길 수 있는 틀린 이유 수
@@ -481,8 +481,9 @@ const API = {
     noteQuota_('wb', n.me, WB_PER, WB_ALL, '단어를 너무 많이 넣었어요. 몇 시간 뒤에 다시 해 주세요.', '지금은 단어장에 넣는 사람이 많아서 잠시 쉬어요. 선생님께 알려 주세요.');
     withLock_(() => {
       const sheet = sheet_(SH.wb), keys = wbKeys_(sheet), mine = keys.filter(k => mine_(n.who, k.v[0], k.v[1]));
+      // 별표 칸은 넣지 않는다: 같은 단어를 다시 넣어도 별표는 그대로
       const line = [new Date(), clip_(r.name, 60), clip_(r.cls, 60), clip_(w, 60), clip_(base, 60), clip_(r.ko, 120), clip_(r.sent, 800), clip_(r.src, 60), "'" + n.tid(x), x.kind === 'w' ? '빈칸' : ''];
-      if (!sheet.getRange(1, WB_HEADERS.length).getValue()) sheet.getRange(1, WB_HEADERS.length).setValue(WB_HEADERS[WB_HEADERS.length - 1]);  // 이 칸이 생기기 전에 만든 시트
+      wbHead_(sheet);
       const at = mine.find(k => String(k.v[3]).toLowerCase() === base);
       if (at) {
         // 묶기 데이터가 없는 지문에서 다시 누르면 뜻이 비어 온다: 있던 것을 지우지 않는다 (문장은 그 회차와 같이, 남긴 문장·출처가 빈칸에서 왔으면 빈칸 표시도)
@@ -507,6 +508,18 @@ const API = {
       wbKeys_(sheet).filter(k => mine_(who, k.v[0], k.v[1]) && String(k.v[3]).toLowerCase() === base).map(k => k.row).sort((a, b) => b - a).forEach(row => sheet.deleteRow(row));
     });
     return { words: wbMine_(who, openNow_(r)) };
+  },
+  // 별표: 내 단어 하나에 ★을 붙이거나(on) 뗀다. 외우기의 「몰라요」·시험에서 틀린 단어, 단어장에서 누른 ☆
+  wbStar(r) {
+    checkCode_(r.code);
+    const who = who_(r), base = String(r.base || '').trim().toLowerCase(), on = r.on === true;
+    withLock_(() => {
+      const sheet = sheet_(SH.wb), rows = wbKeys_(sheet).filter(k => mine_(who, k.v[0], k.v[1]) && String(k.v[3]).toLowerCase() === base);
+      if (!rows.length) throw new Error('단어장에 없는 단어예요. 단어장을 다시 열어 주세요.');
+      wbHead_(sheet);
+      rows.forEach(k => sheet.getRange(k.row, WB_HEADERS.length).setValue(on ? '★' : ''));
+    });
+    return {};
   },
   // 기록 하나를 문제와 함께 다시 보기. 내 기록이고 지금 열린 회차일 때만 점수·채점 결과·문제(정답 뺀 것)를 보낸다.
   // 정답은 정답 공개가 켜져 있을 때만 보낸다. 빈칸 모아 풀기는 지금 열린 회차의 문항만 보여 준다 (동의어는 모든 회차).
@@ -2266,12 +2279,14 @@ function claudeGrade_(key, sent, tr, ref) {
 // 단어장 시트의 줄들 { row, v }
 function wbRows_(sheet) { const n = sheet.getLastRow() - 1; return n > 0 ? sheet.getRange(2, 1, n, WB_HEADERS.length).getValues().map((v, i) => ({ row: i + 2, v })) : []; }
 // 잠금 안에서 찾기용: 이름·반·단어·기본형만 (긴 문장 칸은 읽지 않는다). v[0] 이름 v[1] 반 v[2] 단어 v[3] 기본형
+// 칸이 생기기 전에 만든 시트: 머리줄을 채운다
+function wbHead_(sheet) { if (!sheet.getRange(1, WB_HEADERS.length).getValue()) sheet.getRange(1, 1, 1, WB_HEADERS.length).setValues([WB_HEADERS]); }
 function wbKeys_(sheet) { const n = sheet.getLastRow() - 1; return n > 0 ? sheet.getRange(2, 2, n, 4).getValues().map((v, i) => ({ row: i + 2, v })) : []; }
 function wbMine_(who, open) {
   // 아래 줄이 나중에 넣은 것이라 뒤집은 뒤 시각순으로 (같은 시각이면 나중 것이 먼저). 지금 닫힌 회차의 지문 문장은 보내지 않는다. 빈칸에서 넣은 것은 정답 공개가 꺼지면 문장·출처도
   return wbRows_(sheet_(SH.wb)).filter(x => mine_(who, x.v[1], x.v[2])).reverse().map(x => {
     const t = String(x.v[8]).replace(/^'/, '').trim(), hide = !!x.v[9] && !open.showAnswers;  // 회차는 '를 붙여 글자로 넣었다
-    return { at: time_(x.v[0]), w: String(x.v[3]).trim(), base: String(x.v[4]).trim(), ko: String(x.v[5]), sent: t && rcOpen_(open, t) && !hide ? String(x.v[6]) : '', src: hide ? '' : String(x.v[7]) };
+    return { at: time_(x.v[0]), w: String(x.v[3]).trim(), base: String(x.v[4]).trim(), ko: String(x.v[5]), sent: t && rcOpen_(open, t) && !hide ? String(x.v[6]) : '', src: hide ? '' : String(x.v[7]), star: !!String(x.v[10] == null ? '' : x.v[10]).trim() };
   })
     .sort((a, b) => b.at - a.at);
 }
@@ -2290,7 +2305,7 @@ function draftOpen_(s, open) {
 function withLock_(fn) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error('지금 요청이 많아요. 잠시 후 다시 시도해 주세요.');
-  try { return fn(); } finally { lock.releaseLock(); }
+  try { return fn(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); }  // 쓴 것을 시트에 보낸 뒤 푼다 (다음 요청이 지운 줄 번호를 옛것으로 읽지 않게)
 }
 // col번째 칸(0부터)이 id인 줄을 지운다
 function deleteRows_(name, col, id) {
