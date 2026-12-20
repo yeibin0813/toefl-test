@@ -7,7 +7,7 @@
 <title>NEW TOEFL 모의고사</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
-<link rel="stylesheet" href="style.css?v=36">
+<link rel="stylesheet" href="style.css?v=37">
 </head>
 <body>
 <div id="app"></div>
@@ -22,7 +22,7 @@
 <script src="voc.js?v=2"></script>
 <script src="speaking.js?v=30"></script>
 <script src="draft.js?v=1"></script>
-<script src="note.js?v=6"></script>
+<script src="note.js?v=7"></script>
 <script>
 const LS = 'toefl-rq2';
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(LS + k)); } catch (e) { return null; } };
@@ -583,7 +583,7 @@ document.addEventListener('click', ev => {
 });
 // 시험·다시 보기 화면에서는 문제를 복사하지 못하게 한다
 const guarded = () => document.body.classList.contains('exam-on') || document.body.classList.contains('review-on');
-const ownText = t => t.id === 'nTr' || t.id === 'nTrX' || t.id === 'nMemo';
+const ownText = t => t.id === 'nTr' || t.id === 'nTrX' || t.id === 'nMemo' || t.id === 'nOwn';
 document.addEventListener('contextmenu', ev => { if (guarded() && !ownText(ev.target)) ev.preventDefault(); });
 document.addEventListener('copy', ev => { if (guarded() && !(ev.target.classList && (ev.target.classList.contains('blank') || ev.target.classList.contains('wrtext') || ev.target.classList.contains('vin') || ownText(ev.target)))) ev.preventDefault(); });
 document.addEventListener('input', ev => {
