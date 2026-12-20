@@ -118,6 +118,8 @@ const NOTE_ROWS = 60000, WB_ROWS = 60000, NOTE_SAVE_PER = 400, WB_PER = 300, WB_
 const NOTE_REASONS = ['단어 뜻을 몰랐어요', '문장 구조를 잘못 읽었어요', '근거 문장을 못 찾았어요', '선택지를 잘못 이해했어요', '두 개 중에 헷갈렸어요', '시간이 부족했어요', '실수했어요'];
 // 빈칸 문항의 틀린 이유
 const NOTE_REASONS_W = ['단어를 몰랐어요', '철자를 틀렸어요', '형태(품사·시제·수)를 틀렸어요', '앞뒤 문맥을 못 읽었어요', '시간이 부족했어요', '실수했어요'];
+// 라이팅 재배열(Build a Sentence) 문항의 틀린 이유
+const NOTE_REASONS_B = ['어순을 잘못 놓았어요', '간접 의문문 순서를 헷갈렸어요', '관계사절 자리를 헷갈렸어요', '동사 형태(시제·수)를 헷갈렸어요', '필요 없는 조각을 골랐어요', '전치사·구동사를 잘못 붙였어요', '시간이 부족했어요', '실수했어요'];
 // 학생이 직접 쓴 틀린 이유는 고른 이유 뒤에 이 말을 붙여 같은 칸에 (관리자 화면이 이 말 앞뒤로 나눈다)
 const NOTE_OWN = '직접: ';
 const CLAUDE_MODEL = 'claude-sonnet-5-5';
@@ -437,7 +439,9 @@ const API = {
   },
   // 오답 노트 시작: 이 기록에서 틀린 리딩 문항마다 지문 키와, 그 지문의 묶기 데이터(있으면). 문제·해설은 다시 보기(myResult)에서 이미 받았다
   noteOpen(r) {
-    const n = noteRec_(r), keys = {}, sets = {}, tests = testsById_(n.rows.map(n.tid));
+    const n = noteRec_(r), keys = {}, sets = {};
+    if (n.wr) { const past = notePast_(r.id, new Set(n.rows.map(x => x.k))); return { keys, mk: {}, grade: false, reasonsB: NOTE_REASONS_B, done: past.filter(p => p.save).map(p => p.k), past }; }  // 재배열은 해석·묶기 없이 틀린 이유만
+    const tests = testsById_(n.rows.map(n.tid));
     n.rows.forEach(x => { const s = noteSet_(tests, x, n.rec); if (s) { keys[x.k] = s.key; sets[s.key] = s.set; } });
     const mk = mkLoad_(Object.keys(sets)), out = {};
     Object.keys(mk).forEach(k => { if (mkFits_(mk[k], sets[k].passage)) out[k] = mk[k]; });  // 지문이 바뀌었으면 묶기는 보내지 않는다
@@ -447,7 +451,7 @@ const API = {
   // 해석 채점: 학생이 고른 문장(그 지문에 있어야 한다)과 학생 해석을 Claude에게 보내 판정(ok 정확 / close 거의 / wrong 다시)과 한두 문장 피드백을 받는다. 빈칸 문항은 정답을 채운 지문의 문장
   noteGrade(r) {
     const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || ''));
-    if (!x) throw new Error('틀린 문항에서만 해석을 채점받을 수 있어요.');
+    if (!x || n.wr) throw new Error('틀린 리딩 문항에서만 해석을 채점받을 수 있어요.');
     const s = noteSet_(testsById_([n.tid(x)]), x, n.rec); if (!s) throw new Error('문제를 찾을 수 없어요. 선생님께 알려 주세요.');
     const sent = String(r.sent || '').replace(/\s+/g, ' ').trim(), tr = String(r.tr || '').replace(/\s+/g, ' ').trim();
     if (!sent || sent.length > 800 || mkNorm_(s.set.passage).indexOf(mkNorm_(sent)) < 0) throw new Error('지문에 있는 문장을 골라 주세요.');
@@ -464,12 +468,12 @@ const API = {
   noteSave(r) {
     const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || ''));
     if (!x) throw new Error('틀린 문항에서만 오답 노트를 남길 수 있어요.');
-    const why = (Array.isArray(r.reasons) ? r.reasons : []).map(String).filter(v => (x.kind === 'w' ? NOTE_REASONS_W : NOTE_REASONS).indexOf(v) >= 0);
+    const why = (Array.isArray(r.reasons) ? r.reasons : []).map(String).filter(v => (x.kind === 'b' ? NOTE_REASONS_B : x.kind === 'w' ? NOTE_REASONS_W : NOTE_REASONS).indexOf(v) >= 0);
     const own = (typeof r.own === 'string' ? r.own : '').replace(/\s+/g, ' ').trim().slice(0, 100);  // 학생이 쓴 글. 칸은 고른 이유나 「직접: 」으로 시작해 수식·날짜로 읽히지 않는다
     noteQuota_('ns', n.me, NOTE_SAVE_PER, 0, '오답 노트를 너무 많이 저장했어요. 몇 시간 뒤에 다시 해 주세요.');
     withLock_(() => {
       const sh = sheet_(SH.note); if (sh.getLastRow() > NOTE_ROWS) throw new Error('오답 노트 칸이 가득 찼어요. 선생님께 알려 주세요.');
-      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'w' ? '빈칸' : r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음', clip_(r.pick, 800), '', '', '', why.concat(own ? [NOTE_OWN + own] : []).join(', '), txt_(clip_(r.memo, 300))]);
+      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'b' ? '재배열' : x.kind === 'w' ? '빈칸' : r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음', clip_(x.kind === 'b' ? x.given : r.pick, 800), '', '', '', why.concat(own ? [NOTE_OWN + own] : []).join(', '), txt_(clip_(r.memo, 300))]);
     });
     return {};
   },
@@ -478,7 +482,7 @@ const API = {
   // 단어를 넣는다 (같은 기본형이 있으면 뜻·문장을 새로). 오답 노트의 틀린 문항(id·k)에서만. 단어·뜻·문장은 학생이 보낸 글이라 길이만 자른다
   wbAdd(r) {
     const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || ''));
-    if (!x) throw new Error('틀린 문항에서만 단어를 넣을 수 있어요.');
+    if (!x || n.wr) throw new Error('틀린 리딩 문항에서만 단어를 넣을 수 있어요.');
     const w = String(r.w || '').trim(), base = String(r.base || w).trim().toLowerCase();
     if (!/^[A-Za-z][A-Za-z'’ -]{0,59}$/.test(base) || !w || w.length > 60) throw new Error('단어를 다시 골라 주세요.');
     noteQuota_('wb', n.me, WB_PER, WB_ALL, '단어를 너무 많이 넣었어요. 몇 시간 뒤에 다시 해 주세요.', '지금은 단어장에 넣는 사람이 많아서 잠시 쉬어요. 선생님께 알려 주세요.');
@@ -2158,7 +2162,14 @@ function noteRec_(r) {
   const who = who_(r), f = findRecord_(r.id);
   if (!f || !mine_(who, f.row[1], f.row[15])) throw new Error('기록을 찾을 수 없어요. 다시 시도해 주세요.');
   const rec = f.rec, open = openNow_(r);
-  if (rec.lc || rec.wr || rec.sp || rec.voc || !(rec.testId != null || (rec.practice && rec.practice.sec !== 'syn'))) throw new Error('리딩 기록만 오답 노트를 할 수 있어요.');
+  // 라이팅은 재배열 틀린 문항만. 다시 보기(myResult)처럼 그 회차 해설지가 열렸을 때만 (정답 공개 설정과 따로). 틀린 문제 다시 풀기 기록은 문항마다 회차(t)가 있다
+  if (rec.wr) {
+    if (!recOpen_(rec, open)) throw new Error('이 회차는 지금 닫혀 있어요. 선생님께 회차를 열어 달라고 하세요.');
+    const wt = x => (x.t != null ? x.t : rec.wr.id), rows = (Array.isArray(f.d.rows) ? f.d.rows : []).filter(x => x && x.kind === 'b' && !x.ok && wrOpen_(open, wt(x)));
+    if (!rows.every(x => wrKeyOpen_(open, wt(x)))) throw new Error('이 회차 해설지가 아직 열리지 않아서 오답 노트를 할 수 없어요. 선생님께 알려 주세요.');
+    return { who, rec, rows, open, tid: wt, me: norm_(f.row[1]) + '|' + norm_(f.row[15]), wr: true };
+  }
+  if (rec.lc || rec.sp || rec.voc || !(rec.testId != null || (rec.practice && rec.practice.sec !== 'syn'))) throw new Error('리딩과 라이팅 재배열 기록만 오답 노트를 할 수 있어요.');
   if (!recOpen_(rec, open)) throw new Error('이 회차는 지금 닫혀 있어요. 선생님께 회차를 열어 달라고 하세요.');
   if (!open.showAnswers) throw new Error('선생님이 정답 공개를 꺼 두셔서 지금은 오답 노트를 할 수 없어요.');
   const tid = x => (x.t != null ? x.t : rec.testId);
@@ -2167,7 +2178,7 @@ function noteRec_(r) {
 }
 // 이 기록의 오답노트 줄, 남긴 시각 순서로. 틀린 문항(keys: 열린 회차의 틀린 문항) 줄만. save는 틀린 이유를 저장한 줄 (단계가 noteSave가 쓰는 값), 아니면 해석 채점 줄
 // 학생 화면이 이어 하기(저장한 문항의 다음부터)와 문제마다 「지난번에 남긴 것」에 쓴다. 문항·해석·메모의 '는 글자로 넣으려고 붙인 것
-const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음'];
+const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음', '재배열'];
 function notePast_(id, keys) {
   const sh = sheet_(SH.note), n = sh.getLastRow() - 1, out = [], hit = [];
   if (n < 1) return out;
