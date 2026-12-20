@@ -6,7 +6,8 @@
    해석 단계부터는 지문의 다른 문장도 눌러 따로 해석·채점받고(N.more), 그 문장의 모르는 단어도 단어장에 넣는다
    묶기 표기: ( ) 구, [ ] 절, {s|주어} {v|동사} {vp|수동 동사} {p|수동(비정형)} {h|분사} {hp|수동 분사}, \( \) 원문 괄호 */
 let N = null;  // 지금 하는 오답 노트
-const WB = { list: null, err: '', hide: false, v: 0, gone: new Set() };  // 단어장 화면. v: 요청 세대 (처음으로·반 바꾸기·새로 열기마다 올려, 그 전 요청의 늦은 응답은 버린다)
+const WB = { list: null, err: '', hide: false, v: 0, gone: new Set(), shown: new Set(), only: false, mode: null, Q: null, pend: new Set() };  // 단어장 화면. v: 요청 세대 (처음으로·반 바꾸기·새로 열기마다 올려, 그 전 요청의 늦은 응답은 버린다)
+// shown: 뜻 가리기에서 눌러 본 뜻 · only: ★ 별표만 · mode: 'card' 외우기 | 'quiz' 시험 (Q가 그 진행) · pend: 별표 요청이 아직 안 끝난 단어
 
 const NV = { ok: ['정확해요', 'ok'], close: ['거의 맞았어요', 'warn'], wrong: ['다시 봐요', 'bad'] };
 const nNorm = s => String(s == null ? '' : s).replace(/■/g, ' ').replace(/\s+/g, ' ').trim();
@@ -460,14 +461,17 @@ function nRestore(d) {
 }
 // 다시 보기로 (단추·휴대폰 뒤로 가기). pop: 뒤로 가기로 왔으면 기록(history)은 이미 빠졌다
 let N_POP = false;  // 우리가 부른 history.back()이 아직 오지 않았다
+// 새로 고치거나 탭을 되살리면 기록의 표시(nb·wq)는 남지만 그 기록은 앞 문서 것이다: 지우고, 이 문서가 다시 쌓는다
+if (history.state && (history.state.nb || history.state.wq)) history.replaceState(null, '');
 function nPop() { if (history.state && history.state.nb) { N_POP = true; history.back(); } }
 function nLeave(pop) {
   nClose(); N = null; S.screen = S.review ? 'review' : 'home'; render();
   if (!pop) nPop();
 }
 window.addEventListener('popstate', () => {
-  if (N_POP) { N_POP = false; if (S.screen === 'note' && N) history.pushState({ nb: 1 }, ''); return; }  // 그사이 오답 노트를 또 열었으면 닫지 않고 기록을 다시 쌓는다
-  if (S.screen === 'wb' && wbCanBack()) { S.screen = 'note'; render(); history.pushState({ nb: 1 }, ''); }  // 오답 노트에서 연 단어장: 뒤로 가면 오답 노트로
+  if (N_POP) { N_POP = false; if (S.screen === 'note' && N) history.pushState({ nb: 1 }, ''); else if (S.screen === 'wb' && WB.mode) history.pushState({ wq: 1 }, ''); return; }  // 그사이 오답 노트·외우기·시험을 또 열었으면 닫지 않고 기록을 다시 쌓는다
+  if (S.screen === 'wb' && WB.mode) { WB.mode = null; WB.Q = null; render(); window.scrollTo(0, 0); }  // 외우기·시험: 뒤로 가면 단어장 목록으로
+  else if (S.screen === 'wb' && wbCanBack() && !(history.state && history.state.wq)) { S.screen = 'note'; render(); history.pushState({ nb: 1 }, ''); }  // 오답 노트에서 연 단어장: 뒤로 가면 오답 노트로
   else if (S.screen === 'note' && N) nLeave(true);
 });
 // 새로 고친 뒤: 이 탭에서 오답 노트를 보던 중이었거나 새 버전으로 새로 고쳤으면(':boot') 입장하고 그 화면을 다시 연다.
@@ -485,7 +489,7 @@ async function nBoot() {
 // 새로 고쳤는데도 같은 차이가 남으면(캐시) 다시 하지 않는다 (':fresh'). 한 번 확인하면 1분은 쉰다
 let FRESH_AT = 0;
 const nSig = scripts => nHash([...scripts].map(x => x.getAttribute('src') || x.textContent).join('\n'));
-const freshOk = () => S.entered && !S.exam && !S.modal && ['home', 'review', 'note', 'wb'].includes(S.screen) && !(N && (N.busy || N.more));
+const freshOk = () => S.entered && !S.exam && !S.modal && ['home', 'review', 'note', 'wb'].includes(S.screen) && !(N && (N.busy || N.more)) && !WB.mode;
 async function freshCheck() {
   if (!freshOk() || Date.now() - FRESH_AT < 60e3) return;
   FRESH_AT = Date.now();
@@ -502,31 +506,152 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ---------- 단어장 ---------- */
 const wbCanBack = () => !!(N && N.status === 'ok' && S.review);  // 하던 오답 노트로 돌아갈 수 있나
 async function wbOpen() {
-  S.screen = 'wb'; WB.list = null; WB.err = ''; render(); window.scrollTo(0, 0);  // 앞 학생의 목록이 잠깐이라도 보이지 않게 비우고 받는다
+  S.screen = 'wb'; WB.list = null; WB.err = ''; WB.mode = null; WB.Q = null; WB.shown.clear(); render(); window.scrollTo(0, 0);  // 앞 학생의 목록이 잠깐이라도 보이지 않게 비우고 받는다
   const v = ++WB.v; WB.gone.clear();
   try { const j = await api('wbList', me()); if (v !== WB.v) return; WB.list = j.words || []; } catch (e) { if (v !== WB.v) return; WB.err = e.message; }
   if (S.screen === 'wb') render();
 }
+const wbHl = (sent, w) => { const k = nKey(w).replace(/[^a-z]/g, ''); return k ? esc(sent).replace(new RegExp(`\\b(${k}[a-z]*)`, 'i'), '<mark>$1</mark>') : esc(sent); };
+// 답 맞추기용: 소문자, 둥근 아포스트로피는 곧게, 글자와 '만 (빈칸·줄표·양끝 '는 따지지 않는다: species' = species)
+const wbFold = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'").replace(/[^a-z']/g, '').replace(/^'+|'+$/g, '');
+const wbCore = s => wbFold(s).replace(/'s$/, '');  // 소유격도 같은 낱말 (city's = city)
+const wbPool = () => (WB.list || []).filter(x => !WB.only || x.star);
+// 첫 글자만 두고 나머지 글자는 _ (빈칸·줄표는 그대로)
+const wbHint = w => String(w).replace(/^([^A-Za-z]*[A-Za-z])|[A-Za-z]/g, (m, first) => first || '_');
+// 시험 문장: 그 단어(넣은 꼴·기본형과 같은 낱말)를 모두 빈칸으로. 문장에서 못 찾으면 null (문장을 보이면 답이 보이거나 엉뚱하다)
+// html: 빈칸 문장, mark: 답한 뒤 같은 자리를 칠한 문장. 줄표가 든 단어(time-consuming)는 줄표로 이은 낱말을 한 덩어리로 본다
+function wbBlank(x) {
+  if (!x.sent) return null;
+  const want = new Set([wbCore(x.w), wbCore(x.base)].filter(Boolean)), forms = [], sent = String(x.sent);
+  let html = '', mark = '', at = 0;
+  sent.replace(/-/.test(x.w + x.base) ? /[A-Za-z'’]+(?:-[A-Za-z'’]+)*/g : /[A-Za-z'’]+/g, (m, i) => {
+    if (want.has(wbCore(m))) { const pre = esc(sent.slice(at, i)), [, stem, suf = ''] = m.match(/^(.+?)(['’]s)?$/i); html += pre + `<span class="wqblank">${esc(wbHint(stem) + suf)}</span>`; mark += pre + `<mark>${esc(m)}</mark>`; at = i + m.length; forms.push(wbCore(m)); }
+    return m;
+  });
+  return forms.length ? { html: html + esc(sent.slice(at)), mark: mark + esc(sent.slice(at)), forms } : null;
+}
+const wbAccept = it => new Set([wbCore(it.x.base), wbCore(it.x.w)].concat(it.b ? it.b.forms : []).filter(Boolean));
+const WQ_N = 20;  // shortcut: 시험은 한 번에 무작위 20문제. 개수를 고르고 싶다고 하면 칩으로
+const wbQuizable = list => list.map(x => ({ x, b: wbBlank(x) })).filter(it => it.x.ko || it.b);  // 뜻도 빈칸 문장도 없으면 낼 수 없다
+function wbStarBtn(x) {
+  return `<button class="wbstar" data-act="wbStar" data-base="${esc(x.base)}" aria-pressed="${!!x.star}" aria-label="별표 ${esc(x.base)}"${WB.pend.has(x.base) ? ' disabled' : ''}>${x.star ? '★' : '☆'}</button>`;
+}
+// 별표 붙이기·떼기: 바로 표시하고 서버에 남긴다 (다시 그리는 것은 부른 쪽이). 못 남기면 되돌린다. 그 단어의 요청이 끝나기 전에는 단추를 잠근다
+async function wbStar(x, on) {
+  if (!x) return;
+  if (WB.pend.has(x.base)) { x.next = on; return; }  // 앞 요청이 끝나면 마지막에 고른 대로 다시 보낸다
+  if (!!x.star === on) return;
+  x.star = on; WB.pend.add(x.base);  // 앞서 못 남긴 알림은 지우지 않는다 (다음 화면을 열 때 지운다)
+  let err = '';
+  try { await api('wbStar', Object.assign(me(), { base: x.base, on })); } catch (e) { err = e.message; x.star = !on; }
+  WB.pend.delete(x.base);
+  const nx = x.next; x.next = undefined;
+  if (!(WB.list && WB.list.includes(x))) return;  // 다른 학생(처음으로·반 바꾸기)이나 새 목록: 다시 보내지도 알리지도 않는다
+  if (nx !== undefined && nx !== !!x.star && !err) return wbStar(x, nx);
+  if (S.screen !== 'wb') return;
+  if (err) { WB.err = '별표를 남기지 못했어요. ' + err; nSay(WB.err); }
+  const q = WB.Q; if (WB.mode === 'quiz' && q && q.ok == null && q.i < q.items.length) return;  // 다음 문제를 쓰는 중: 다시 그리면 휴대폰 키보드가 내려간다 (알림은 다음에 그릴 때)
+  render();
+}
+// 외우기·시험 시작. 휴대폰 뒤로 가기가 단어장 목록으로 오게 기록을 하나 쌓는다
+function wbStart(mode, items, kb) {
+  if (!items.length) return render();
+  WB.err = ''; WB.mode = mode;
+  WB.Q = mode === 'card' ? { items, i: 0, show: false, dont: 0 } : { items, i: 0, ok: null, given: '', typed: '', right: 0, wrong: [] };
+  if (!(history.state && history.state.wq)) history.pushState({ wq: 1 }, '');
+  render(); window.scrollTo(0, 0);
+  const el = document.getElementById(mode === 'quiz' ? 'wqIn' : 'wbNext'); if (el && (mode === 'quiz' || kb)) el.focus({ preventScroll: true });
+}
+function wbStop() {
+  WB.mode = null; WB.Q = null; render(); window.scrollTo(0, 0);
+  if (history.state && history.state.wq) { N_POP = true; history.back(); }
+}
+function wbCheck(typed) {
+  const q = WB.Q, it = q && q.items[q.i], el = document.getElementById('wqIn');
+  if (!it || q.ok != null) return;
+  const g = el ? el.value.trim() : '';
+  if (typed && !wbCore(g)) {  // 빈 칸으로 「확인」은 하지 않는다 (모르면 「모르겠어요」). 한글로 쳤으면 알려 준다
+    const lb = document.querySelector('label[for="wqIn"]'); if (g && lb) { lb.textContent = '영어 알파벳으로 써 주세요 (한/영 키)'; nSay(lb.textContent); }
+    if (el) el.focus(); return;
+  }
+  q.given = typed ? g : ''; q.ok = !!typed && wbAccept(it).has(wbCore(g));
+  if (q.ok) q.right++; else { q.wrong.push(it.x); wbStar(it.x, true); }
+  render(); nSay(q.ok ? '맞았어요' : `틀렸어요. 정답 ${it.x.base}`);
+  const nx = document.getElementById('wqNext'); if (nx) nx.focus({ preventScroll: true });
+}
+function viewWbCard() {
+  const q = WB.Q, x = q.items[q.i], err = WB.err ? `<div class="banner bad">${esc(WB.err)}</div>` : '';
+  if (!x) {
+    const st = (WB.list || []).filter(y => y.star).length;
+    return `<div class="sheet stack" style="max-width:560px"><h2>다 봤어요</h2>
+      <p class="note" style="margin:0">${q.items.length}개 중 「몰라요」 ${q.dont}개. 지금 ★ 별표는 ${st}개예요.</p>${err}
+      <div class="toolbar">${st ? `<button class="btn primary" data-act="wbGo" data-m="card" data-only="1">★ 별표만 다시 외우기</button>` : ''}<button class="btn${st ? '' : ' primary'}" data-act="wbGo" data-m="quiz" data-only="${WB.only ? 1 : ''}"${wbQuizable(wbPool()).length ? '' : ' disabled'}>시험 보기</button><button class="btn" data-act="wbStop">단어장으로</button></div></div>`;
+  }
+  return `<div class="stack" style="max-width:560px">
+    <div class="qhead"><h2>외우기 <span class="note num">${q.i + 1} / ${q.items.length}</span></h2><span class="spacer"></span><button class="btn" data-act="wbStop">그만하기</button></div>${err}
+    <div class="sheet stack">
+      <div class="wbw">${wbStarBtn(x)}<b class="wbbig">${esc(x.base)}</b>${x.w && wbFold(x.w) !== wbFold(x.base) ? ` <span class="note">(${esc(x.w)})</span>` : ''}</div>
+      ${x.sent ? `<p class="wbsent">${wbHl(x.sent, x.w || x.base)}</p>` : ''}${x.src ? `<span class="note">${esc(x.src)}</span>` : ''}
+      ${q.show ? `<p class="wbmean">${x.ko ? esc(x.ko) : '<span class="note">뜻이 없어요. 사전에서 찾아보세요.</span>'}</p>` : ''}
+      <div class="toolbar">${q.show ? `<button class="btn" data-act="wbKnow" data-k="">몰라요 ★</button><button class="btn primary" id="wbNext" data-act="wbKnow" data-k="1">알아요</button>`
+        : `<button class="btn primary" id="wbNext" data-act="wbShow">뜻 보기</button>`}</div>
+    </div></div>`;
+}
+function viewWbQuiz() {
+  const q = WB.Q, it = q.items[q.i], err = WB.err ? `<div class="banner bad">${esc(WB.err)}</div>` : '';
+  if (!it) {
+    const w = q.wrong;
+    return `<div class="stack" style="max-width:560px"><div class="sheet stack"><h2>시험 끝 · <span class="num">${q.right} / ${q.items.length}</span> 맞았어요</h2>
+      <p class="note" style="margin:0">${w.length ? `틀린 ${w.length}개에 ★ 별표를 붙였어요.` : '다 맞았어요!'}</p>${err}
+      <div class="toolbar">${w.length ? `<button class="btn primary" data-act="wbRe">틀린 단어 다시 시험</button>` : ''}<button class="btn${w.length ? '' : ' primary'}" data-act="wbGo" data-m="quiz" data-only="${WB.only ? 1 : ''}"${wbQuizable(wbPool()).length ? '' : ' disabled'}>새 시험</button><button class="btn" data-act="wbStop">단어장으로</button></div></div>
+      ${w.length ? `<ul class="wblist sheet">${w.map(x => `<li class="wbrow"><div class="wbw">${wbStarBtn(x)}<b>${esc(x.base)}</b><span>${x.ko ? esc(x.ko) : ''}</span></div></li>`).join('')}</ul>` : ''}</div>`;
+  }
+  const x = it.x, done = q.ok != null;
+  const sent = `<p class="${it.b ? 'wbsent ' : ''}wqsent" id="wqSent">${it.b ? (done ? it.b.mark : it.b.html) : `<span class="wqblank">${esc(wbHint(x.base))}</span>`}</p>`;
+  const res = !done ? '' : q.ok ? `<p class="wqres ngood">맞았어요</p>`
+    : `<p class="wqres">${q.given ? `내 답 <span class="nbad">${esc(q.given)}</span> → ` : ''}정답 <b class="ngood">${esc(x.base)}</b>${x.w && wbFold(x.w) !== wbFold(x.base) ? ` <span class="note">(문장에서는 ${esc(x.w)})</span>` : ''} <span class="note">· ★ 별표를 붙였어요</span></p>`;
+  return `<div class="stack" style="max-width:560px">
+    <div class="qhead"><h2>시험 <span class="note num">${q.i + 1} / ${q.items.length}</span></h2><span class="spacer"></span><button class="btn" data-act="wbStop">그만하기</button></div>${err}
+    <div class="sheet stack">
+      ${x.ko ? `<p class="wbmean" id="wqKo">${esc(x.ko)}</p>` : '<p class="note" style="margin:0" id="wqKo">뜻이 없는 단어예요. 문장을 보고 써 보세요.</p>'}${sent}
+      <label class="note" for="wqIn">빈칸에 들어갈 영어 단어를 쓰세요</label>
+      <input class="vin" id="wqIn" aria-describedby="wqKo wqSent" value="${esc(done ? q.given : q.typed)}"${done ? ' disabled' : ''} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      ${res}
+      <div class="toolbar">${done ? `<button class="btn primary" id="wqNext" data-act="wbNextQ">${q.i + 1 < q.items.length ? '다음' : '결과 보기'}</button>`
+        : `<button class="btn" data-act="wbCheck" data-k="">모르겠어요</button><button class="btn primary" data-act="wbCheck" data-k="1">확인</button>`}</div>
+    </div></div>`;
+}
 function viewWb() {
+  if (WB.mode === 'card' && WB.Q) return viewWbCard();
+  if (WB.mode === 'quiz' && WB.Q) return viewWbQuiz();
   const back = `<button class="btn" data-act="wbBack">${wbCanBack() ? '오답 노트로' : '처음으로'}</button>`;
   if (!WB.list && !WB.err) return `<div class="sheet stack" style="max-width:520px"><h2>단어장을 불러오는 중…</h2><div>${back}</div></div>`;
-  const list = WB.list || [];
-  const hl = (sent, w) => { const k = nKey(w).replace(/[^a-z]/g, ''); return k ? esc(sent).replace(new RegExp(`\\b(${k}[a-z]*)`, 'i'), '<mark>$1</mark>') : esc(sent); };
-  const rows = list.map(x => `<li class="wbrow"><div class="wbw"><b>${esc(x.base)}</b>${x.w && x.w.toLowerCase() !== x.base ? ` <span class="note">(${esc(x.w)})</span>` : ''}
-      <span class="wbko${WB.hide ? ' hid" role="button" tabindex="0" aria-label="뜻 보기' : ''}">${x.ko ? esc(x.ko) : '<span class="note">뜻 없음</span>'}</span><span class="spacer"></span><button class="link" data-act="wbDrop" data-base="${esc(x.base)}">지우기</button></div>
-      ${x.sent ? `<p class="wbsent">${hl(x.sent, x.w || x.base)}</p>` : ''}${x.src ? `<span class="note">${esc(x.src)}</span>` : ''}</li>`).join('');
-  return `<div class="stack"><div class="qhead"><h2>단어장 <span class="note num">${list.length}개</span></h2><span class="spacer"></span>
+  const all = WB.list || [], list = wbPool(), stars = all.filter(x => x.star).length, quiz = wbQuizable(list).length;
+  const rows = list.map(x => { const hid = WB.hide && !WB.shown.has(x.base);
+    return `<li class="wbrow"><div class="wbw">${wbStarBtn(x)}<b>${esc(x.base)}</b>${x.w && x.w.toLowerCase() !== x.base ? ` <span class="note">(${esc(x.w)})</span>` : ''}
+      <span class="wbko${hid ? ' hid" role="button" tabindex="0" aria-label="뜻 보기' : ''}" data-base="${esc(x.base)}">${x.ko ? esc(x.ko) : '<span class="note">뜻 없음</span>'}</span><span class="spacer"></span><button class="link" data-act="wbDrop" data-base="${esc(x.base)}">지우기</button></div>
+      ${x.sent ? `<p class="wbsent">${wbHl(x.sent, x.w || x.base)}</p>` : ''}${x.src ? `<span class="note">${esc(x.src)}</span>` : ''}</li>`; }).join('');
+  const tools = all.length ? `<div class="toolbar"><span class="toolbar" role="group" aria-label="보일 단어"><button class="dchip" data-act="wbOnly" data-v="" aria-pressed="${!WB.only}">전체 ${all.length}</button><button class="dchip" data-act="wbOnly" data-v="1" aria-pressed="${WB.only}">★ 별표 ${stars}</button></span><span class="spacer"></span>
+      <button class="btn" data-act="wbGo" data-m="card" data-only="${WB.only ? 1 : ''}"${list.length ? '' : ' disabled'}>외우기</button><button class="btn primary" data-act="wbGo" data-m="quiz" data-only="${WB.only ? 1 : ''}"${quiz ? '' : ' disabled'}>시험 보기</button></div>
+    <p class="note" style="margin:0">외우기: 단어를 보고 뜻을 떠올린 뒤 「알아요」·「몰라요」를 눌러요. 시험: 뜻을 보고 영어로 써요 (한 번에 ${WQ_N}문제까지). 「몰라요」·틀린 단어에는 ★이 붙어요.${list.length > quiz ? ` 뜻도 문장도 없는 ${list.length - quiz}개는 시험에서 빠져요.` : ''}</p>` : '';
+  const empty = WB.err ? '' : all.length ? `<div class="tablebox"><div class="empty">별표한 단어가 없어요. ☆을 누르거나 외우기에서 「몰라요」를 누르면 ★이 붙어요.</div></div>`
+    : `<div class="tablebox"><div class="empty">아직 넣은 단어가 없어요. 오답 노트에서 모르는 단어를 누르면 여기에 모여요.</div></div>`;
+  return `<div class="stack"><div class="qhead"><h2>단어장 <span class="note num">${all.length}개</span></h2><span class="spacer"></span>
       <label class="check note"><input type="checkbox" id="wbHide"${WB.hide ? ' checked' : ''}> 뜻 가리기</label>${back}</div>
-    ${WB.err ? `<div class="banner bad">${esc(WB.err)}</div>` : ''}
-    ${list.length ? `<ul class="wblist sheet">${rows}</ul>` : WB.err ? '' : `<div class="tablebox"><div class="empty">아직 넣은 단어가 없어요. 오답 노트에서 모르는 단어를 누르면 여기에 모여요.</div></div>`}</div>`;
+    ${WB.err ? `<div class="banner bad">${esc(WB.err)}</div>` : ''}${tools}
+    ${list.length ? `<ul class="wblist sheet">${rows}</ul>` : empty}</div>`;
 }
 
 document.addEventListener('click', ev => {
-  const hid = ev.target.closest('.wbko.hid'); if (hid) { hid.classList.remove('hid'); ['role', 'tabindex', 'aria-label'].forEach(a => hid.removeAttribute(a)); return; }  // 가린 뜻을 눌러 하나씩 보기
+  const hid = ev.target.closest('.wbko.hid'); if (hid) { WB.shown.add(hid.dataset.base); hid.classList.remove('hid'); ['role', 'tabindex', 'aria-label'].forEach(a => hid.removeAttribute(a)); return; }  // 가린 뜻을 눌러 하나씩 보기 (다시 그려도 본 뜻은 보인 채로)
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act;
   // 처음으로·반 바꾸기: 같은 기기를 다음 학생이 쓸 수 있으니 오답 노트와 단어장을 비운다 (index.html의 같은 단추 처리와 함께 돈다)
-  if (act === 'home' || act === 'changeWho') { if (N) { nClose(); nPop(); } N = null; WB.list = null; WB.err = ''; WB.v++; }
+  if (act === 'home' || act === 'changeWho') {
+    if (N) nClose();
+    if (WB.mode && history.state && history.state.wq) { N_POP = true; history.go(N ? -2 : -1); } else if (N) nPop();  // 오답 노트에서 연 단어장이면 그 밑에 오답 노트 기록이 있다
+    N = null; WB.list = null; WB.err = ''; WB.v++; WB.mode = null; WB.Q = null; WB.only = false; WB.shown.clear();
+  }
   else if (act === 'noteStart') noteStart();
   else if (act === 'noteBack') nLeave(false);
   else if (!N && /^n[A-Z]/.test(act)) return;
@@ -547,16 +672,40 @@ document.addEventListener('click', ev => {
   else if (act === 'nFirst' && !N.busy) { Object.assign(N, { i: 0, fin: new Set(), saved: 0, at: Date.now() }); nReset(); render(); nTop(); }  // 이어 하던 노트를 1번부터 새로. 단추는 1번에서 꺼진 채 자리에 남는다 (두 번 눌러도 다른 단추가 눌리지 않게)
   if (act === 'wbOpen') wbOpen();
   else if (act === 'wbBack') { S.screen = wbCanBack() ? 'note' : 'home'; render(); }
+  else if (S.screen !== 'wb' || !WB.list || !/^wb/.test(act)) return;
+  else if (act === 'wbStar') { wbStar(WB.list.find(x => x.base === b.dataset.base), b.getAttribute('aria-pressed') !== 'true'); render(); }
+  else if (act === 'wbOnly') { WB.only = !!b.dataset.v; render(); }
+  else if (act === 'wbGo') { WB.only = !!b.dataset.only; const pool = shuffled(wbPool()); wbStart(b.dataset.m === 'quiz' ? 'quiz' : 'card', b.dataset.m === 'quiz' ? wbQuizable(pool).slice(0, WQ_N) : pool, ev.detail === 0); }
+  else if (act === 'wbStop') wbStop();
   else if (act === 'wbDrop') {
     const base = b.dataset.base, v = ++WB.v; WB.err = ''; WB.gone.add(base);
     WB.list = (WB.list || []).filter(x => x.base !== base); render();
-    api('wbDrop', Object.assign(me(), { base })).then(j => { if (v === WB.v && S.screen === 'wb') { WB.list = j.words.filter(x => !WB.gone.has(x.base)); render(); } },
-      e => { WB.gone.delete(base); if (v === WB.v && S.screen === 'wb') { WB.err = e.message + ' 단어장을 다시 열어 확인해 주세요.'; render(); } });
+    api('wbDrop', Object.assign(me(), { base })).then(j => { if (v === WB.v && S.screen === 'wb' && !WB.mode) { WB.list = j.words.filter(x => !WB.gone.has(x.base)); render(); } },  // 외우기·시험 중이면 그대로 (지운 단어는 이미 뺐다)
+      e => { WB.gone.delete(base); if (v === WB.v && S.screen === 'wb') { WB.err = e.message + ' 단어장을 다시 열어 확인해 주세요.'; if (!WB.mode) render(); } });
   }
+  else if (!WB.Q) return;
+  else if (act === 'wbShow' && WB.mode === 'card') { WB.Q.show = true; render(); nSay((WB.Q.items[WB.Q.i] || {}).ko || '뜻이 없어요'); if (ev.detail === 0) { const el = document.getElementById('wbNext'); if (el) el.focus({ preventScroll: true }); } }
+  else if (act === 'wbKnow' && WB.mode === 'card' && WB.Q.show) {
+    const q = WB.Q, x = q.items[q.i]; if (!x) return;
+    if (b.dataset.k) wbStar(x, false); else { q.dont++; wbStar(x, true); }  // 알아요: 별표를 뗀다 · 몰라요: 붙인다
+    q.i++; q.show = false; render();
+    if (ev.detail === 0) { const el = document.getElementById('wbNext') || document.querySelector('[data-act="wbGo"]'); if (el) el.focus({ preventScroll: true }); }
+  }
+  else if (act === 'wbCheck' && WB.mode === 'quiz') wbCheck(!!b.dataset.k);
+  else if (act === 'wbNextQ' && WB.mode === 'quiz' && WB.Q.ok != null) {
+    const q = WB.Q; q.i++; q.ok = null; q.given = ''; q.typed = ''; render();
+    const el = document.getElementById('wqIn') || document.querySelector('[data-act="wbRe"], [data-act="wbGo"]'); if (el) el.focus({ preventScroll: true });
+  }
+  else if (act === 'wbRe' && WB.mode === 'quiz') wbStart('quiz', wbQuizable(shuffled(WB.Q.wrong)), ev.detail === 0);
 });
-document.addEventListener('keydown', ev => { const t = ev.target; if ((ev.key === 'Enter' || ev.key === ' ') && t.matches && t.matches('span[role="button"]')) { ev.preventDefault(); t.click(); } });
-document.addEventListener('change', ev => { if (ev.target.id === 'wbHide') { WB.hide = ev.target.checked; render(); } });
+document.addEventListener('keydown', ev => {
+  const t = ev.target;
+  if ((ev.key === 'Enter' || ev.key === ' ') && t.matches && t.matches('span[role="button"]')) { ev.preventDefault(); t.click(); }
+  else if (ev.key === 'Enter' && t.id === 'wqIn' && !ev.isComposing) { ev.preventDefault(); wbCheck(true); }  // 시험: Enter로 확인 (한글 입력 조합 중의 Enter는 빼고)
+});
+document.addEventListener('change', ev => { if (ev.target.id === 'wbHide') { WB.hide = ev.target.checked; WB.shown.clear(); render(); } });
 document.addEventListener('input', ev => {
+  if (ev.target.id === 'wqIn' && WB.Q) { WB.Q.typed = ev.target.value; return; }
   if (ev.target.id === 'nTr' && N) N.tr = ev.target.value; else if (ev.target.id === 'nTrX' && N && N.more) N.more.tr = ev.target.value; else if (ev.target.id === 'nMemo' && N) N.memo = ev.target.value; else return;
   nStore();  // 치는 대로 이 기기에 남긴다
 });

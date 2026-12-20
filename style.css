@@ -380,3 +380,12 @@ mark.nbw, .nw.nbw { background: var(--ok-soft); color: inherit; font-weight: 600
 .wbko.hid { color: transparent; background: var(--line); border-radius: 4px; cursor: pointer; }
 .wbsent { margin: 4px 0 2px; font-family: var(--font-read); font-size: 14px; color: var(--muted); }
 .wbsent mark { background: #fff3b0; color: #18212b; }
+/* 단어장 별표 · 외우기 · 시험 */
+.wbstar { font: inherit; font-size: 20px; line-height: 1; min-width: 36px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; align-self: center; }
+.wbstar[aria-pressed="true"] { color: var(--warn); }
+.wbstar:disabled { opacity: .6; cursor: default; }
+.wbbig { font-family: var(--font-read); font-size: 26px; }
+.wbmean { font-size: 18px; font-weight: 600; margin: 0; }
+.wqsent { margin: 0; font-size: 16px; }
+.wqblank { font-family: var(--font-num); font-weight: 700; letter-spacing: .15em; color: var(--accent); }
+.wqres { margin: 0; }
