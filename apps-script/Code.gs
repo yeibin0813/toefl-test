@@ -118,6 +118,8 @@ const NOTE_ROWS = 60000, WB_ROWS = 60000, NOTE_SAVE_PER = 400, WB_PER = 300, WB_
 const NOTE_REASONS = ['단어 뜻을 몰랐어요', '문장 구조를 잘못 읽었어요', '근거 문장을 못 찾았어요', '선택지를 잘못 이해했어요', '두 개 중에 헷갈렸어요', '시간이 부족했어요', '실수했어요'];
 // 빈칸 문항의 틀린 이유
 const NOTE_REASONS_W = ['단어를 몰랐어요', '철자를 틀렸어요', '형태(품사·시제·수)를 틀렸어요', '앞뒤 문맥을 못 읽었어요', '시간이 부족했어요', '실수했어요'];
+// 학생이 직접 쓴 틀린 이유는 고른 이유 뒤에 이 말을 붙여 같은 칸에 (관리자 화면이 이 말 앞뒤로 나눈다)
+const NOTE_OWN = '직접: ';
 const CLAUDE_MODEL = 'claude-sonnet-5-5';
 
 function doGet() { return json_({ ok: true, message: '서버가 작동 중이에요.' }); }
@@ -463,10 +465,11 @@ const API = {
     const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || ''));
     if (!x) throw new Error('틀린 문항에서만 오답 노트를 남길 수 있어요.');
     const why = (Array.isArray(r.reasons) ? r.reasons : []).map(String).filter(v => (x.kind === 'w' ? NOTE_REASONS_W : NOTE_REASONS).indexOf(v) >= 0);
+    const own = (typeof r.own === 'string' ? r.own : '').replace(/\s+/g, ' ').trim().slice(0, 100);  // 학생이 쓴 글. 칸은 고른 이유나 「직접: 」으로 시작해 수식·날짜로 읽히지 않는다
     noteQuota_('ns', n.me, NOTE_SAVE_PER, 0, '오답 노트를 너무 많이 저장했어요. 몇 시간 뒤에 다시 해 주세요.');
     withLock_(() => {
       const sh = sheet_(SH.note); if (sh.getLastRow() > NOTE_ROWS) throw new Error('오답 노트 칸이 가득 찼어요. 선생님께 알려 주세요.');
-      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'w' ? '빈칸' : r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음', clip_(r.pick, 800), '', '', '', why.join(', '), txt_(clip_(r.memo, 300))]);
+      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'w' ? '빈칸' : r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음', clip_(r.pick, 800), '', '', '', why.concat(own ? [NOTE_OWN + own] : []).join(', '), txt_(clip_(r.memo, 300))]);
     });
     return {};
   },
