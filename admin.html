@@ -289,10 +289,12 @@ function viewResults() {
 // 오답 노트: 학생이 오답 노트에서 남긴 것 (해석 채점, 틀린 이유·메모). 기록 하나에 한 줄, 누르면 문항별로.
 // 거르기는 그 기록의 기간·반·회차·이름과, 날짜는 마지막으로 남긴 날로. 지운 기록(학생 삭제 포함)의 노트는 보여 주지 않는다 (오답노트 시트에는 남아 있다)
 const NOTE_V = { ok: ['정확', 'p-good'], close: ['거의', 'p-mid'], wrong: ['다시', 'p-bad'] };
-const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음'];  // 틀린 이유를 저장한 줄의 단계 (나머지는 해석 채점 줄)
-// 표에 쓰는 짧은 이름 (서버 NOTE_REASONS·NOTE_REASONS_W와 같은 글. 없는 글은 그대로)
+const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음', '재배열'];  // 틀린 이유를 저장한 줄의 단계 (나머지는 해석 채점 줄)
+const NOTE_PLAIN = ['빈칸', '재배열'];  // 문항 종류 말고는 더 알려 주지 않는 단계 (화면에 따로 쓰지 않는다)
+// 표에 쓰는 짧은 이름 (서버 NOTE_REASONS·NOTE_REASONS_W·NOTE_REASONS_B와 같은 글. 없는 글은 그대로)
 const NOTE_SHORT = { '단어 뜻을 몰랐어요': '단어 뜻', '문장 구조를 잘못 읽었어요': '문장 구조', '근거 문장을 못 찾았어요': '근거 못 찾음', '선택지를 잘못 이해했어요': '선택지 오해', '두 개 중에 헷갈렸어요': '둘 중 헷갈림',
-  '시간이 부족했어요': '시간 부족', '실수했어요': '실수', '단어를 몰랐어요': '단어 모름', '철자를 틀렸어요': '철자', '형태(품사·시제·수)를 틀렸어요': '형태', '앞뒤 문맥을 못 읽었어요': '문맥' };
+  '시간이 부족했어요': '시간 부족', '실수했어요': '실수', '단어를 몰랐어요': '단어 모름', '철자를 틀렸어요': '철자', '형태(품사·시제·수)를 틀렸어요': '형태', '앞뒤 문맥을 못 읽었어요': '문맥',
+  '어순을 잘못 놓았어요': '어순', '간접 의문문 순서를 헷갈렸어요': '간접 의문문', '관계사절 자리를 헷갈렸어요': '관계사절', '동사 형태(시제·수)를 헷갈렸어요': '동사 형태', '필요 없는 조각을 골랐어요': '필요 없는 조각', '전치사·구동사를 잘못 붙였어요': '전치사·구동사' };
 const NOTE_OWN = '직접: ', NOTE_OWN_L = '직접 씀';  // 학생이 직접 쓴 이유는 틀린 이유 칸 끝에 「직접: 글」로 (서버 noteSave)
 // 틀린 이유 칸 → 고른 이유들과 직접 쓴 글. 직접 쓴 글에는 쉼표가 들 수 있어 그 앞에서만 나눈다
 const noteWhy = s => { s = String(s || ''); const i = s.indexOf(NOTE_OWN); return { list: (i < 0 ? s : s.slice(0, i)).split(',').map(w => w.trim()).filter(Boolean), own: i < 0 ? '' : s.slice(i + NOTE_OWN.length).trim() }; };
@@ -306,13 +308,15 @@ function noteGroups() {
     g.rows.forEach(n => { if (NOTE_SAVED.includes(n.step) && !(saves.has(n.k) && saves.get(n.k).at > n.at)) saves.set(n.k, n); });
     saves.forEach(n => { const w = noteWhy(n.why); w.list.concat(w.own ? [NOTE_OWN_L] : []).forEach(x => { whys[x] = (whys[x] || 0) + 1; }); });
     return Object.assign(g, { r: Object.assign({}, g.a, { finishedAt: g.last }), saves, whys, saved: saves.size, grades: g.rows.filter(n => !NOTE_SAVED.includes(n.step)),
-      wrong: g.a.rows ? g.a.rows.filter(x => (x.kind === 'r' || x.kind === 'w') && !x.ok).length : null }); });
+      wrong: g.a.rows ? g.a.rows.filter(x => (x.kind === 'r' || x.kind === 'w' || x.kind === 'b') && !x.ok).length : null }); });
 }
-const noteQ = (g, k) => { const x = (g.a.rows || []).find(y => y.k === k); return x ? rowLabel(x) : k; };
-// 지금 거른 기록들의 틀린 이유: 리딩 문항과 빈칸은 고르는 이유가 달라 따로. 여러 개 고를 수 있어 %의 합은 100을 넘을 수 있다
+// 문항 이름: 재배열은 모듈이 없어 「(회차) 번호번」 (rowLabel은 M1-번호로 쓴다)
+const noteLabel = x => (x.kind === 'b' ? `${x.t != null ? 'T' + x.t + ' ' : ''}${x.n}번` : rowLabel(x));
+const noteQ = (g, k) => { const x = (g.a.rows || []).find(y => y.k === k); return x ? noteLabel(x) : k; };
+// 지금 거른 기록들의 틀린 이유: 리딩 문항·빈칸·라이팅 재배열은 고르는 이유가 달라 따로. 여러 개 고를 수 있어 %의 합은 100을 넘을 수 있다
 function noteWhyBox(list) {
-  const B = [{ t: '리딩 문항', w: false, n: 0, c: {} }, { t: '빈칸 채우기', w: true, n: 0, c: {} }], own = [];
-  list.forEach(g => g.saves.forEach(n => { const b = B[n.step === '빈칸' ? 1 : 0], w = noteWhy(n.why); b.n++;
+  const B = [{ t: '리딩 문항', n: 0, c: {} }, { t: '빈칸 채우기', n: 0, c: {} }, { t: '라이팅 재배열', n: 0, c: {} }], own = [];
+  list.forEach(g => g.saves.forEach(n => { const b = B[n.step === '빈칸' ? 1 : n.step === '재배열' ? 2 : 0], w = noteWhy(n.why); b.n++;
     w.list.concat(w.own ? [NOTE_OWN_L] : []).forEach(x => { b.c[x] = (b.c[x] || 0) + 1; }); if (w.own) own.push({ g, n, text: w.own }); }));
   const bs = B.filter(b => b.n);
   if (!bs.length) return '';
@@ -343,7 +347,7 @@ function viewNotes() {
         <td class="num">${fmtDate(g.last)}</td></tr>
         ${S.noteOpen === g.id ? `<tr class="inside"><td colspan="${cols}">${noteDetail(g)}</td></tr>` : ''}`).join('')}
     </tbody></table></div>
-    <p class="hint">학생이 오답 노트에서 해석을 채점받거나 「저장하고 다음 문제」를 누를 때마다 쌓여요. 위 막대는 지금 고른 조건에서 문항마다 마지막으로 저장한 틀린 이유예요 (한 문항에 여러 개 고를 수 있어서 %를 더하면 100이 넘을 수 있어요). 줄을 누르면 문항마다 틀린 이유와 메모가 한 줄로 나오고, 「자세히」를 누르면 학생이 쓴 해석과 채점 결과가 나와요. 「저장한 문항」은 틀린 이유를 저장한 문항 수 / 그 기록에서 틀린 리딩 문항 수예요. 날짜는 마지막으로 남긴 날로 걸러요. 새로 남긴 것은 새로고침을 누르면 보여요.</p>`}</div>`;
+    <p class="hint">학생이 오답 노트에서 해석을 채점받거나 「저장하고 다음 문제」를 누를 때마다 쌓여요. 위 막대는 지금 고른 조건에서 문항마다 마지막으로 저장한 틀린 이유예요 (한 문항에 여러 개 고를 수 있어서 %를 더하면 100이 넘을 수 있어요). 줄을 누르면 문항마다 틀린 이유와 메모가 한 줄로 나오고, 「자세히」를 누르면 학생이 쓴 해석과 채점 결과가 나와요. 「저장한 문항」은 틀린 이유를 저장한 문항 수 / 그 기록에서 틀린 문항 수(리딩, 라이팅은 재배열)예요. 해석 채점은 리딩만 있어요. 날짜는 마지막으로 남긴 날로 걸러요. 새로 남긴 것은 새로고침을 누르면 보여요.</p>`}</div>`;
 }
 // 기록 하나의 오답 노트: 시험 문항 순서로, 문항마다 마지막 틀린 이유·메모를 한 줄로. 「자세히」를 누르면 남긴 것 전부를 시간 순서로 (S.noteK: 펼친 「기록 ID|문항」)
 function noteDetail(g) {
@@ -351,9 +355,9 @@ function noteDetail(g) {
   (g.a.rows || []).map(x => x.k).concat(g.rows.map(n => n.k)).forEach(k => { if (!ks.includes(k) && g.rows.some(n => n.k === k)) ks.push(k); });
   // 문항 이름·학생 답·정답은 답안 표(answerTable)와 같게
   const head = k => { const x = xs[k]; if (!x) return `<b>${esc(k)}</b>`;
-    return `<b>${esc(rowLabel(x))}</b> <span class="note">${kindLabel(x)} · 학생 답 ${x.given ? esc(x.gw || x.given) : '(빈칸)'}${x.correct == null ? '' : ` · 정답 ${x.kind === 'w' ? esc(x.correct) + (x.full ? ` (${esc(x.full)})` : '') : esc(x.cw || x.correct)}`}</span>`; };
+    return `<b>${esc(noteLabel(x))}</b> <span class="note">${kindLabel(x)} · 학생 답 ${x.given ? esc(x.gw || x.given) : '(빈칸)'}${x.correct == null ? '' : ` · 정답 ${x.kind === 'w' ? esc(x.correct) + (x.full ? ` (${esc(x.full)})` : '') : esc(x.cw || x.correct)}`}</span>`; };
   const line = n => (NOTE_SAVED.includes(n.step)
-    ? `<span class="note">${fmtDate(n.at)} · 저장${n.step === '빈칸' ? '' : ' · ' + esc(n.step)}</span><br>틀린 이유: ${n.why ? esc(n.why) : '<span class="note">고르지 않음</span>'}${n.memo ? `<br>메모: ${esc(n.memo)}` : ''}${n.sent && n.step !== '빈칸' ? `<br><span class="note">고른 문장</span> ${esc(n.sent)}` : ''}`
+    ? `<span class="note">${fmtDate(n.at)} · 저장${NOTE_PLAIN.includes(n.step) ? '' : ' · ' + esc(n.step)}</span><br>틀린 이유: ${n.why ? esc(n.why) : '<span class="note">고르지 않음</span>'}${n.memo ? `<br>메모: ${esc(n.memo)}` : ''}${n.sent && !NOTE_PLAIN.includes(n.step) ? `<br><span class="note">고른 문장</span> ${esc(n.sent)}` : ''}`
     : `<span class="note">${fmtDate(n.at)} · ${esc(n.step)} 해석</span><br>${esc(n.sent)}<br>→ ${esc(n.tr)}<br>${NOTE_V[n.verdict] ? `<span class="pill ${NOTE_V[n.verdict][1]}">${NOTE_V[n.verdict][0]}</span> ` : ''}${esc(n.fb)}`);
   const brief = k => {
     const s = g.saves.get(k), w = s ? noteWhy(s.why) : null, mine = g.rows.filter(n => n.k === k), gr = mine.filter(n => !NOTE_SAVED.includes(n.step)), ns = mine.length - gr.length, key = g.id + '|' + k, open = S.noteK.has(key);
@@ -361,7 +365,7 @@ function noteDetail(g) {
     return `<div style="margin-top:6px">${!s ? '<span class="note">틀린 이유는 아직 저장하지 않았어요</span>'
         : w.list.length || w.own ? w.list.map(notePill).join(' ') + (w.own ? ` ${notePill(NOTE_OWN_L)} <span style="overflow-wrap:anywhere">${esc(w.own)}</span>` : '') : '<span class="note">이유를 고르지 않았어요</span>'}
       ${s && s.memo ? `<div style="margin-top:4px;overflow-wrap:anywhere">메모: ${esc(s.memo)}</div>` : ''}</div>
-      <div class="note" style="margin-top:4px">${[s && s.step !== '빈칸' ? esc(s.step) : '', gr.length ? `해석 ${gr.length}번 ${vs}` : '', ns > 1 ? `저장 ${ns}번` : '', s ? fmtDate(s.at) : ''].filter(Boolean).join(' · ')}
+      <div class="note" style="margin-top:4px">${[s && !NOTE_PLAIN.includes(s.step) ? esc(s.step) : '', gr.length ? `해석 ${gr.length}번 ${vs}` : '', ns > 1 ? `저장 ${ns}번` : '', s ? fmtDate(s.at) : ''].filter(Boolean).join(' · ')}
         <button class="btn small" id="nk-${esc(key)}" data-act="noteK" data-k="${esc(key)}" aria-expanded="${open}" style="margin-left:6px">${open ? '접기' : '자세히'}</button></div>
       ${open ? mine.slice().sort((p, q) => p.at - q.at).map(n => `<div style="margin-top:8px;padding-left:10px;border-left:2px solid var(--line)">${line(n)}</div>`).join('') : ''}`;
   };

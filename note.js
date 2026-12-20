@@ -3,6 +3,7 @@
    2) 그 문장을 해석하고 채점받는다 (틀리면 묶기와 주어·동사). 모르는 단어는 눌러서 단어장에 넣는다
    3) 해설의 근거 문장을 보여 준다. 고른 문장과 다르면 그 문장도 해석한다
    4) 틀린 이유를 고르고 해설을 본 뒤 다음 문제로
+   라이팅 재배열 문항은 내 문장·정답·해설을 보고 바로 틀린 이유만 (it.b: 다시 보기의 재배열 문항)
    해석 단계부터는 지문의 다른 문장도 눌러 따로 해석·채점받고(N.more), 그 문장의 모르는 단어도 단어장에 넣는다
    묶기 표기: ( ) 구, [ ] 절, {s|주어} {v|동사} {vp|수동 동사} {p|수동(비정형)} {h|분사} {hp|수동 분사}, \( \) 원문 괄호 */
 let N = null;  // 지금 하는 오답 노트
@@ -34,11 +35,12 @@ function nTop() {
   window.scrollTo(0, el ? el.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 0) - 8 : 0);
 }
 
-// 다시 보기 화면의 오답 노트 단추: 리딩 기록이고 정답 공개이고 틀린 리딩 문항이 있을 때
+// 다시 보기 화면의 오답 노트 단추: 리딩·라이팅 기록이고 정답 공개(라이팅은 해설지 공개)이고 틀린 리딩·재배열 문항이 있을 때
+const nWrong = (r, x) => !x.ok && (r.wr ? x.kind === 'b' : x.kind === 'r' || x.kind === 'w');
 function noteBtn(V) {
   const r = V.r;
-  if (!r || r.hidden || !V.showAnswers || !V.content || r.lc || r.wr || r.sp || r.voc || (r.practice && r.practice.sec === 'syn')) return '';
-  const n = r.rows.filter(x => (x.kind === 'r' || x.kind === 'w') && !x.ok).length;
+  if (!r || r.hidden || !V.showAnswers || !V.content || r.lc || r.sp || r.voc || (r.practice && r.practice.sec === 'syn')) return '';
+  const n = r.rows.filter(x => nWrong(r, x)).length;
   return n ? `<button class="btn primary" data-act="noteStart">오답 노트 (${n}문제)</button>` : '';
 }
 // 틀린 문항이 든 지문 찾기 (회차 기록은 content.test, 모아 풀기는 content.sets)
@@ -66,10 +68,10 @@ function nFindW(V, x) {
   return { set: { kind: 'Complete the Words', title: '', passage: out, questions: [] }, q: null, w: true, ws: w.start, bw: { word, nth } };
 }
 async function noteStart() {
-  const V = S.review; if (!V || !V.r) return;
-  const items = V.r.rows.filter(x => (x.kind === 'r' || x.kind === 'w') && !x.ok).map(x => Object.assign({ x }, x.kind === 'w' ? nFindW(V, x) : nFind(V.content, x))).filter(it => it.set);
+  const V = S.review; if (!V || !V.r || !V.content) return;
+  const wr = V.content.wr && V.content.wr.build, items = V.r.rows.filter(x => nWrong(V.r, x)).map(x => Object.assign({ x }, wr ? { b: wr.find(b => (b.k || '0-' + b.n) === x.k) } : x.kind === 'w' ? nFindW(V, x) : nFind(V.content, x))).filter(it => it.set || it.b);
   if (!items.length) return;
-  N = { id: V.r.id, items, i: 0, saved: 0, status: 'loading', err: '', mk: {}, keys: {}, grade: false, reasons: [], reasonsW: [], done: {}, fin: new Set(), past: [], visit: 0 };
+  N = { id: V.r.id, items, i: 0, saved: 0, status: 'loading', err: '', mk: {}, keys: {}, grade: false, reasons: [], reasonsW: [], reasonsB: [], done: {}, fin: new Set(), past: [], visit: 0 };
   nReset(); S.screen = 'note'; render(); window.scrollTo(0, 0);
   if (!(history.state && history.state.nb)) history.pushState({ nb: 1 }, '');  // 휴대폰 뒤로 가기가 사이트를 나가지 않고 다시 보기로 오게
   freshCheck();
@@ -83,7 +85,7 @@ async function noteStart() {
     let fin = new Set(), last = -1, prev = null;
     (j.done || []).forEach(k => { if (!(k in at) || k === prev) return; if (fin.has(k) || last === items.length - 1) fin = new Set(); fin.add(k); last = at[k]; prev = k; });
     const all = last === items.length - 1;
-    Object.assign(N, { status: 'ok', mk: j.mk || {}, keys: j.keys || {}, grade: !!j.grade, reasons: j.reasons || [], reasonsW: j.reasonsW || [], past: j.past || [], fin, saved: fin.size, i: all ? last : last + 1, from: last + 1 });
+    Object.assign(N, { status: 'ok', mk: j.mk || {}, keys: j.keys || {}, grade: !!j.grade, reasons: j.reasons || [], reasonsW: j.reasonsW || [], reasonsB: j.reasonsB || [], past: j.past || [], fin, saved: fin.size, i: all ? last : last + 1, from: last + 1 });
     // 이 기기에 남은, 저장하기 전에 쓰던 것 (뒤로 가기·새로 고침·창이 다시 열려도). 그 뒤로 다른 데서 저장한 게 있으면 서버 쪽 이어 하기대로
     if (!nRestore(nDraftFor(N.id, N.past))) { nReset(); if (all) N.step = 'end'; }  // 빈칸 문항은 묶기 문장으로 나눈 뒤에야 칸이 든 문장을 안다
   } catch (e) { if (N !== cur) return; N.status = 'err'; N.err = e.message; }
@@ -93,7 +95,7 @@ async function noteStart() {
 function nReset() {
   if (nItem()) RV_OPEN.delete('np|' + N.id + '|' + nItem().x.k);  // 「지난번에 남긴 것」은 문제를 시작할 때마다 접어 둔다 (전에 펼쳐 두었어도 고르는 단계에서 근거가 보이지 않게)
   const it = nItem(), w = !!(it && it.w && N.status === 'ok'), cur = w ? nBlank(it).si : null, d = w ? N.done[nDoneKey(it, cur)] : null;
-  Object.assign(N, { step: w ? 'tr1' : 'pick', pick: null, cur, todo: [], again: !!d, tr: d ? d.tr : '', g: d ? d.g : null, gErr: false, why: new Set(), own: '', ownOn: false, memo: '', busy: '', msg: '', unk: new Set(), more: null, moreBy: {}, mine: [], visit: N.visit + 1 });
+  Object.assign(N, { step: w ? 'tr1' : it && it.b ? 'why' : 'pick', pick: null, cur, todo: [], again: !!d, tr: d ? d.tr : '', g: d ? d.g : null, gErr: false, why: new Set(), own: '', ownOn: false, memo: '', busy: '', msg: '', unk: new Set(), more: null, moreBy: {}, mine: [], visit: N.visit + 1 });
 }
 const nItem = () => N.items[N.i];
 const nDoneKey = (it, si) => it.x.k.replace(/-\d+$/, '') + '-' + it.ws + '|' + si;  // 지문(모듈·첫 칸이나 첫 문항)과 문장. 이 노트에서 해석한 결과를 기억한다
@@ -113,6 +115,7 @@ function nSents(it) {
   if (it.sents) return it.sents;
   const mk = N.mk[N.keys[it.x.k]];
   if (mk) return (it.sents = mk);
+  if (!it.set) return (it.sents = []);  // 재배열 문항은 지문이 없다
   const out = [];
   it.set.passage.replace(/■/g, ' ').split('\n').forEach(line => line.split(/(?=[•▪◦]\s)/).forEach(seg => {
     // 뒤를 보는 정규식(?<=)은 iOS 16.3 이하에서 파일 전체를 못 읽게 해서 쓰지 않는다
@@ -183,6 +186,14 @@ function nBlankCard(x) {
   return `<div class="sheet stack nbcard"><div class="eyebrow">빈칸 ${esc(x.n)}번</div>
     <p class="nblank">내 답 ${x.given ? `<b class="nbad">${esc(pre)}${esc(x.given)}</b>` : '<span class="note">(안 씀)</span>'} → 정답 <b class="ngood">${esc(pre)}<u>${esc(x.correct || '')}</u></b></p></div>`;
 }
+// 재배열 문항 카드: 앞 문장, 내 문장과 정답, 해설 (다시 보기 wrReviewBody와 같은 모양)
+function nBuildCard(it) {
+  const x = it.x, b = it.b;
+  return `<div class="sheet stack nbcard"><div class="eyebrow">재배열 ${esc(b.n)}번</div><p style="margin:0">${esc(b.ctx)}</p>
+    <div class="wrsent"><span class="tag">내 답</span>${x.given ? esc(x.given) : '<span class="note">문장을 만들지 않았어요.</span>'}</div>
+    ${x.correct ? `<div class="wrsent ok"><span class="tag ok">정답</span>${esc(x.correct)}</div>` : ''}
+    ${b.x ? `<div class="rvx"><b>해설</b><p>${esc(b.x)}</p></div>` : wrBuildX(S.review.content.wr.x, b.n)}</div>`;
+}
 // 문장 넣기 문제가 있는 지문: ■ 자리(A~D)를 문장 사이에 표시한다. 돌려주는 값: 문장 번호 → 그 문장 앞에 붙일 표시, 'e'+번호 → 그 문장 뒤에 붙일 표시 (문단 끝의 ■)
 function nInsMarks(it, sents) {
   const ins = it.set.questions.find(q => q.insert); if (!ins) return {};
@@ -204,12 +215,13 @@ function viewNote() {
   const back = `<button class="btn" data-act="noteBack">다시 보기로</button>`;
   if (N.status === 'loading') return `<div class="sheet stack" style="max-width:520px"><h2>오답 노트를 준비하는 중…</h2><div>${back}</div></div>`;
   if (N.status === 'err') return `<div class="sheet stack" style="max-width:520px"><h2>오답 노트를 열 수 없어요</h2><div class="banner bad">${esc(N.err)}</div><div>${back}</div></div>`;
-  if (N.step === 'end') return `<div class="sheet stack" style="max-width:560px"><h2>오답 노트를 다 했어요</h2><p class="note" style="margin:0">틀린 ${N.items.length}문제 중 ${N.saved}문제에 틀린 이유를 남겼어요. 표시한 단어는 단어장에 있어요.</p>
-    ${N.past.length ? `<p class="note" style="margin:0">처음부터 다시 하면 문제마다 「지난번에 남긴 것」에서 전에 쓴 해석과 틀린 이유를 볼 수 있어요.</p>` : ''}
-    <div class="toolbar"><button class="btn primary" data-act="wbOpen">단어장 보기</button><button class="btn" data-act="nFirst">처음부터 다시 하기</button>${back}</div></div>`;
+  if (N.step === 'end') return `<div class="sheet stack" style="max-width:560px"><h2>오답 노트를 다 했어요</h2><p class="note" style="margin:0">틀린 ${N.items.length}문제 중 ${N.saved}문제에 틀린 이유를 남겼어요.${N.items[0].b ? '' : ' 표시한 단어는 단어장에 있어요.'}</p>
+    ${N.past.length ? `<p class="note" style="margin:0">처음부터 다시 하면 문제마다 「지난번에 남긴 것」에서 전에 ${N.items[0].b ? '남긴' : '쓴 해석과'} 틀린 이유를 볼 수 있어요.</p>` : ''}
+    <div class="toolbar">${N.items[0].b ? '' : '<button class="btn primary" data-act="wbOpen">단어장 보기</button>'}<button class="btn" data-act="nFirst">처음부터 다시 하기</button>${back}</div></div>`;
   const it = nItem(), x = it.x, q = it.q, sents = nSents(it), ev = N.step === 'pick' || N.step === 'tr1' ? [] : nEvidence(it), bk = it.w ? nBlank(it) : null;
   const L = x.correct || '';
   const head = `<div class="qhead"><h2>오답 노트 <span class="num">${N.i + 1}/${N.items.length}</span></h2><span class="spacer"></span><button class="link" id="nSkip" data-act="nSkip">${N.i + 1 < N.items.length ? '이 문제 건너뛰기' : '끝내기'}</button>${N.from ? `<button class="link" data-act="nFirst"${N.i ? '' : ' disabled'}>처음부터</button>` : ''}${back}</div>`;
+  if (it.b) return `<div class="stack" style="max-width:760px">${head}${nBuildCard(it)}${nPast(it)}<div class="stack nstep">${nStep(it, sents, ev)}</div></div>`;
   const card = it.w ? nBlankCard(x) : rvChoice(q.n, q.insert ? '다음 문장이 들어갈 가장 알맞은 위치를 고르세요.' : q.q, q.insert ? LET.map(L => `위치 ■ ${L}`) : q.c, x, q.insert ? `<div class="insert-sent">${esc(q.insert)}</div>` : '', null);
   // 지문: 문장마다 누를 수 있다 (고르는 단계에서만). 고른 문장은 파랑, 근거는 초록. 문단은 <p>, 문단 안의 줄(목록·표)은 <br>
   const marks = nInsMarks(it, sents), mk = i => marks[i] ? marks[i].join(' ') : '';
@@ -235,7 +247,7 @@ function nPast(it) {
   const rows = N.past.filter(p => p.k === it.x.k && p.v !== N.visit); if (!rows.length) return '';
   const sk = 'np|' + N.id + '|' + it.x.k;
   const line = p => p.save
-    ? `<div><span class="note">${fmtDate(p.t)} · 틀린 이유${p.step === '빈칸' ? '' : ` · ${esc(p.step)}`}</span><p style="margin:2px 0 0"><b>${esc(p.why)}</b>${p.memo ? ` · 메모: ${esc(p.memo)}` : ''}</p></div>`
+    ? `<div><span class="note">${fmtDate(p.t)} · 틀린 이유${p.step === '빈칸' || p.step === '재배열' ? '' : ` · ${esc(p.step)}`}</span><p style="margin:2px 0 0"><b>${esc(p.why)}</b>${p.memo ? ` · 메모: ${esc(p.memo)}` : ''}</p></div>`
     : `<div class="stack" style="gap:4px"><span class="note">${fmtDate(p.t)} · ${esc(p.step)} 해석</span><p style="margin:0">${esc(p.sent)}</p><p style="margin:0">→ ${esc(p.tr)}</p>${NV[p.verdict] ? `<div class="banner ${NV[p.verdict][1]}"><b>${NV[p.verdict][0]}</b>${p.fb ? ` ${esc(p.fb)}` : ''}</div>` : ''}</div>`;
   return `<details class="rvscript" data-sk="${esc(sk)}"${RV_OPEN.has(sk) ? ' open' : ''}><summary>지난번에 남긴 것 <span class="note">${rows.length}개 · 마지막 ${fmtDate(rows[rows.length - 1].t)}</span></summary>
     <div class="stack" style="padding:0 14px 12px;font-size:14px">${rows.map(line).join('')}</div></details>`;
@@ -304,7 +316,7 @@ function nStep(it, sents, ev) {
   if (N.step === 'why') {
     const C = S.review && S.review.content, xt = C && C.x && C.x[it.x.k];
     const hit = N.pick != null && ev.includes(N.pick);
-    return `${it.w ? '' : ev.length ? `<div class="banner ${hit ? 'ok' : ''}">${hit ? '근거 문장을 맞게 골랐어요.' : '근거는 초록색 문장이에요.'}</div>` : `<div class="banner">이 문제는 해설에 근거 문장 표시가 없어요.</div>`}
+    return `${it.w || it.b ? '' : ev.length ? `<div class="banner ${hit ? 'ok' : ''}">${hit ? '근거 문장을 맞게 골랐어요.' : '근거는 초록색 문장이에요.'}</div>` : `<div class="banner">이 문제는 해설에 근거 문장 표시가 없어요.</div>`}
       ${nMineCard(sents)}${xt ? `<div class="rvx"><b>해설</b><p>${rvExp(xt)}</p></div>` : ''}
       <div class="sheet stack"><div class="eyebrow">왜 틀렸을까요? <span class="note" style="text-transform:none;letter-spacing:0">· 여러 개 골라도 돼요</span></div>
       <div class="toolbar" role="group" aria-label="틀린 이유">${nReasons().map((w, i) => `<button class="dchip" id="nwhy-${i}" data-act="nWhy" data-i="${i}" aria-pressed="${N.why.has(w)}"${busy ? ' disabled' : ''}>${esc(w)}</button>`).join('')}<button class="dchip" id="nOwnB" data-act="nOwn" aria-pressed="${N.ownOn}"${busy ? ' disabled' : ''}>직접 쓰기</button></div>
@@ -377,7 +389,7 @@ async function nSave() {
   const cur = N, fin = N.fin, v0 = N.visit, why = [...N.why], own = nOwnText(), hit = nEvidence(it).length ? nEvidence(it).includes(N.pick) : null;
   try {
     await api('noteSave', Object.assign(me(), { id: N.id, k: it.x.k, reasons: why, own, memo, pick: it.w ? nSents(it)[nBlank(it).si].text : N.pick != null ? nSents(it)[N.pick].text : '', hit, period: S.period }));
-    if (N === cur) nLog(it, v0, { save: true, step: it.w ? '빈칸' : hit === true ? '근거 맞게 고름' : hit === false ? '근거 다르게 고름' : '근거 표시 없음', why: why.concat(own ? ['직접: ' + own] : []).join(', '), memo });
+    if (N === cur) nLog(it, v0, { save: true, step: it.b ? '재배열' : it.w ? '빈칸' : hit === true ? '근거 맞게 고름' : hit === false ? '근거 다르게 고름' : '근거 표시 없음', why: why.concat(own ? ['직접: ' + own] : []).join(', '), memo });
     if (N === cur && N.fin === fin && !fin.has(it.x.k)) { fin.add(it.x.k); N.saved++; }  // 저장 중에 처음부터를 눌렀으면 새 회에 세지 않는다
     if (N === cur && N.step === 'end' && S.screen === 'note') render();  // 저장 중에 끝내기를 눌렀으면 끝 화면의 수를 고친다
     if (!nSame(cur, it, 'why')) return; N.busy = ''; nAdvance();
@@ -399,7 +411,7 @@ async function nWord(si, wi) {
   catch (e) { if (!nSame(cur, it)) return; N.unk.delete(key); (N.more && N.more.si === si ? N.more : N).msg = e.message; nRender(); nSay(e.message); }
 }
 const nSrc = it => (isTpo(it.x.t) ? tpoName(it.x.t) : `TEST ${it.x.t != null ? it.x.t : (S.review && S.review.r.testId || '')}`) + ` ${it.w ? '빈칸 ' : ''}${it.x.n}번`;
-const nReasons = () => (nItem() && nItem().w ? N.reasonsW : N.reasons);
+const nReasons = () => { const it = nItem(); return it && it.b ? N.reasonsB : it && it.w ? N.reasonsW : N.reasons; };
 // 직접 쓴 이유 (「직접 쓰기」를 켰을 때만). 서버는 틀린 이유 칸 끝에 「직접: 글」로 남긴다
 const nOwnText = () => (N.ownOn ? String(N.own || '').replace(/\s+/g, ' ').trim().slice(0, 100) : '');
 const nCanSave = () => !!(N.why.size || nOwnText());
@@ -447,7 +459,7 @@ function nRestore(d) {
   const it = N.items[i], n = nSents(it).length, ok = v => Number.isInteger(v) && v >= 0 && v < n;
   const okG = g => (g && typeof g === 'object' && (g.verdict === '' || NV[g.verdict]) ? { verdict: g.verdict, feedback: String(g.feedback || '') } : null);
   const tr = d.step === 'tr1' || d.step === 'tr2';
-  if (d.sh !== nSentSig(it) || !['pick', 'tr1', 'tr2', 'why'].includes(d.step) || (it.w && (d.step === 'pick' || d.step === 'tr2')) || (d.pick != null && !ok(d.pick)) || (tr && !ok(d.cur)) || !Array.isArray(d.todo) || !d.todo.every(ok)) return false;
+  if (d.sh !== nSentSig(it) || !['pick', 'tr1', 'tr2', 'why'].includes(d.step) || (it.w && (d.step === 'pick' || d.step === 'tr2')) || (it.b && d.step !== 'why') || (d.pick != null && !ok(d.pick)) || (tr && !ok(d.cur)) || !Array.isArray(d.todo) || !d.todo.every(ok)) return false;
   const at = {}; N.items.forEach(x => { at[x.x.k] = 1; });
   N.i = i; nReset();
   const done = {}; Object.keys(d.done && typeof d.done === 'object' ? d.done : {}).forEach(k => { const v = d.done[k]; if (v && typeof v.tr === 'string') done[k] = { tr: v.tr, g: okG(v.g) }; });
