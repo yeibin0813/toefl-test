@@ -336,7 +336,7 @@ u.trap { text-decoration-color: var(--bad); text-decoration-thickness: 1.5px; te
 
 /* ---------- 오답 노트 · 단어장 ---------- */
 .review-on textarea { user-select: text; -webkit-user-select: text; }
-#nTr, #nTrX, #nMemo, #nOwn { font-size: 16px; font-weight: 400; }
+#nTr, #nTrX, #nMemo, #nOwn, #nAsk { font-size: 16px; font-weight: 400; }
 .nstick { position: sticky; bottom: 0; z-index: 5; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: 0 -4px 14px rgba(0,0,0,.08); }
 .nps p { line-height: 1.9; }
 .nps .ns { padding: 1px 0; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
