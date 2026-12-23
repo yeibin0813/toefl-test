@@ -12,7 +12,7 @@ function viewWrList() {
   const keyList = keys.length ? `<section class="sheet stack"><div><h2 style="font-size:18px">해설지</h2><p class="note" style="margin:4px 0 0">재배열 정답과 해설, 이메일·토론 모범 답안의 해석·구성·핵심 표현이에요.</p></div>
     <div class="toolbar">${keys.map(k => `<button class="btn small" data-act="wrKey" data-id="${k.id}">${esc(k.title)} 해설지</button>`).join('')}</div></section>` : '';
   if (!tests.length) return `<div class="banner">지금 열려 있는 라이팅 회차가 없어요. 선생님께 문의하세요.</div>${keyList}`;
-  const all = mineList(), best = id => bestText(all && all.filter(a => a.wr && a.wr.id === id), () => '재배열 ');
+  const all = mineList(), of = id => all && all.filter(a => a.wr && a.wr.id === id), best = id => bestText(of(id), () => '재배열 ') + gradeTag(of(id));
   // 틀린 재배열 문항이 있는 기록이 하나라도 있으면 (점수를 받은 기록만 안다)
   const redo = all && all.some(a => a.wr && a.score != null && a.score < a.total) ? `<section class="sheet stack"><div><h2 style="font-size:18px">재배열 틀린 문제</h2><p class="note" style="margin:4px 0 0">지금 열린 회차에서 마지막으로 낸 답이 틀린 재배열 문항을 모아 다시 풀어요. 순서는 섞이고, 한 번에 30문항까지, 문항마다 41초예요.</p></div>
     <div><button class="btn" data-act="wrWrong"${S.busy ? ' disabled' : ''}>${S.busy === 'wrWrong' ? '불러오는 중…' : '틀린 문제 다시 풀기'}</button></div></section>` : '';

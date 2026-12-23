@@ -16,12 +16,13 @@
 <script src="config.js"></script>
 <script src="api.js"></script>
 <script src="review.js?v=37"></script>
-<script src="listening.js?v=3"></script>
+<script src="listening.js?v=5"></script>
 <script src="wrong.js?v=35"></script>
-<script src="writing.js?v=5"></script>
+<script src="writing.js?v=6"></script>
 <script src="voc.js?v=2"></script>
-<script src="speaking.js?v=30"></script>
-<script src="draft.js?v=1"></script>
+<script src="speaking.js?v=31"></script>
+<script src="draft.js?v=2"></script>
+<script src="full.js?v=1"></script>
 <script src="note.js?v=10"></script>
 <script>
 const LS = 'toefl-rq2';
@@ -43,7 +44,7 @@ const PART_LABEL = { '0w': 'M1 Complete the Words', '0r': 'M1 Reading', '1w': 'M
 // S.review: 기록 하나 다시 보기 { id, back('home' | 'result'), status, r, showAnswers, content, onlyWrong, err }
 const S = { screen: 'home', name: lsGet(':name') || '', code: lsGet(':code') || '', period: lsGet(':period') || '', cls: lsGet(':cls') || '',
   tab: lsGet(':tab') || 'rc', entered: false, tests: [], lcTests: [], wrTests: [], wrKeys: [], vocSets: [], spTests: [], wrKey: null, pick: null, lcPick: null, exam: lsGet(':exam'), result: null, modal: null, busy: '', err: '',
-  mine: null, review: null, drafts: null };
+  mine: null, review: null, drafts: null, ...(lsGet(':ai') || {}) };
 // 딕테이션과 같은 반 목록: 기간 → 반 그룹 → 반. 반 값은 "주니어 화목 U반"처럼 그룹 이름을 붙여 저장한다.
 const PERS = typeof PERIODS !== 'undefined' && Array.isArray(PERIODS) ? PERIODS : null;
 function periodNow() {
@@ -110,10 +111,11 @@ async function enter() {
   S.busy = 'enter'; render();
   try {
     const j = await api('enter', me());
-    S.tests = j.tests; S.tpo = j.tpo || []; S.synAll = j.synAll || null; S.lcTests = j.lcTests || []; S.wrTests = j.wrTests || []; S.wrKeys = j.wrKeys || []; S.vocSets = j.vocSets || []; S.spTests = j.spTests || []; S.pa = !!j.pa; S.entered = true;
+    S.tests = j.tests; S.tpo = j.tpo || []; S.synAll = j.synAll || null; S.lcTests = j.lcTests || []; S.wrTests = j.wrTests || []; S.wrKeys = j.wrKeys || []; S.vocSets = j.vocSets || []; S.spTests = j.spTests || []; S.fullTests = j.fullTests || []; S.pa = !!j.pa; S.grade = !!j.grade; S.entered = true; S.pred = S.mine = S.drafts = null;  // 앞사람 점수와 기록이 남지 않게
+    lsSet(':ai', { pa: S.pa, grade: S.grade });  // 시험 중에 새로고침해도 AI 채점이 이어지게
     S.name = S.name.trim().replace(/\s+/g, ' ');
     lsSet(':name', S.name); lsSet(':code', S.code.trim()); lsSet(':period', S.period); lsSet(':cls', S.cls.trim());
-    loadMine();
+    loadMine().then(loadPred);
   } catch (e) { S.err = e.message; }
   S.busy = ''; render();
 }
@@ -121,7 +123,7 @@ async function enter() {
 // 서버에서 같은 반·이름의 기록을 받는다. 받는 동안 새로 낸 기록(added)은 받은 목록 앞에 붙인다.
 async function loadMine() {
   const cur = S.mine = { status: 'loading', list: null, added: (S.mine && S.mine.added) || [], more: false }, dv = DR.v;
-  const shows = () => ['home', 'pick', 'lcpick'].includes(S.screen);
+  const shows = () => ['home', 'pick', 'lcpick', 'full'].includes(S.screen);
   try {
     const j = await api('myResults', me());
     if (S.mine !== cur) return;  // 그사이 반·이름을 바꿨다
@@ -131,6 +133,61 @@ async function loadMine() {
     cur.capped = j.results.length >= 300; cur.status = 'ok';
   } catch (e) { if (S.mine !== cur) return; cur.status = 'err'; cur.err = e.message; }
   if (shows()) render();
+}
+// 세트별 예상 점수: 리딩·리스닝 한 세트(Module 1, 2)를 다 풀면 서버가 그 세트의 6.0 만점 점수를 낸다. S.pred: { status, sets: { 'R45': { score, ok, n, more, known }, 'Lnew-9': … }, fulls: { 풀 모의고사 ID: { R, L, S, W, T } }, recs: { 라이팅·스피킹 기록 ID: { score, a, b, why } } }
+async function loadPred() {
+  const { sets = {}, fulls = {}, recs = {} } = S.pred || {}, cur = S.pred = { status: 'loading', sets, fulls, recs }, was = JSON.stringify([sets, fulls, recs]);
+  if (S.screen === 'full') render();
+  try { Object.assign(cur, await api('myPred', me()), { status: 'ok' }); } catch (e) { cur.status = 'err'; }
+  if (S.pred === cur && ((S.screen === 'home' && S.entered && JSON.stringify([cur.sets, cur.fulls, cur.recs]) !== was) || S.screen === 'full' || (S.screen === 'result' && S.result && S.result.r && predKey(S.result.r)))) render();
+  if (S.pred === cur && S.screen === 'full' && S.full) fullAsk(S.full);
+}
+/* ---------- 라이팅·스피킹 AI 채점 ---------- */
+// 통째로 푼 라이팅·스피킹 기록만 채점한다. 답이 오면 점수를 새로 받는다. GR: 채점 중인 기록과 안 된 까닭
+const GR = { busy: new Set(), err: {} };
+const gradeOn = a => !!S.grade && !a.hidden && !(a.secs && a.secs.length) && !!((a.wr && !a.wr.wrong) || (a.sp && !a.sp.wrong && S.pa));
+async function gradeRec(id, sp) {
+  if (GR.busy.has(id)) return;
+  const who = me(), same = () => (S.entered || S.screen !== 'home') && who.name === me().name && who.cls === me().cls;
+  GR.busy.add(id); delete GR.err[id]; gradeDraw();
+  try { await api('gradeRec', Object.assign(who, { id }, sp ? { wav: await spIvWavs(id) } : {})); } catch (e) { GR.err[id] = e.message; }
+  if (!GR.err[id] && same()) await loadPred();
+  GR.busy.delete(id); if (same()) gradeDraw();
+}
+// 결과 화면은 채점 칸만 바꾼다 (듣고 있던 녹음이 끊기지 않게)
+function gradeDraw() {
+  const el = document.getElementById('gradeBox');
+  if (S.screen === 'result') { if (el && S.result.r) el.outerHTML = viewGrade(S.result.r); } else if (S.screen === 'home' || S.screen === 'full') render();
+}
+const GRADE_TASK = { wr: ['이메일', '토론'], sp: ['인터뷰', '따라 말하기'] };
+function viewGrade(r) {
+  if (!gradeOn(r)) return '';
+  const p = r.wr ? 'wr' : 'sp', v = S.pred && S.pred.recs && S.pred.recs[r.id], e = GR.err[r.id], btn = l => `<button class="btn small" data-act="gradeRec" data-id="${esc(r.id)}">${l}</button>`;
+  return `<div class="banner stack" id="gradeBox"><div><b>${esc((r.wr || r.sp).title)} 예상 점수</b> <span class="note">${r.wr ? '라이팅' : '스피킹'} · 6.0 만점</span></div>
+    ${v ? `<div class="score"><div class="big">${v.score.toFixed(1)}<small>/6.0</small></div></div>
+    <div>${GRADE_TASK[p].map((l, i) => `${l} <b class="num">${[v.a, v.b][i].toFixed(1)}</b>`).join(' · ')}</div><div class="note" style="white-space:pre-line">${esc(v.why)}</div>
+    <div class="note">AI가 ETS 채점 기준으로 매긴 예상이라 실제 시험이나 선생님 채점과 다를 수 있어요. ${r.wr ? '재배열과 ' : ''}그동안 푼 다른 과목도 함께 봤어요.</div>`
+    : GR.busy.has(r.id) ? `<div class="note">AI가 채점하고 있어요. 1분쯤 걸려요. 다른 화면으로 가도 돼요.</div>` : e ? `<div class="note">${esc(e)} ${btn('다시 채점하기')}</div>` : `<div>${btn('점수 받기')}</div>`}</div>`;
+}
+// 회차 카드: 평소에 (풀 모의고사 말고) 가장 최근에 통째로 푼 기록의 점수, 아직 없으면 받기 단추
+function gradeTag(xs) {
+  const a = (xs || []).find(x => !x.full && gradeOn(x)), v = a && S.pred && S.pred.recs && S.pred.recs[a.id]; if (!a || !S.pred || (!v && S.pred.status !== 'ok')) return '';
+  return v ? ` · 예상 점수 <b class="num">${v.score.toFixed(1)}</b>` : GR.busy.has(a.id) ? ' · 채점하는 중…' : ` <button class="btn small" data-act="gradeRec" data-id="${esc(a.id)}">${GR.err[a.id] ? '다시 채점하기' : '점수 받기'}</button>${GR.err[a.id] ? `<div class="note">${esc(GR.err[a.id])}</div>` : ''}`;
+}
+// 예상 점수가 나오는 세트의 이름표 (모아 풀기·일부만 풀기·TPO·유형 연습은 '')
+const predKey = a => (a.practice || a.secs || a.hidden ? '' : a.lc ? (/^new-/.test(a.lc.id) ? 'L' + a.lc.id : '') : a.testId && !isTpo(a.testId) ? 'R' + a.testId : '');
+// 회차 카드: 최근 기록(best) 뒤에 예상 점수를 붙인다
+const predTag = (k, best) => { const c = S.pred && S.pred.sets[k]; return !c ? best : (best && best !== '아직 안 풀었어요' ? best + ' · ' : '') + `예상 점수 <b class="num">${c.score.toFixed(1)}</b>`; };
+function viewPred(r) {
+  const k = predKey(r), p = S.pred, c = p && p.sets[k]; if (!k || !p) return '';
+  const sub = r.lc ? '리스닝' : '리딩';
+  return `<div class="banner stack"><div><b>${r.lc ? esc(r.lc.title) : 'TEST ' + esc(r.testId)} 예상 점수</b> <span class="note">${sub} · 6.0 만점</span></div>
+    ${c ? `<div class="score"><div class="big">${c.score.toFixed(1)}<small>/6.0</small></div></div>
+    <div class="note">이 세트에서 ${c.n}문제 중 ${c.ok}개를 맞혔어요. 이 세트를 가장 크게 보고${c.more || c.known ? `, ${[c.more ? `전에 푼 ${c.more}세트` : '', c.known ? '학원에서 본 시험 점수' : ''].filter(Boolean).join('와 ')}도 함께 봤어요` : ' 냈어요. 세트를 더 풀수록 정확해져요'}. 모듈마다 70% 이상 답한 첫 기록만 세서, 그 뒤에 다시 풀어도 바뀌지 않아요.</div>
+    <div class="note">예상이라 실제 시험과 다를 수 있어요. 학원 학생들이 세트를 풀고 나서 본 실제 ${sub} 점수와 견줘 보니, 10번 중 7번쯤 0.5점 안이었고 9번은 1.0점 안이었어요.</div>`
+    : p.status === 'loading' ? '<div class="note">계산하고 있어요…</div>'
+    : p.status === 'err' ? '<div class="note">예상 점수를 불러오지 못했어요. <button class="btn small" data-act="predRetry">다시 불러오기</button></div>'
+    : '<div>이 세트를 Module 1, 2까지 다 풀면 예상 점수가 나와요.</div><div class="note">모듈마다 문제의 70% 이상 답을 적어야 해요. 많이 비운 모듈은 다시 풀면 돼요.' + (r.lc ? ' 섹션을 골라 푼 기록은 세지 않으니, 섹션을 모두 고르고 풀어 주세요.' : '') + '</div>'}</div>`;
 }
 // 기록 목록 (아직 못 받았으면 null)
 const mineList = () => (S.mine && S.mine.status === 'ok' ? S.mine.list : null);
@@ -155,9 +212,10 @@ async function startTest(id) {
     S.screen = 'pick'; S.busy = ''; render(); window.scrollTo(0, 0);
   } catch (e) { S.err = e.message; S.busy = ''; render(); }
 }
-function startModule(mi) {
+// full: 풀 모의고사면 학생이 고친 시간 대신 정해진 시간으로
+function startModule(mi, full) {
   const t = S.pick.test, m = t.modules[mi];
-  const limit = Math.max(0, Math.min(120, Number(limitOf(t.id, mi, m)) || 0));
+  const limit = Math.max(0, Math.min(120, Number(full ? m.minutes : limitOf(t.id, mi, m)) || 0));
   S.exam = { test: t, showAnswers: S.pick.showAnswers, mod: mi, set: 0, answers: {}, startedAt: Date.now(), limit, endsAt: limit > 0 ? Date.now() + limit * 60000 : null, used: [] };
   persist(); S.screen = 'exam'; S.modal = null; render(); window.scrollTo(0, 0);
 }
@@ -205,16 +263,19 @@ function submitModule() {
   S.modal = null;
   finish();
 }
+let sending = null;  // 지금 보내고 있는 시험 (기다리다 나가서 「다시 보내기」를 눌러도 두 번 보내지 않게)
 async function finish() {
   const e = S.exam;
   // 다 풀었다는 표시와 응시 ID를 먼저 저장한다. 같은 응시 ID로 다시 보내면 서버가 두 번 기록하지 않는다.
-  if (!e.attempt) e.attempt = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  // 처음 낼 때의 학생으로 묶는다: 못 보낸 답안을 다음 학생이 「다시 보내기」 해도 푼 학생 이름으로 간다
+  if (!e.attempt) { e.attempt = Date.now().toString(36) + Math.random().toString(36).slice(2, 10); e.who = { name: S.name.trim(), period: S.period, cls: S.cls }; }
   e.done = true; persist();
   S.modal = null;  // 시간이 다 돼 자동으로 낼 때 열려 있던 중간 저장 창도 닫는다
   S.result = { pending: e, status: 'saving' }; S.screen = 'result'; render(); window.scrollTo(0, 0);
+  if (sending === e) return;
   const words = e.kind === 'words', lc = e.kind === 'lc', wr = e.kind === 'wr', voc = e.kind === 'voc', sp = e.kind === 'sp';
   const recs = sp ? await spRecsB64() : null, wav = sp && e.pa ? await spWavs() : null;  // wav: 발음 평가용 (서버가 켜 두었을 때만)
-  const who = { name: S.name.trim(), period: S.period, cls: S.cls };
+  const who = e.who || { name: S.name.trim(), period: S.period, cls: S.cls };
   const body = Object.assign(sp ? Object.assign({ code: S.code.trim(), id: e.test.id, recs, wav: wav || undefined, heard: SP.heard, used: e.used, startedAt: e.startedAt, diag: Object.assign({ opts: spRecOpts().map(spOptName), opt: SP.opt }, SP.diag) },
       e.test.wrong ? { wrong: 1, keys: e.test.lnr.items.map(x => x.k) } : {}) : voc ? { code: S.code.trim(), id: e.set.id, answers: e.answers, used: e.used, startedAt: e.startedAt, ko: e.set.words.concat(e.set.phrases).map(x => x.ko) }
     : wr ? Object.assign({ code: S.code.trim(), id: e.test.id, answers: wrAnswers(e), used: e.used, startedAt: e.startedAt }, e.test.wrong ? Object.assign({ wrong: 1, keys: e.test.build.map(b => b.k) }, e.test.bs ? { bs: e.test.bs } : {}) : {}) : words
@@ -223,29 +284,35 @@ async function finish() {
       e.sec === 'syn' ? { keys: e.test.modules[0].sets.flatMap(s => keysOfSet(0, s)), order: Object.fromEntries((e.test.modules[0].sets[0].items || []).filter(it => it.o).map(it => [it.k, it.o.map(i => LET[i]).join('')])) }
         : isRq(e) ? { keys: e.test.modules[0].sets.flatMap(s => keysOfSet(0, s)) } : {})  // 리딩 유형 연습도 받은 문항만 채점
     : lc && e.test.mix ? { code: S.code.trim(), mix: e.test.mix, keys: e.test.modules[0].items.flatMap(it => it.questions.map(q => lcKey(e, it, q))), answers: e.answers, used: e.used, startedAt: e.startedAt }
-    : { code: S.code.trim(), id: e.test.id, module: e.both ? 'both' : e.mod, limit: e.limit, answers: e.answers, used: e.used, startedAt: e.startedAt }, who, { attempt: e.attempt }, e.secs ? { secs: e.secs } : {},
+    : { code: S.code.trim(), id: e.test.id, module: e.both ? 'both' : e.mod, limit: e.limit, answers: e.answers, used: e.used, startedAt: e.startedAt }, who, { attempt: e.attempt }, e.secs ? { secs: e.secs } : {}, e.full ? { full: e.full } : {},
     e.draft ? { draft: e.draft } : {});  // 중간 저장했던 시험이면 서버가 그 저장을 지운다
   let j = null, err = '';
+  sending = e;
   for (let i = 0; i < 3 && !j; i++) {
     try { j = await api(sp ? 'submitSpeaking' : voc ? 'submitVoc' : wr ? 'submitWriting' : words ? 'submitWords' : lc ? 'submitListening' : 'submit', body); } catch (x) { err = x.message; await new Promise(r => setTimeout(r, 1500)); }
   }
+  if (sending === e) sending = null;
+  // 답을 기다리다 나갔으면 지금 화면과 그사이 시작한 시험은 그대로 두고 기록만 더한다
+  const here = S.screen === 'result' && S.result && S.result.pending === e, same = who.name === S.name.trim() && who.cls === S.cls;
   if (j) {
-    S.exam = null; lsSet(':exam', null);
-    if (e.draft && S.drafts) { S.drafts = S.drafts.filter(d => d.id !== e.draft); DR.v++; }
+    if (S.exam === e) { S.exam = null; lsSet(':exam', null); }
+    if (same && e.draft && S.drafts) { S.drafts = S.drafts.filter(d => d.id !== e.draft); DR.v++; }
+    const r = j.result;
+    if (same) addMine({ id: r.id, testId: r.testId, module: r.module, mod: words ? 'w' : e.both ? null : e.mod, practice: r.practice || null, lc: r.lc || null, wr: r.wr || null, voc: r.voc || null, sp: r.sp || null, secs: r.secs || null,
+      score: r.score, total: r.total, finishedAt: r.finishedAt, hidden: !!r.hidden, full: e.full || '' });
+    if (here && !same) { S.result = null; S.screen = 'home'; render(); return; }  // 앞사람 답안을 대신 보냈다
+    if (!here) { if (same && (e.full || predKey(r))) loadPred(); if (same && !e.full && gradeOn(r)) gradeRec(r.id, sp); if (S.screen === 'home' || S.screen === 'full') render(); return; }
     // 같은 회차의 다른 모듈을 바로 풀 수 있게
     S.pick = words || lc || wr || voc || sp ? null : { test: e.test.src || e.test, showAnswers: e.showAnswers };
     S.lcPick = lc && !e.test.mix ? { test: e.test.src || e.test, showAnswers: e.showAnswers } : null;
-    const r = j.result;
-    addMine({ id: r.id, testId: r.testId, module: r.module, mod: words ? 'w' : e.both ? null : e.mod, practice: r.practice || null, lc: r.lc || null, wr: r.wr || null, voc: r.voc || null, sp: r.sp || null, secs: r.secs || null,
-      score: r.score, total: r.total, finishedAt: r.finishedAt, hidden: !!r.hidden });
+    if (e.full) { fullBack(e.full); return; }  // 풀 모의고사는 결과 대신 다음 부분으로
     // 동의어는 보기를 섞어 보여 줬으니 결과 표에 글자 대신 고른 단어를 보인다
     // 11-29~12-04 화면에서 시작해 저장된 동의어 답안은 지문(read) 묶음이라 items가 없다
     const syn = e.sec === 'syn' ? Object.fromEntries((e.test.modules[0].sets[0].items || []).map(it => [it.k, it.c])) : null;
     S.result = { r, showAnswers: j.showAnswers, status: 'ok', onlyWrong: !wr, content: j.content || null, syn };
-  } else {
-    S.result = { pending: e, status: 'fail', err };
-  }
-  render();
+    if (predKey(r)) loadPred(); else if (gradeOn(r)) setTimeout(() => gradeRec(r.id, sp), 0);  // 결과 화면을 먼저 그린다
+  } else if (here) S.result = { pending: e, status: 'fail', err };
+  if (here || S.screen === 'home' || S.screen === 'full') render();
 }
 
 /* ---------- 타이머 (제한이 있으면 남은 시간, 없으면 지난 시간) ---------- */
@@ -276,7 +343,7 @@ function topBar() {
         : `<span class="timer num up" id="timer" aria-label="지난 시간" title="제한 시간 없음">${fmtTime((Date.now() - e.startedAt) / 1000)}</span>`);
   } else {
     mid = `<span class="spacer"></span>` + (S.name && S.entered ? `<span class="chip">${esc(S.cls ? S.cls + ' · ' + S.name : S.name)}</span>` : '') +
-      (S.screen !== 'home' ? `<button class="link" data-act="home">처음으로</button>` : '');
+      (S.screen !== 'home' && !(S.screen === 'full' && S.busy) ? `<button class="link" data-act="home">처음으로</button>` : '');  // 풀 모의고사를 불러오는 중에 나가면 나간 뒤에 시험이 시작된다
   }
   if (S.screen === 'exam' && S.exam) mid += drBtn();
   return `<header class="bar"><div class="wrap"><span class="brand">NEW TOEFL<small>모의고사</small></span>${mid}</div></header>`;
@@ -306,19 +373,19 @@ function viewHome() {
   const all = mineList(), best = id => bestText(all && all.filter(a => a.testId === id && !a.practice && !a.lc), a => modName(a.mod));
   const cards = S.tests.map(t => `<article class="tcard"><h3>TEST ${t.id}</h3>
     <dl>${t.modules.map(m => `<dt>${esc(m.name)}</dt><dd>${fmtMin(m.minutes)} · 단어 ${m.words} · 리딩 ${m.read}</dd>`).join('')}</dl>
-    <div class="best">${best(t.id)}</div>
+    <div class="best">${predTag('R' + t.id, best(t.id))}</div>
     <button class="btn primary" data-act="start" data-id="${t.id}"${S.busy ? ' disabled' : ''}>${S.busy === 'start' + t.id ? '불러오는 중…' : `TEST ${t.id} 선택`}</button></article>`).join('');
-  const tab = ['rc', 'lc', 'wr', 'sp', 'voc'].includes(S.tab) ? S.tab : 'rc', lcTab = tab === 'lc';
+  const tab = ['rc', 'lc', 'wr', 'sp', 'voc', 'full'].includes(S.tab) ? S.tab : 'rc', lcTab = tab === 'lc';
   return `<div class="home">
     <section class="hero"><h1>${esc(S.name)} 님, 회차를 골라 주세요</h1>
-      <p>${tab === 'sp' ? 'Listen and Repeat 7문장과 인터뷰 4질문을 풀어요. 삐 소리가 나면 말하고, 녹음은 선생님께 전달돼요. 낸 뒤에는 내 녹음을 다시 들을 수 있어요. 「Listen and Repeat only」나 「Take an Interview only」로 한 섹션만 따로 풀 수도 있어요. 컴퓨터에서 풀면 Listen and Repeat 문장을 맞게 말했는지 자동으로 확인하고, 틀린 문장만 모아 다시 풀 수 있어요. 마이크가 필요해요.' : tab === 'voc' ? '세트를 고르면 한국어 뜻이 나와요. 뜻을 보고 영어 단어와 구문을 쓰면 자동으로 채점되고, 점수가 선생님께 전달돼요.' : tab === 'wr' ? '재배열 10문항(6분 50초), 이메일(7분), 토론(10분)을 차례로 풀어요. 재배열은 자동으로 채점되고, 이메일·토론 글은 선생님께 전달돼요. 「재배열만 풀기」로 재배열(Build a Sentence)만 따로 풀고, 「틀린 문제 다시 풀기」로 틀린 재배열 문항만 모아 풀 수도 있어요.'
+      <p>${tab === 'full' ? '실제 시험처럼 이어서 풀고 6.0 만점 점수를 받아요. 리딩·리스닝만 볼 수도 있고, 라이팅·스피킹까지 네 과목을 한꺼번에 볼 수도 있어요.' : tab === 'sp' ? 'Listen and Repeat 7문장과 인터뷰 4질문을 풀어요. 삐 소리가 나면 말하고, 녹음은 선생님께 전달돼요. 낸 뒤에는 내 녹음을 다시 들을 수 있어요. 「Listen and Repeat only」나 「Take an Interview only」로 한 섹션만 따로 풀 수도 있어요. 컴퓨터에서 풀면 Listen and Repeat 문장을 맞게 말했는지 자동으로 확인하고, 틀린 문장만 모아 다시 풀 수 있어요. 마이크가 필요해요.' : tab === 'voc' ? '세트를 고르면 한국어 뜻이 나와요. 뜻을 보고 영어 단어와 구문을 쓰면 자동으로 채점되고, 점수가 선생님께 전달돼요.' : tab === 'wr' ? '재배열 10문항(6분 50초), 이메일(7분), 토론(10분)을 차례로 풀어요. 재배열은 자동으로 채점되고, 이메일·토론 글은 선생님께 전달돼요. 「재배열만 풀기」로 재배열(Build a Sentence)만 따로 풀고, 「틀린 문제 다시 풀기」로 틀린 재배열 문항만 모아 풀 수도 있어요.'
         : lcTab ? '회차를 고른 뒤 Module 1과 Module 2 중 하나를 골라 풀어요. 음원은 한 번만 나오고, 문제는 하나씩 정해진 시간 안에 풀어요. 끝나면 점수가 선생님께 자동으로 전달돼요.'
         : '회차를 고른 뒤 Module 1과 Module 2 중 하나를 골라 풀어요. 「모아 풀기」로 여러 회차의 빈칸 · Daily Life · Academic 지문이나 동의어 문제만 모아 풀 수도 있어요. 빈칸 문제는 빠진 글자만 입력하세요. 끝나면 점수가 선생님께 자동으로 전달돼요.'}</p></section>
     ${S.exam && S.exam.done ? `<div class="banner warn">보내지 못한 답안이 있어요. 다른 시험을 시작하면 그 답안은 사라져요. <button class="btn small" data-act="retry">다시 보내기</button></div>` : ''}
     ${viewDrafts()}
-    <div class="tabs" role="tablist">${[['rc', '리딩'], ['lc', '리스닝'], ['wr', '라이팅'], ['sp', '스피킹'], ['voc', '단어']].map(([k, l]) => `<button class="tab${tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}" role="tab" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
+    <div class="tabs" role="tablist">${[['rc', '리딩'], ['lc', '리스닝'], ['wr', '라이팅'], ['sp', '스피킹'], ['voc', '단어'], ['full', '풀 모의고사']].map(([k, l]) => `<button class="tab${tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}" role="tab" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
     ${S.err ? `<div class="banner bad">${esc(S.err)}</div>` : ''}
-    ${tab === 'sp' ? viewSpList() : tab === 'voc' ? viewVocList() : tab === 'wr' ? viewWrList() : lcTab ? viewLcList() : `${S.tests.length || (S.tpo || []).length ? viewWordsCard() : ''}
+    ${tab === 'full' ? viewFullList() : tab === 'sp' ? viewSpList() : tab === 'voc' ? viewVocList() : tab === 'wr' ? viewWrList() : lcTab ? viewLcList() : `${S.tests.length || (S.tpo || []).length ? viewWordsCard() : ''}
     ${S.tests.length ? `<section class="tests">${cards}</section>` : `<div class="banner">지금 열려 있는 회차가 없어요. 선생님께 문의하세요.</div>`}`}
     <div class="toolbar"><span class="note">${esc(S.period ? S.period + ' · ' : '')}${esc(S.cls)} · ${esc(S.name)}</span><button class="btn small" data-act="changeWho">반·이름 바꾸기</button></div>
     ${viewMine()}</div>`;
@@ -473,6 +540,7 @@ function viewResult() {
     <div class="qhead"><h2>${recTitle(r)} 결과 · ${esc(r.name)}</h2><span class="note num">소요 ${fmtTime(r.used[0] || 0)}${limitText}</span></div>
     ${r.hidden ? `<div class="banner ok">답안이 선생님께 전달됐어요. 이 회차는 지금 닫혀 있어서 점수와 채점 결과는 선생님만 볼 수 있어요.</div>` : `${scoreBlock(r)}
     <div class="banner ok">결과가 선생님께 전달됐어요.</div>`}
+    ${viewPred(r)}${viewGrade(r)}
     <div class="toolbar">${r.hidden ? '' : `<label class="check note"><input type="checkbox" id="onlyWrong" ${R.onlyWrong ? 'checked' : ''}> 틀린 문항만 보기</label>`}<span class="spacer"></span>
       ${r.hidden || !r.id ? '' : `<button class="btn" data-act="review" data-id="${esc(r.id)}" data-back="result">문제와 함께 보기</button>`}
       ${S.entered && r.practice && r.practice.sec === 'syn' && !r.hidden && r.rows.some(x => !x.ok && x.given) ? `<button class="btn" data-act="synRedo"${S.busy ? ' disabled' : ''}>틀린 단어 다시 풀기</button>` : ''}
@@ -538,7 +606,7 @@ function render() {
   const app = document.getElementById('app'), active = document.activeElement && document.activeElement.id;
   const view = S.screen === 'exam' && S.exam ? viewExam() : S.screen === 'result' && S.result ? viewResult() : S.screen === 'pick' && S.pick ? viewPick()
     : S.screen === 'lcpick' && S.lcPick ? viewLcPick() : S.screen === 'review' && S.review ? viewReview() : S.screen === 'wrong' && W ? viewWrong()
-    : S.screen === 'wrkey' && S.wrKey ? viewWrKey() : S.screen === 'note' && N ? viewNote() : S.screen === 'wb' ? viewWb() : viewHome();
+    : S.screen === 'wrkey' && S.wrKey ? viewWrKey() : S.screen === 'note' && N ? viewNote() : S.screen === 'wb' ? viewWb() : S.screen === 'full' && S.full ? viewFull() : viewHome();
   const modal = viewModal();  // 창이 떠 있으면 뒤 화면은 키보드로도 못 건드린다
   app.innerHTML = topBar() + `<main class="wrap"${modal ? ' inert' : ''}>${view}</main>` + modal;
   spAfterRender();
@@ -569,11 +637,13 @@ document.addEventListener('click', ev => {
   else if (act === 'pick') { S.exam.answers[b.dataset.k] = b.dataset.v; persist(); render(); }
   else if (act === 'pickAgain') { S.screen = 'pick'; S.result = null; S.err = ''; render(); window.scrollTo(0, 0); }
   else if (act === 'home') { rvRelease(); if (S.screen === 'result' && S.result && S.result.r && S.mineSub && S.mineSub !== 'all') S.mineSub = subjOf(S.result.r); S.screen = 'home'; S.result = null; S.pick = null; S.lcPick = null; S.review = null; S.err = ''; render(); }
-  else if (act === 'changeWho') { S.entered = false; S.tests = []; S.lcTests = []; S.wrTests = []; S.wrKeys = []; S.vocSets = []; S.spTests = []; S.pick = null; S.lcPick = null; S.mine = null; S.drafts = null; S.err = ''; render(); }
+  else if (act === 'changeWho') { S.entered = false; S.tests = []; S.lcTests = []; S.wrTests = []; S.wrKeys = []; S.vocSets = []; S.spTests = []; S.fullTests = []; S.pick = null; S.lcPick = null; S.mine = null; S.pred = null; S.drafts = null; S.err = ''; render(); }
   else if (act === 'review') openReview(b.dataset.id, b.dataset.back || 'home');
   else if (act === 'reviewRetry' && S.review) openReview(S.review.id, S.review.back);
   else if (act === 'reviewBack') closeReview();
-  else if (act === 'mineRetry') loadMine();
+  else if (act === 'mineRetry') loadMine().then(loadPred);
+  else if (act === 'predRetry') { loadPred(); render(); }
+  else if (act === 'gradeRec') { const id = b.dataset.id, a = (mineList() || []).find(x => x.id === id) || (S.result && S.result.r); if (a) gradeRec(id, !!a.sp); }
   else if (act === 'mineMore' && S.mine) { S.mine.more = b.dataset.k; render(); }
   else if (act === 'mineSub') { S.mineSub = b.dataset.k; render(); }
   else if (act === 'retry') { if (S.result && S.result.pending) S.exam = S.result.pending; if (S.exam) finish(); }

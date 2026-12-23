@@ -20,6 +20,7 @@ function drShift(e, d) { DR_TIMES.forEach(k => { if (typeof e[k] === 'number') e
 
 // 목록에 보일 시험 이름과 진행 (예: "TEST 4 · Module 1", "12/35문제 · 남은 시간 08:12")
 function drLabel(e) {
+  if (e.full) return `풀 모의고사 ${fullNo(e.full)} · ${FULL.find(([k]) => k === (e.kind || e.mod))[1]}`;
   if (e.kind === 'voc') return `구문단어 ${e.set.title}`;
   if (e.kind === 'wr') return `라이팅 ${e.test.title}${e.secs ? ' (재배열)' : ''}`;
   if (e.kind === 'lc') return e.test.mix ? `리스닝 ${e.test.title}` : `리스닝 ${e.test.title} · ${lcModName(e.both ? null : e.mod)}${e.secs ? ` (${lcSecNames(e.secs)})` : ''}`;
@@ -57,7 +58,7 @@ async function drSave() {
   if (e.kind === 'lc' && e.phase !== 'answer') { S.modal = { kind: 'draft', err: '듣는 중에는 저장할 수 없어요. 문제가 나오면 다시 눌러 주세요.' }; render(); return; }
   const now = Date.now();
   // ID를 먼저 이 기기에도 둔다: 저장 중에 창을 닫아도 나중에 이 시험을 내면 서버의 저장이 지워진다
-  if (!e.draft) { e.draft = 'd' + now.toString(36) + Math.random().toString(36).slice(2, 8); persist(); }
+  if (!e.draft) { e.draft = (e.full ? fullDraft(e.full, e.kind || e.mod) : 'd' + now.toString(36)) + Math.random().toString(36).slice(2, 8); persist(); }
   const x = drFreeze(e, now);
   DR.saving = true; S.modal = { kind: 'draft' }; render();
   try {

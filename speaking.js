@@ -27,7 +27,7 @@ function spSteps(t, secs) {
 function viewSpList() {
   const tests = S.spTests || [];
   if (!tests.length) return `<div class="banner">No speaking tests are open right now. Please ask your teacher.</div>`;
-  const all = mineList(), best = id => bestText(all && all.filter(a => a.sp && a.sp.id === id), () => '');
+  const all = mineList(), of = id => all && all.filter(a => a.sp && a.sp.id === id), best = id => bestText(of(id), () => '') + gradeTag(of(id));
   // 스피킹 기록이 있으면 틀린 따라 말하기 문장 다시 풀기 (틀린 문장이 있는지는 서버가 본다)
   const redo = all && all.some(a => a.sp) ? `<section class="sheet stack"><div><h2 style="font-size:18px">Listen and Repeat: missed sentences</h2><p class="note" style="margin:4px 0 0">Practice again the sentences you did not repeat correctly last time (up to 7 at a time). Sentences are checked automatically${S.pa ? '' : ' only on a computer'}.</p></div>
     <div><button class="btn" data-act="spWrong"${S.busy ? ' disabled' : ''}>${S.busy === 'spWrong' ? 'Loading…' : 'Practice missed sentences'}</button></div></section>` : '';
@@ -63,7 +63,7 @@ function spRelease() {
   Object.assign(SP, { key: '', clips: null, loading: false, got: 0, need: 0, err: '', stream: null, mic: '', rec: null, recs: {}, blocked: false, tok: null, heard: {}, srWait: [],
     check: null, checkMsg: '', opt: 0, again: {}, note: '', micP: null, src: null, bufs: {}, vidWA: false, diag: { v: SP_VER, ua: navigator.userAgent.slice(0, 200), check: [], recs: [], ev: [] } });
 }
-function spQuit() { spRelease(); S.exam = null; S.screen = 'home'; render(); window.scrollTo(0, 0); }
+function spQuit() { const full = S.exam && S.exam.full; spRelease(); S.exam = null; if (full) { fullBack(full); return; } S.screen = 'home'; render(); window.scrollTo(0, 0); }
 
 /* ---------- 준비: 묶음 받기, 마이크 켜기 ---------- */
 async function spLoad() {
@@ -430,6 +430,15 @@ async function spWavs() {
   }
   return out;
 }
+// 인터뷰 채점용 WAV: { "i-번호": base64 }. 서버에 둔 내 녹음을 받아 바꾼다 (낸 뒤 언제든, 다른 기기에서도 채점할 수 있게). Azure 받아쓰기는 60초까지
+async function spIvWavs(id) {
+  const urls = spRecUrls((await api('getRecording', Object.assign(me(), { id }))).pack), out = {};
+  for (const [k, u] of Object.entries(urls)) {
+    if (/^i-/.test(k)) try { out[k] = spB64(spWavBytes(spTrim(await spPcm16(await (await fetch(u)).blob()), 16000 * 59))); } catch (x) {}  // 이 브라우저가 못 푸는 녹음은 서버가 알려 준다
+    URL.revokeObjectURL(u);
+  }
+  return out;
+}
 async function spPcm16(blob) {
   const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext, ctx = new AC(1, 1, 16000), ab = await blob.arrayBuffer();
   const buf = await new Promise((res, rej) => { const p = ctx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
@@ -439,13 +448,13 @@ async function spPcm16(blob) {
   return out;
 }
 // 20ms 칸의 소리 크기(RMS)가 가장 큰 칸의 1/10을 넘는 첫 칸~마지막 칸, 앞뒤로 0.4초 더. 소리가 전혀 없으면 그대로 (서버가 "말소리 없음"으로 받는다)
-function spTrim(pcm) {
+function spTrim(pcm, max = 16000 * 29) {
   const F = 320, pad = 6400, n = Math.floor(pcm.length / F), rms = new Float32Array(n);
   for (let f = 0; f < n; f++) { let s = 0; for (let i = f * F; i < f * F + F; i++) s += pcm[i] * pcm[i]; rms[f] = Math.sqrt(s / F); }
   const top = Math.max(0, ...rms), on = f => rms[f] > top / 10;
   let a = 0, z = n - 1; while (a < n && !on(a)) a++; while (z > a && !on(z)) z--;
-  if (!top || a >= n) return pcm.subarray(0, 16000 * 29);
-  const s = Math.max(0, a * F - pad); return pcm.subarray(s, Math.min(pcm.length, (z + 1) * F + pad, s + 16000 * 29));
+  if (!top || a >= n) return pcm.subarray(0, max);
+  const s = Math.max(0, a * F - pad); return pcm.subarray(s, Math.min(pcm.length, (z + 1) * F + pad, s + max));
 }
 // 16비트 PCM WAV (서버 spWav_가 16kHz·모노·16비트만 받는다)
 function spWavBytes(pcm) {

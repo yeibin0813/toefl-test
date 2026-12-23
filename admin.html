@@ -15,6 +15,7 @@
 <script src="api.js"></script>
 <script src="review.js?v=37"></script>
 <script src="vocxlsx.js"></script>
+<script src="predict.js?v=3"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ssGet = k => { try { return sessionStorage.getItem('toefl-admin:' + k); } catch (e) { return null; } };
@@ -30,8 +31,8 @@ const testLabel = a => (a.sp ? `스피킹 ${a.sp.title}${a.secs ? ` (${SP_SEC[a.
 const modLabel = a => (a.practice ? (isRq(a.practice) ? '유형 연습' : pracName(a.practice)) : a.lc && a.lc.id === 'mix' ? '유형 연습' : a.sp ? (a.secs ? (a.secs[0] === 'lnr' ? '따라 말하기만' : '인터뷰만') : '녹음') : a.voc ? '단어·구문' : a.wr ? (a.secs ? '재배열만' : '재배열') : modName(a.module));
 const rowLabel = x => (x.w ? x.w : x.kind === 'sl' || x.kind === 'si' ? `${x.n}. ${x.ok ? '녹음함' : '녹음 없음'}` : x.kind === 'v' || x.kind === 'p' ? `${x.n}. ${x.ko || ''}` : typeof x.t === 'string' ? `${x.t.replace(/^new-/, 'NEW ').replace(/^tpo-/, 'TPO ')} M${x.mi + 1}-${x.n}` : x.t != null && isTpo(x.t) ? `${tLabel(x.t)}-${x.n}` : (x.t != null ? `T${x.t} ` : '') + `M${x.mi + 1}-${x.n}`);
 const kindLabel = x => (x.kind === 'sl' ? 'Listen and Repeat' : x.kind === 'si' ? '인터뷰' : x.kind === 'w' ? '단어' : x.kind === 'v' ? '단어' : x.kind === 'p' ? '구문' : x.kind === 'b' ? '재배열' : x.kind === 'l' ? LC_TYPE[x.type] || '리스닝' : x.w ? '동의어' : '리딩');
-// 학생 이름은 띄어쓰기만 다르면 한 사람으로 본다. 이름에 '테스트'·'확인용'이 들어간 기록은 선생님 확인용으로 보고 숨길 수 있다.
-const nk = s => String(s ?? '').replace(/\s+/g, '');
+// 학생 이름은 띄어쓰기나 대소문자만 다르면 한 사람으로 본다 (서버의 nameKey_와 같게). 이름에 '테스트'·'확인용'이 들어간 기록은 선생님 확인용으로 보고 숨길 수 있다.
+const nk = s => String(s ?? '').replace(/\s+/g, '').toLowerCase();
 const isTestName = a => /테스트|확인용/.test(a.name);
 const dkey = ms => { const d = new Date(ms); return isNaN(d) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const today = () => dkey(Date.now());
@@ -53,8 +54,10 @@ const perKey = p => { const m = String(p).match(/^(\d{4})년 (\d{1,2})월$/); re
 const SUBJ = [['rc', '리딩'], ['lc', '리스닝'], ['wr', '라이팅'], ['voc', '구문단어']];
 const subjOf = a => (a.practice || isTypePrac(a) || (a.wr && a.wr.wrong) || a.sp ? '' : a.voc ? 'voc' : a.wr ? 'wr' : a.lc ? 'lc' : 'rc');
 // 기간·반·회차·날짜·이름 필터 (빈 값이면 전체). 학생별·회차별·많이 틀린 문항·전체 기록이 함께 쓴다.
-const inFilter = a => (!S.period || a.period === S.period) && (!S.cls || a.cls === S.cls) &&
-  (S.filter === 'all' || (S.filter === 'words' ? !!a.practice : S.filter === 'lc' ? !!a.lc : S.filter === 'wr' ? !!a.wr : S.filter === 'voc' ? !!a.voc : S.filter === 'sp' ? !!a.sp : !a.practice && !a.lc && !a.wr && !a.voc && !a.sp && String(a.testId) === S.filter)) &&
+const inFilter = a => inWho(a) &&
+  (S.filter === 'all' || (S.filter === 'words' ? !!a.practice : S.filter === 'lc' ? !!a.lc : S.filter === 'wr' ? !!a.wr : S.filter === 'voc' ? !!a.voc : S.filter === 'sp' ? !!a.sp : !a.practice && !a.lc && !a.wr && !a.voc && !a.sp && String(a.testId) === S.filter));
+// 회차만 빼고 본다 (풀 모의고사 탭: 한 시험에 네 과목이 다 있다)
+const inWho = a => (!S.period || a.period === S.period) && (!S.cls || a.cls === S.cls) &&
   (!S.from || dkey(a.finishedAt) >= S.from) && (!S.to || dkey(a.finishedAt) <= S.to) &&
   (!S.hideTest || !isTestName(a)) && (!S.q || nk(a.name).includes(nk(S.q)));
 const fmtDate = ms => { const d = new Date(ms); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -65,11 +68,11 @@ const fmtTime = s => { s = Math.max(0, Math.round(s || 0)); return String(Math.f
 // open: 학생별 탭에서 펼친 학생, days: 그 학생의 펼친 날짜들
 const S = { pw: ssGet('pw') || '', loggedIn: false, tab: ssGet('tab') || 'students', busy: {}, msg: null, settings: null, file: null, lcFile: null,
   results: null, period: '', cls: '', filter: 'all', from: '', to: '', q: '', hideTest: true, sel: null, open: null, days: null, daysFor: null,
-  onlyWrong: true, rvMode: 'screen', rv: {}, tests: null, confirm: null, noteK: new Set() };
+  onlyWrong: true, rvMode: 'screen', rv: {}, tests: null, confirm: null, noteK: new Set(), fg: {} };
 
 const call = (action, body) => api(action, Object.assign({ pw: S.pw }, body || {}));
 // 오류·경고는 놓치지 않게 더 오래 둔다
-function flash(kind, text) { S.msg = { kind, text }; render(); clearTimeout(flash.t); flash.t = setTimeout(() => { S.msg = null; render(); }, kind === 'ok' ? 4000 : 15000); }
+function flash(kind, text) { S.msg = { kind, text }; render(); clearTimeout(flash.t); flash.t = setTimeout(() => { S.msg = null; document.querySelectorAll('.flash').forEach(x => x.remove()); }, kind === 'ok' ? 4000 : 15000); }  // 화면을 다시 그리면 열어 둔 고르기 칸이 닫히고 듣던 녹음이 멈춘다
 async function run(key, fn) {
   if (S.busy[key]) return;
   S.busy[key] = true; render();
@@ -81,7 +84,7 @@ async function login(pw) {
   S.pw = pw;
   await run('login', async () => {
     const j = await call('adminLogin'); S.settings = j.settings; S.loggedIn = true; ssSet('pw', pw);
-    loadResults(); loadTests(); loadLc(); loadWr(); loadVoc(); loadSp(); if (S.tab === 'notes') loadNotes();
+    loadPred().then(() => loadUsher()); loadTests(); loadLc(); loadWr(); loadVoc(); loadSp(); if (S.tab === 'notes') loadNotes();
   });
   if (!S.loggedIn) S.pw = '';
 }
@@ -92,6 +95,30 @@ function numberTries(list) {
   const seen = {};
   list.slice().sort((a, b) => a.finishedAt - b.finishedAt).forEach(a => { const k = [a.cls, nk(a.name), testLabel(a), modLabel(a)].join('|'); a.try = seen[k] = (seen[k] || 0) + 1; });
   return list;
+}
+// 예상 점수: 기록과 선생님이 적은 점수를 함께 불러온 뒤, 모든 학생의 지금 예상을 서버에 저장한다 (시험 전에 저장된 예상만 나중에 증거가 되니 화면을 열 때마다 저절로. 서버는 달라진 것만 덧붙인다)
+async function loadScores() { await run('scores', async () => { const old = S.scores, oldF = S.fulls, j = await call('listScores'); S.autos = j.autos || []; if (S.scores === old) S.scores = j.scores; if (S.fulls === oldF && !S.busy.fg) S.fulls = j.fulls; }); }  // 그사이 적거나 지웠으면 늦게 온 옛 목록으로 덮지 않는다
+async function loadPred() { await Promise.all([loadResults(), loadScores()]); savePreds(); }
+// 어셔 점수: 하루 한 번 서버가 저절로 읽어 온다. 지금 예상을 저장한 뒤에 부른다 (시험 전 예상이 먼저 남게)
+// 1분쯤 걸리므로 run()을 쓰지 않는다: 그사이 다른 탭에서 적던 설정·점수가 다시 그려져 지워지지 않게 「예상 점수」 탭에서만 새로 그린다
+async function loadUsher(now) {
+  if (S.busy.usher) return;
+  const show = () => { if (S.tab === 'pred') render(); };
+  S.busy.usher = true; show();
+  try { const j = await call('syncUsher', { now: !!now }); S.usher = j.usher; if (j.scores) { S.scores = j.scores; savePreds(); } } catch (e) { S.usher = { on: true, err: e.message }; }
+  delete S.busy.usher; show();
+}
+function usherLine() {
+  const u = S.usher; if (!u) return S.busy.usher ? '<div class="banner">어셔 점수를 확인하고 있어요. 1분쯤 걸려요…</div>' : '';
+  if (!u.on) return '<div class="banner">어셔 점수 자동 연동이 꺼져 있어요. Apps Script의 프로젝트 설정 → 스크립트 속성에 USHER_ID(어셔 직원 아이디)와 USHER_PW(비밀번호)를 넣으면 하루 한 번 저절로 가져와요.</div>';
+  const who = (l, a) => (a && a.length ? `<div class="note">${l}: ${esc(a.join(', '))}</div>` : '');
+  return `<div class="banner${u.err ? ' bad' : ''}"><b>어셔 점수</b> ${u.err ? esc(u.err) : u.at ? `학생 ${u.students}명을 확인해 새 점수 ${u.added}개를 넣었어요.${u.fail ? ` ${u.fail}명은 읽지 못했어요.` : ''}` : ''} <span class="note">${u.at ? fmtDate(u.at) : ''}</span> <button class="btn small" data-act="usherNow"${S.busy.usher ? ' disabled' : ''}>${S.busy.usher ? '가져오는 중…' : '지금 가져오기'}</button>${who('어셔에서 찾지 못한 이름', u.none)}${who('이름이 같은 학생이 있어 건너뜀', u.twins)}</div>`;
+}
+async function savePreds() {
+  if (!S.results || !S.scores || S.busy.stuDel) return;  // 지우는 중인 학생의 예상을 되살리지 않는다
+  const seen = new Map(); S.results.forEach(a => { if (!isTestName(a) && !seen.has(nk(a.name))) seen.set(nk(a.name), a); });
+  const rows = [...seen.values()].map(a => { const p = predOf(a.name), c = p.score || { T: 0, R: 0, L: 0, W: 0, S: 0, raw: 0, lo: 0, hi: 0 }; return { name: a.name.trim(), cls: a.cls, T: c.T, R: c.R, L: c.L, W: c.W, S: c.S, raw: Math.round(c.raw * 100) / 100, lo: c.lo, hi: c.hi, src: predUsed(p) }; });
+  try { if (rows.length) await call('savePreds', { rows, v: PRED.v }); } catch (e) { flash('bad', `예상 점수를 저장하지 못했어요. 새로고침을 눌러 주세요. (${e.message})`); }
 }
 async function loadTests() { await run('tests', async () => { const j = await call('listTests'); S.tests = j.tests; S.tpo = j.tpo || null; }); }
 async function loadWr() { await run('wr', async () => { S.wr = (await call('listWr')).tests; }); }
@@ -109,12 +136,12 @@ function viewLogin() {
   if (!window.API_URL) return `<div class="banner warn">config.js에 서버 주소(API_URL)가 아직 없어요. Apps Script를 배포한 뒤 그 웹 앱 URL을 넣어 주세요.</div>`;
   return `<form class="sheet form" id="login" style="max-width:380px"><h2>관리자 로그인</h2>
     <label class="field">비밀번호<input type="password" id="pw" autocomplete="current-password"></label>
-    ${S.msg ? `<div class="banner ${S.msg.kind}">${esc(S.msg.text)}</div>` : ''}
+    ${S.msg ? `<div class="banner flash ${S.msg.kind}">${esc(S.msg.text)}</div>` : ''}
     <div><button class="btn primary" type="submit"${S.busy.login ? ' disabled' : ''}>${S.busy.login ? '확인 중…' : '로그인'}</button></div>
     <p class="hint">처음 비밀번호는 Apps Script 코드에 적힌 기본값이에요. 로그인한 뒤 설정 탭에서 꼭 바꿔 주세요.</p></form>`;
 }
 function tabs() {
-  const T = [['students', '학생별'], ['homework', '숙제 검사'], ['hard', '많이 틀린 문항'], ['results', '전체 기록'], ['notes', '오답 노트'], ['settings', '설정'], ['tests', '문제']];
+  const T = [['students', '학생별'], ['homework', '숙제 검사'], ['hard', '많이 틀린 문항'], ['full', '풀 모의고사'], ['pred', '예상 점수'], ['results', '전체 기록'], ['notes', '오답 노트'], ['settings', '설정'], ['tests', '문제']];
   return `<div class="tabs">${T.map(([k, l]) => `<button class="tab${S.tab === k ? ' on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>`;
 }
 
@@ -132,7 +159,7 @@ function filterBar(extra) {
     <div class="toolbar">
       <select id="period" aria-label="기간 선택"><option value="">전체 기간</option>${periods.map(p => `<option value="${esc(p)}"${S.period === p ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select>
       <select id="cls" aria-label="반 선택"><option value="">전체 반</option>${classes.map(c => `<option value="${esc(c)}"${S.cls === c ? ' selected' : ''}>${esc(c)} (${counts[c]})</option>`).join('')}</select>
-      ${S.tab === 'homework' ? '' : `<select id="filter" aria-label="회차 선택"><option value="all">전체 회차</option>${R.some(a => a.lc) ? `<option value="lc"${S.filter === 'lc' ? ' selected' : ''}>리스닝</option>` : ''}${hasWords ? `<option value="words"${S.filter === 'words' ? ' selected' : ''}>모아 풀기</option>` : ''}${R.some(a => a.wr) ? `<option value="wr"${S.filter === 'wr' ? ' selected' : ''}>라이팅</option>` : ''}${R.some(a => a.voc) ? `<option value="voc"${S.filter === 'voc' ? ' selected' : ''}>구문단어</option>` : ''}${R.some(a => a.sp) ? `<option value="sp"${S.filter === 'sp' ? ' selected' : ''}>스피킹</option>` : ''}${testIds.map(id => `<option value="${id}"${S.filter === String(id) ? ' selected' : ''}>TEST ${id}</option>`).join('')}</select>`}
+      ${S.tab === 'homework' || S.tab === 'full' ? '' : `<select id="filter" aria-label="회차 선택"><option value="all">전체 회차</option>${R.some(a => a.lc) ? `<option value="lc"${S.filter === 'lc' ? ' selected' : ''}>리스닝</option>` : ''}${hasWords ? `<option value="words"${S.filter === 'words' ? ' selected' : ''}>모아 풀기</option>` : ''}${R.some(a => a.wr) ? `<option value="wr"${S.filter === 'wr' ? ' selected' : ''}>라이팅</option>` : ''}${R.some(a => a.voc) ? `<option value="voc"${S.filter === 'voc' ? ' selected' : ''}>구문단어</option>` : ''}${R.some(a => a.sp) ? `<option value="sp"${S.filter === 'sp' ? ' selected' : ''}>스피킹</option>` : ''}${testIds.map(id => `<option value="${id}"${S.filter === String(id) ? ' selected' : ''}>TEST ${id}</option>`).join('')}</select>`}
       <input type="date" id="from" value="${S.from}" aria-label="시작 날짜"><span class="note">~</span><input type="date" id="to" value="${S.to}" aria-label="끝 날짜">
       ${chips.map(([l, f, e]) => `<button class="dchip" data-act="dq" data-from="${f}" data-to="${e}" aria-pressed="${S.from === f && S.to === e}">${l}</button>`).join('')}
     </div>
@@ -158,20 +185,121 @@ function students(list) {
     s.last = s.runs[0]; s.lastG = s.runs.find(a => !a.sp); s.secs = s.runs.reduce((n, a) => n + secsOf(a), 0); s.days = new Set(s.runs.map(a => dkey(a.finishedAt))).size; return s;
   }).sort((a, b) => a.cls.localeCompare(b.cls, 'ko') || a.name.localeCompare(b.name, 'ko'));
 }
+// 예상 점수는 거르기와 상관없이 그 학생의 기록 전체로 낸다. 기록이나 적은 점수를 새로 받았을 때만 다시 계산한다
+// 반이 바뀌어도 이어지게 이름으로 묶는다 (서버의 nameKey_와 같다. 이름이 같은 다른 학생은 합쳐진다)
+function predOf(name) {
+  if (S.predFor !== S.results || S.predSc !== S.scores) {
+    S.predFor = S.results; S.predSc = S.scores; S.pred = new Map(); const by = new Map(); S.results.forEach(a => { const q = nk(a.name); if (!by.has(q)) by.set(q, []); by.get(q).push(a); });
+    by.forEach((rs, q) => S.pred.set(q, predict(rs, Date.now(), scoresOf(q))));
+  }
+  return S.pred.get(nk(name));
+}
+const scoresOf = name => (S.scores || []).filter(x => nk(x.name) === nk(name)).sort((a, b) => b.date.localeCompare(a.date));
+const PT = { w: '빈칸 채우기', r: '리딩 지문 문제', response: 'Best Response', conversation: 'Conversation', announcement: 'Announcement', talk: 'Academic Talk' };
+const SC = [['R', '리딩'], ['L', '리스닝'], ['W', '라이팅'], ['S', '스피킹']], SC_KIND = { mock: '학원 모의고사', real: '실제 시험' };
+const f1 = v => v.toFixed(1), range = c => (c.lo === c.hi ? f1(c.lo) : `${f1(c.lo)}~${f1(c.hi)}`), md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+// 계산에 실제로 쓴 자료만
+const predUsed = p => [['R', '리딩'], ['L', '리스닝'], ['W', '재배열']].filter(([x]) => p.sets[x]).map(([x, l]) => `${l} ${p.sets[x]}세트 (${p.n[x]}문제)`)
+  .concat(p.mock ? [`학원 모의고사 ${p.mock}번`] : [], p.prev ? [`이전 실제 점수 ${f1(total4(p.prev))} (${md(p.prev.date)})`] : []).join(' · ');
+// 지난 실제 시험으로 재 본 값 (그 학생을 빼고 배워서 맞힌 것): [시험 수, 딱 맞음, 0.5 안, 모두 4.5일 때 딱 맞음, 0.5 안]. 100번 중 몇 번
+const TRACK = { both: [92, 59, 96, 32, 84], score: [107, 50, 94, 34, 83], prac: [195, 41, 90, 29, 79] };
+function predCard(s) {
+  const p = predOf(s.name), c = p.score, seen = !!(p.mock || p.prev), prac = !!(p.sets.R || p.sets.L), t = TRACK[seen ? (prac ? 'both' : 'score') : 'prac'];
+  const cls = [...new Set(S.results.filter(a => nk(a.name) === nk(s.name)).map(a => a.cls || '반 없음'))];
+  return `<div class="stack" style="margin-bottom:14px;position:sticky;left:10px;max-width:calc(100vw - 54px)"><div><b>예상 점수</b> <span class="note">다음 실제 시험 · 6.0 만점</span></div>
+    ${!c ? `<div class="banner">아직 자료가 부족해요. 최근 60일 안에 NEW TOEFL 리딩이나 리스닝 한 세트를 Module 1, 2까지 다 풀거나, 아래에 학원 모의고사·실제 시험 점수를 적으면 나와요. 모아 풀기, TPO, 한 모듈만 푼 것, 30% 넘게 비운 것, 다시 푼 것은 세지 않아요.</div>` : `
+    ${tiles([['총점', `${f1(c.T)} <span class="note">(${range(c)})</span>`], ...SC.map(([x, l]) => [l + (seen || ((x === 'R' || x === 'L') && p.sets[x]) ? '' : ' (참고)'), f1(c[x])])])}
+    <p class="hint">계산에 쓴 자료: ${esc(predUsed(p))}.${cls.length > 1 ? ` 이름이 같은 ${esc(cls.join(', '))} 기록을 합쳤어요.` : ''} ${c.weak ? '<b>아직 자료가 적어서, 모두 4.5라고 찍는 것보다 조금 나은 정도예요.</b> 더 풀거나 점수를 적으면 정확해져요.' : `지난 실제 시험으로 재 보니 100번 중 <b>${t[1]}번</b>은 총점이 딱 맞았고, <b>${t[2]}번</b>은 0.5점 안이었어요.`}</p>
+    <details class="hint"><summary>이 점수를 볼 때 알아 둘 것</summary><ul style="margin:6px 0 0;padding-left:18px">
+      ${c.weak ? '' : `<li>위 숫자는 이 학생과 자료가 비슷한 시험 ${t[0]}번으로 잰 거예요. 모두 4.5라고 찍으면 딱 맞음 ${t[3]}번, 0.5점 안 ${t[4]}번이에요.</li>`}
+      <li>괄호 안은 열에 아홉이 들어온 범위예요.</li>
+      <li>과목별 점수는 총점보다 자주 틀려요. 0.5~1.0점은 다를 수 있다고 보세요.</li>
+      <li>실제로 4.0 이하를 받은 학생은 예상이 0.4점쯤 높게 나왔어요.</li>
+      ${total4(c) === c.T ? '' : '<li>총점은 반올림하기 전 점수로 내서, 네 과목의 평균과 0.5 다를 수 있어요.</li>'}${seen ? '' : '<li>「참고」는 직접 재지 못한 점수예요. 라이팅은 재배열만, 나머지는 다른 과목을 보고 짐작했어요.</li>'}
+      <li>한 세트를 Module 1, 2까지 다 푼 것만 세요. 모아 풀기, TPO, 한 모듈만 푼 것, 30% 넘게 비운 것, 다시 푼 것은 세지 않아요.</li>
+      <li>이 점수는 학생에게 보이지 않아요. 학생은 리딩·리스닝 한 세트를 다 풀 때마다 그 세트의 점수를 봐요. 그 세트를 더 크게 보고 계산해서, 위 과목 점수와 1점쯤 다를 수 있어요.</li></ul></details>`}
+    ${scoreBox(s)}
+    ${p.types.length ? `<div class="tablebox"><table><thead><tr><th>유형</th><th>푼 문제</th><th>이 학생</th><th>5.5 이상 학생</th><th>차이</th></tr></thead><tbody>
+      ${p.types.map(t => { const d = t.me - t.top; return `<tr><td>${PT[t.k]}</td><td class="num">${t.n}</td><td class="num">${t.me}%</td><td class="num">${t.top}%</td><td class="num${d <= -10 ? ' mark bad' : ''}">${d > 0 ? '+' : ''}${d}</td></tr>`; }).join('')}</tbody></table></div>
+    <p class="hint">차이가 마이너스로 클수록 먼저 고칠 유형이에요. 푼 문제가 50개가 안 되면 우연일 수 있어요. 「5.5 이상 학생」은 실제 그 과목에서 5.5 이상 받은 학생이 같은 난이도를 풀 때의 정답률이에요.</p>` : ''}</div>`;
+}
+// 학생 카드 안: 학원 모의고사·실제 시험 점수 적기. 적던 값은 화면이 다시 그려져도 남게 S.sc에 둔다
+function scoreBox(s) {
+  if (!S.scores) return `<p class="hint">${S.busy.scores ? '적어 둔 점수를 불러오는 중…' : '적어 둔 점수를 불러오지 못해서 빼고 계산했어요. 새로고침을 눌러 주세요.'}</p>`;
+  if (!S.sc || S.sc.k !== s.k) S.sc = { k: s.k, kind: '', date: '' };  // 종류와 날짜는 비워 둔다: 실제 점수를 모의고사로 잘못 적으면 그 점수로 낸 예상이 저장되어 비교가 틀어진다
+  const v = S.sc, off = S.busy.score || S.busy.scores, list = scoresOf(s.name), opt = (val, cur, label) => `<option value="${val}"${cur === val ? ' selected' : ''}>${label}</option>`;
+  return `<form id="scForm"><fieldset class="toolbar" style="gap:6px;border:0;padding:0;margin:0;min-width:0"${off ? ' disabled' : ''}><select data-sc="kind" id="sc-kind" aria-label="점수 종류">${opt('', v.kind, '종류')}${Object.entries(SC_KIND).map(([q, l]) => opt(q, v.kind, l)).join('')}</select>
+      <input type="date" data-sc="date" id="sc-date" value="${esc(v.date)}" max="${today()}" aria-label="시험 본 날짜">
+      ${SC.map(([x, l]) => `<select data-sc="${x}" id="sc-${x}" aria-label="${l} 점수">${opt('', v[x] || '', l)}${Array.from({ length: 11 }, (_, i) => f1(6 - i / 2)).map(n => opt(n, v[x], `${l} ${n}`)).join('')}</select>`).join('')}
+      <button class="btn small" type="submit">${S.busy.score ? '저장 중…' : '점수 적기'}</button></fieldset></form>
+    ${list.length ? `<div class="tablebox"><table><thead><tr><th>시험 본 날</th><th>종류</th><th>총점</th>${SC.map(([, l]) => `<th>${l}</th>`).join('')}<th></th></tr></thead><tbody>
+      ${list.map(x => `<tr style="white-space:nowrap"><td class="num">${esc(x.date)}</td><td>${SC_KIND[x.kind]}</td><td class="num"><b>${f1(total4(x))}</b></td>${SC.map(([q]) => `<td class="num">${f1(x[q])}</td>`).join('')}<td><button class="btn small danger" type="button" data-act="scDelAsk" data-id="${esc(x.id)}">삭제</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+    <p class="hint">6.0 만점으로 적어 주세요. 같은 날 같은 종류를 다시 적으면 바뀌어요. 모의고사는 최근 60일 점수를 모두 평균 내고, 실제 시험은 최근 180일 안에서 가장 최근 것 하나만 써요. 시트에 직접 적은 줄은 쓰지 않으니 여기서 적어 주세요.</p>`;
+}
+// 예상 점수 탭: 시험 전에 저장된 예상과 실제 점수를 견준다. 학생마다 처음 견준 시험 하나만 센다 (여러 번 본 학생이 결과를 끌고 가지 않게)
+const PROOF_N = 40;
+function viewPred() {
+  if (!S.scores) return `<div class="empty">${S.busy.scores ? '불러오는 중…' : '점수를 불러오지 못했어요.'}</div>`;
+  const real = S.scores.filter(x => x.kind === 'real' && !isTestName(x)).sort((a, b) => b.date.localeCompare(a.date)), pairs = real.filter(x => x.pred), first = [...new Map(pairs.map(x => [nk(x.name), x])).values()], n = first.length, need = Math.round(Math.max(n, PROOF_N) * .725);
+  const cmp = f => { const d = first.map(x => Math.abs(f(x) - total4(x))), c = t => `${d.filter(t).length}명 (${Math.round(d.filter(t).length / n * 100)}%)`; return [c(v => v === 0), c(v => v <= .5), c(v => v >= 1), (d.reduce((s, v) => s + v, 0) / n).toFixed(2)]; };
+  const inR = x => total4(x) >= x.pred.lo && total4(x) <= x.pred.hi;
+  return `<div class="stack">${usherLine()}<p class="hint">관리자 페이지를 열 때마다 모든 학생의 예상 점수가 날짜와 함께 저절로 저장돼요. 실제 시험 점수는 어셔에서 가져오거나, 「학생별」에서 이름을 누르고 적을 수 있어요. 시험 날 전에 저장된 예상과 여기서 견줘요.</p>
+    ${tiles([['견준 학생', `${n}명 <span class="note">/ ${PROOF_N}명</span>`], ['예상 범위에 든 학생', n ? `${first.filter(inR).length}명 <span class="note">/ ${n}명</span>` : '–'], ['적은 실제 시험', `${real.length}번`]])}
+    ${n ? `<div class="tablebox"><table><thead><tr><th>총점 맞히기</th><th>딱 맞음</th><th>0.5점 안</th><th>1.0점 이상 틀림</th><th>평균 차이</th></tr></thead><tbody>
+      ${[['우리 예상', x => x.pred.T], ['모두 4.5라고 찍기', () => 4.5]].map(([l, f]) => `<tr><td><b>${l}</b></td>${cmp(f).map(v => `<td class="num">${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
+    <p class="hint">${n < PROOF_N ? `${PROOF_N}명이 모이기 전에는 우연일 수 있어요. ${PROOF_N}명이 모이면, ${need}명 이상이 예상 범위에 들었는지로 판단해요.` : `범위에 든 학생이 ${need}명 이상이면 범위는 대체로 맞는 거예요. 그보다 적으면 이 예상은 쓰지 마세요. 위 표의 두 줄은 우연히 뒤집힐 수 있으니 참고만 하세요.`} 한 학생이 여러 번 보면 처음 견준 시험만 위 숫자에 넣어요.</p>
+    ${real.length ? `<div class="tablebox"><table><thead><tr><th>시험 본 날</th><th>반</th><th>이름</th><th>실제 총점</th><th>예상 총점</th><th>차이</th><th>과목별 실제 / 예상 (리딩 · 리스닝 · 라이팅 · 스피킹)</th><th>예상 저장</th></tr></thead><tbody>
+      ${real.map(x => { const p = x.pred, d = p && p.T - total4(x); return `<tr style="white-space:nowrap"><td class="num">${esc(x.date)}</td><td>${esc(x.cls)}</td><td style="white-space:nowrap"><b>${esc(x.name)}</b></td><td class="num"><b>${f1(total4(x))}</b></td>${!p ? '<td colspan="4" class="note">시험 전에 저장된 예상이 없어요</td>' : `<td class="num">${f1(p.T)} <span class="note">(${range(p)})</span></td><td class="num${Math.abs(d) >= 1 ? ' mark bad' : ''}">${d > 0 ? '+' : ''}${f1(d)}${inR(x) ? '' : ' <span class="note">범위 밖</span>'}</td><td class="num">${SC.map(([q]) => `${f1(x[q])}/${f1(p[q])}`).join(' · ')}</td><td class="num">${fmtDate(p.at)}</td>`}</tr>`; }).join('')}</tbody></table></div>` : '<div class="tablebox"><div class="empty">아직 적은 실제 시험 점수가 없어요.</div></div>'}</div>`;
+}
+// 풀 모의고사 탭: 학생이 이어서 푼 다섯 부분을 한 줄로. 누르면 이메일·토론·인터뷰·따라 말하기를 6.0 만점으로 채점한다
+const FULL = [[0, '리딩 M1'], [1, '리딩 M2'], ['lc', '리스닝'], ['wr', '라이팅'], ['sp', '스피킹']], FG = [['E', '이메일'], ['D', '토론'], ['I', '인터뷰'], ['N', '따라 말하기']];
+function fullRuns() {
+  const by = new Map();
+  S.results.filter(a => a.full).sort((a, b) => a.finishedAt - b.finishedAt).forEach(a => { const k = a.full + '|' + nk(a.name), f = by.get(k) || { k, id: a.full, no: fullNo(a.full), name: a.name, cls: a.cls, at: a.finishedAt, done: {} }, p = a.sp ? 'sp' : a.wr ? 'wr' : a.lc ? 'lc' : a.module; if (!f.done[p]) f.done[p] = a; by.set(k, f); });
+  return [...by.values()].filter(f => Object.values(f.done).some(inWho)).reverse();  // 며칠에 나눠 풀 수 있어서 한 부분이라도 고른 기간에 있으면 보인다
+}
+const gradeOf = f => (S.fulls || []).find(x => x.id === f.id && x.key === '|' + nk(f.name)) || {};
+const autoOf = a => (a && (S.autos || []).find(x => x.id === a.id)) || null, partsFor = f => FULL.slice(0, fullLen(f.id));  // AI 채점, 그 시험의 부분들 (리딩·리스닝만 보는 시험은 세 부분)
+// 그 학생 화면과 같은 점수가 나오게 서버(mine_)와 같은 기록만 쓴다: 이름과 반이 같은 것, 반이 빈 옛 기록
+const low = s => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase(), sameStu = (a, f) => low(a.name) === low(f.name) && (!low(a.cls) || low(a.cls) === low(f.cls));
+function viewFull() {
+  if (!S.results || !S.fulls) return `<div class="empty">${S.busy.results || S.busy.scores ? '불러오는 중…' : '불러오지 못했어요. 새로고침을 눌러 주세요.'}</div>`;
+  const sc = v => (v ? f1(v) : '<span class="note">–</span>'), list = fullRuns().map(f => { const g = gradeOf(f), ai = gradesFor(null, autoOf(f.done.wr), autoOf(f.done.sp)), left = partsFor(f).filter(([p]) => !f.done[p]);
+    return Object.assign(f, { g, ai, left, half: fullLen(f.id) === 3, n: FG.filter(([k]) => g[k]).length, m: FG.filter(([k]) => g[k] || ai[k]).length, v: (left.length ? null : fullScore(f.id, S.results.filter(a => sameStu(a, f)), scoresOf(f.name), gradesFor(g, autoOf(f.done.wr), autoOf(f.done.sp)))) || {} }); }), sel = list.find(f => f.k === S.fullSel);
+  return `<div class="stack">${filterBar()}
+    <div class="tablebox">${list.length ? `<table><thead><tr><th>시작</th><th>반</th><th>이름</th><th>번호</th><th>푼 부분</th><th>리딩</th><th>리스닝</th><th>라이팅</th><th>스피킹</th><th>총점</th><th>채점</th></tr></thead><tbody>
+      ${list.map(f => `<tr class="click${f === sel ? ' sel' : ''}" data-act="fullSel" data-k="${esc(f.k)}" tabindex="0" style="white-space:nowrap"><td class="num">${fmtDate(f.at)}</td><td>${esc(f.cls)}</td><td><b>${esc(f.name)}</b></td><td class="num">${f.no}${f.half ? ' <span class="note">리딩·리스닝</span>' : ''}</td><td>${f.left.length ? `${partsFor(f).length - f.left.length}/${partsFor(f).length} <span class="note">남은 것: ${f.left.map(x => x[1]).join(', ')}</span>` : '다 풀었어요'}</td>
+          ${['R', 'L', 'W', 'S'].map(k => `<td class="num">${sc(f.v[k])}</td>`).join('')}<td class="num"><b>${sc(f.v.T)}</b></td><td>${f.half ? '' : f.n === 4 ? '선생님' : f.m === 4 ? (f.n ? 'AI + 선생님' : 'AI') : f.left.length && !f.m ? '' : `<span class="pill p-mid">${f.m}/4</span>`}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">이 조건에 맞는 풀 모의고사가 없어요. 학생 화면의 「풀 모의고사」 탭에서 푼 시험이 여기에 나와요.</div>`}</div>
+    ${sel && !sel.half ? fullGrade(sel, sel.g) : ''}
+    <p class="hint">라이팅과 스피킹은 학생이 다 내면 AI가 먼저 채점해요. 이름을 누르면 글과 녹음을 보고 점수를 고칠 수 있고, 고친 점수가 먼저예요. 점수는 모두 6.0 만점이고, 고른 부분을 다 풀어야 나와요. 학원 학생들의 실제 시험과 견줘 만든 예상이고 ETS가 공개한 환산표는 아니에요. 실제 시험 85번으로 재 보니 총점은 100번 중 93번(학원 점수가 없으면 88번) 0.5점 안이었어요. 다만 그때 라이팅·스피킹 채점은 어셔의 AI가 했어요. 여기 AI나 선생님 채점이 그보다 후하거나 짜면 그만큼 달라져요. 실제 라이팅이 3.5 이하인 학생은 평균 1점쯤 높게 나왔으니, 라이팅이 약한 학생은 글을 직접 읽고 판단해 주세요.</p></div>`;
+}
+function fullGrade(f, g) {
+  const fg = S.fg[f.k] = S.fg[f.k] || Object.fromEntries(FG.map(([x]) => [x, g[x] ? f1(g[x]) : '']));  // 고르던 값은 화면이 다시 그려지거나 다른 학생을 눌러도 남게 시험마다 S.fg에
+  const rec = S.fullRec && Object.values(f.done).find(a => a.id === S.fullRec), show = (p, l) => (f.done[p] ? `<button class="btn small" data-act="fullRec" data-id="${esc(f.done[p].id)}" aria-pressed="${S.fullRec === f.done[p].id}">${l}</button>` : '');
+  return `<section class="sheet stack" id="fullBox"><div class="qhead" style="margin:0"><h2 style="font-size:18px">${esc(f.name)} · 풀 모의고사 ${f.no} 채점</h2></div>
+    <div class="stats">${[['R', '리딩'], ['L', '리스닝'], ['W', '라이팅'], ['S', '스피킹'], ['T', '총점']].map(([k, l]) => `<div class="part"><div class="lbl">${l}</div><div class="val">${f.v[k] ? f1(f.v[k]) : '–'}</div></div>`).join('')}</div>
+    <form id="fgForm"><fieldset class="toolbar" style="gap:6px;border:0;padding:0;margin:0;min-width:0"${S.busy.fg ? ' disabled' : ''}>
+      ${FG.map(([x, l]) => `<select data-fg="${x}" id="fg-${x}" aria-label="${l} 점수"><option value="">${l}${f.ai[x] ? ` (AI ${f1(f.ai[x])})` : ''}</option>${Array.from({ length: 11 }, (_, i) => f1(6 - i / 2)).map(n => `<option value="${n}"${fg[x] === n ? ' selected' : ''}>${l} ${n}</option>`).join('')}</select>`).join('')}
+      <button class="btn small primary" type="submit">${S.busy.fg ? '저장 중…' : '채점 저장'}</button></fieldset></form>
+    <div class="toolbar">${show('wr', '라이팅 글 보기')}${show('sp', '스피킹 녹음 듣기')}<span class="note">인터뷰는 네 답을 통틀어 한 점수, 따라 말하기는 일곱 문장을 통틀어 한 점수예요. 비워 둔 칸은 AI 점수를 써요. 저장하면 학생 화면의 점수도 바뀌어요.</span></div>
+    ${['wr', 'sp'].map(p => autoOf(f.done[p])).filter(Boolean).map(x => `<div class="note" style="white-space:pre-line">${esc(x.why)}</div>`).join('')}
+    ${rec ? detail(rec) : ''}</section>`;
+}
+const predCell = c => (!c ? '<span class="note" title="자료 부족">–</span>' : c.weak ? `<span class="note" title="자료가 적어요 (${range(c)})">${f1(c.T)}?</span>` : `<b title="${range(c)}">${f1(c.T)}</b>`);
 function viewStudents() {
   if (!S.results) return noResults();
-  const list = S.results.filter(inFilter), st = students(list), subs = SUBJ.filter(([k]) => st.some(s => s.sub[k])), cols = (S.cls ? 6 : 7) + (subs.length || 1);
+  const list = S.results.filter(inFilter), st = students(list), subs = SUBJ.filter(([k]) => st.some(s => s.sub[k])), cols = (S.cls ? 7 : 8) + (subs.length || 1);
   const avg = acc(list);
   return `<div class="stack">${filterBar()}
     ${!st.length ? `<div class="tablebox"><div class="empty">이 조건에 맞는 기록이 없어요.</div></div>` : `
     ${tiles([['학생', `${st.length}명`], ['응시', `${list.length}회`], ['평균 정답률', avg == null ? '–' : `${avg}%`], ['총 학습 시간', hm(list.reduce((n, a) => n + secsOf(a), 0))]])}
-    <div class="tablebox"><table><thead><tr>${S.cls ? '' : '<th>반</th>'}<th>이름</th><th>최근 14일</th><th>푼 날</th><th>응시</th>${subs.length ? subs.map(([, n]) => `<th>${n}</th>`).join('') : '<th>평균</th>'}<th>마지막</th><th>학습 시간</th></tr></thead><tbody>
+    <div class="tablebox"><table><thead><tr>${S.cls ? '' : '<th>반</th>'}<th>이름</th><th>최근 14일</th><th>푼 날</th><th>응시</th>${subs.length ? subs.map(([, n]) => `<th>${n}</th>`).join('') : '<th>평균</th>'}<th>예상 점수</th><th>마지막</th><th>학습 시간</th></tr></thead><tbody>
       ${st.map(s => `<tr class="click${S.open === s.k ? ' sel' : ''}" data-act="stu" data-k="${esc(s.k)}" tabindex="0">${S.cls ? '' : `<td>${s.cls ? esc(s.cls) : '<span class="note">반 없음</span>'}</td>`}
         <td style="white-space:nowrap"><b>${esc(s.name)}</b>${s.names.size > 1 ? ` <span class="note">(${[...s.names].map(esc).join(', ')})</span>` : ''}</td><td>${strip(s)}</td>
-        <td class="num">${s.days}일</td><td class="num">${s.n}회</td>${subs.length ? subs.map(([k, n]) => `<td class="num"${s.sub[k] ? ` title="${n} ${s.sub[k].n}회 평균"` : ''}>${pillOr(s.sub[k] ? s.sub[k].avg : null)}</td>`).join('') : `<td class="num">${pillOr(s.avg)}</td>`}<td class="num">${fmtDate(s.last.finishedAt)}</td><td class="num">${hm(s.secs)}</td></tr>
+        <td class="num">${s.days}일</td><td class="num">${s.n}회</td>${subs.length ? subs.map(([k, n]) => `<td class="num"${s.sub[k] ? ` title="${n} ${s.sub[k].n}회 평균"` : ''}>${pillOr(s.sub[k] ? s.sub[k].avg : null)}</td>`).join('') : `<td class="num">${pillOr(s.avg)}</td>`}<td class="num">${predCell(predOf(s.name).score)}</td><td class="num">${fmtDate(s.last.finishedAt)}</td><td class="num">${hm(s.secs)}</td></tr>
         ${S.open === s.k ? `<tr class="inside"><td colspan="${cols}">${studentDetail(s)}</td></tr>` : ''}`).join('')}
     </tbody></table></div>
-    <p class="hint">이름을 누르면 그 학생의 기록이 날짜별로 열려요. 기록을 누르면 문항별 답안이 나와요. 「최근 14일」은 왼쪽이 오래된 날, 오른쪽이 오늘이에요 (연한 칸 1회, 진한 칸 2회 이상). 띄어쓰기만 다른 이름은 한 학생으로 묶었어요. 과목 점수는 모의고사 평균이고, 연습은 빼고 셌어요. 학습 시간은 한 모듈에 제한 시간(없으면 1시간)까지만 셌어요.</p>`}</div>`;
+    <p class="hint">이름을 누르면 그 학생의 기록이 날짜별로 열려요. 기록을 누르면 문항별 답안이 나와요. 「최근 14일」은 왼쪽이 오래된 날, 오른쪽이 오늘이에요 (연한 칸 1회, 진한 칸 2회 이상). 띄어쓰기만 다른 이름은 한 학생으로 묶었어요. 과목 점수는 모의고사 평균이고, 연습은 빼고 셌어요. 「예상 점수」는 다음 실제 시험의 총점(6.0 만점)을 짐작한 값이고, 평균 0.3점쯤 틀려요. 물음표가 붙은 것은 자료가 적어서 찍는 것보다 조금 나은 정도예요. 학습 시간은 한 모듈에 제한 시간(없으면 1시간)까지만 셌어요.</p>`}</div>`;
 }
 // 최근 14일 동안 날마다 몇 번 냈는지 작은 칸으로
 function strip(s) {
@@ -183,7 +311,7 @@ function studentDetail(s) {
   const by = new Map(); s.runs.forEach(a => { const k = dkey(a.finishedAt); if (!by.has(k)) by.set(k, []); by.get(k).push(a); });
   if (S.daysFor !== s.k) { S.days = new Set([...by.keys()].slice(0, 1)); S.daysFor = s.k; }
   const hhmm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  return `<div class="tablebox"><table><thead><tr><th>날짜 · 시각</th><th>시험</th><th>모듈</th><th>점수</th><th>소요</th></tr></thead><tbody>
+  return `${predCard(s)}<div class="tablebox"><table><thead><tr><th>날짜 · 시각</th><th>시험</th><th>모듈</th><th>점수</th><th>소요</th></tr></thead><tbody>
     ${[...by].map(([d, rs]) => { const open = S.days.has(d), avg = acc(rs);
       return `<tr class="click day" data-act="day" data-d="${d}" tabindex="0" aria-expanded="${open}"><td colspan="5">${open ? '▾' : '▸'} <b>${dlabel(d)}</b> <span class="note">· ${rs.length}회 · 평균 ${avg == null ? '–' : avg + '%'} · ${hm(rs.reduce((n, a) => n + secsOf(a), 0))}</span></td></tr>
       ${open ? rs.map(a => `<tr class="click${S.sel === a.id ? ' sel' : ''}" data-act="sel" data-id="${esc(a.id)}" tabindex="0"><td class="num">${hhmm(a.finishedAt)}</td><td>${esc(testLabel(a))}</td><td>${modLabel(a)}</td>
@@ -210,10 +338,10 @@ function viewHomework() {
   const roster = S.results.filter(inPer), list = roster.filter(a => hwKey(a) && (!S.from || dkey(a.finishedAt) >= S.from) && (!S.to || dkey(a.finishedAt) <= S.to));
   // 고를 수 있는 숙제: 지금 열린 회차, 이 반에 더 연 회차, 이 기간에 이 반이 푼 회차
   const items = new Map(), add = (k, t) => { if (!items.has(k)) items.set(k, t); };
-  (S.tests || []).filter(t => isOpen(t.id) || extraHas('open', t.id, S.cls)).forEach(t => add('rc:' + t.id, `TEST ${t.id}`));
-  (S.lc || []).filter(t => { const k = t.set === 'new' ? 'lcNew' : 'lcTpo'; return isOpen(t.no, k) || extraHas(k, t.no, S.cls); }).forEach(t => add('lc:' + t.id, t.title));
-  (S.wr || []).filter(t => isOpen(t.id, 'wr') || extraHas('wr', t.id, S.cls)).forEach(t => add('wr:' + t.id, t.title));
-  (S.sp || []).filter(t => isOpen(t.id, 'sp') || extraHas('sp', t.id, S.cls)).forEach(t => add('sp:' + t.id, t.title));
+  (S.tests || []).filter(t => !kept(t.id) && (isOpen(t.id) || extraHas('open', t.id, S.cls))).forEach(t => add('rc:' + t.id, `TEST ${t.id}`));
+  (S.lc || []).filter(t => { const k = t.set === 'new' ? 'lcNew' : 'lcTpo'; return !kept(t.no, k) && (isOpen(t.no, k) || extraHas(k, t.no, S.cls)); }).forEach(t => add('lc:' + t.id, t.title));
+  (S.wr || []).filter(t => !kept(t.id, 'wr') && (isOpen(t.id, 'wr') || extraHas('wr', t.id, S.cls))).forEach(t => add('wr:' + t.id, t.title));
+  (S.sp || []).filter(t => !kept(t.id, 'sp') && (isOpen(t.id, 'sp') || extraHas('sp', t.id, S.cls))).forEach(t => add('sp:' + t.id, t.title));
   (S.voc || []).filter(t => isOpen(t.id, 'voc') || extraHas('voc', t.id, S.cls)).forEach(t => add('voc:' + t.id, t.title));
   roster.forEach(a => { const k = hwKey(a); if (k) add(k, a.voc ? a.voc.title : a.sp ? a.sp.title : a.wr ? a.wr.title : a.lc ? a.lc.title : `TEST ${a.testId}`); });
   const kindOf = k => k.split(':')[0], idOf = k => k.slice(k.indexOf(':') + 1);
@@ -386,7 +514,13 @@ function detail(a) {
       <div class="toolbar"><label class="check note"><input type="checkbox" id="onlyWrong" ${S.onlyWrong ? 'checked' : ''}> 틀린 문항만 보기</label>
         ${[['screen', '문제 화면'], ['table', '표']].map(([k, l]) => `<button class="dchip" data-act="rvMode" data-k="${k}" aria-pressed="${S.rvMode === k}">${l}</button>`).join('')}</div></div>
     <div class="stats">${['0w', '0r', '1w', '1r', 'resp', 'conv', 'ann', 'talk', 'vw', 'vp', 'sl', 'si'].filter(k => a.parts[k]).map(k => `<div class="part"><div class="lbl">${PART_LABEL[k]}</div><div class="val">${esc(Array.isArray(a.parts[k]) ? a.parts[k].join('/') : a.parts[k])}</div></div>`).join('')}</div>
-    ${S.rvMode === 'screen' ? recordScreen(a) : answerTable(a.rows)}</section>`;
+    ${autoLine(a)}${S.rvMode === 'screen' ? recordScreen(a) : answerTable(a.rows)}</section>`;
+}
+// 라이팅·스피킹 기록의 AI 채점과 그 회차 예상 점수 (학생 화면과 같은 값)
+function autoLine(a) {
+  const x = !a.full && autoOf(a); if (!x) return '';
+  const s = essayScore(x.kind === 'wr' ? 'W' : 'S', x.a, x.b, a.finishedAt, S.results.filter(b => sameStu(b, a)), scoresOf(a.name));
+  return `<div class="banner"><b>예상 점수 ${s ? f1(s) : '–'}</b> <span class="note">6.0 만점 · AI 채점: ${x.kind === 'wr' ? '이메일' : '인터뷰'} ${f1(x.a)}, ${x.kind === 'wr' ? '토론' : '따라 말하기'} ${f1(x.b)}</span><div class="note" style="white-space:pre-line">${esc(x.why)}</div></div>`;
 }
 function answerTable(list) {
   const rows = list.filter(x => !S.onlyWrong || !x.ok);
@@ -436,6 +570,8 @@ function viewSettings() {
       <label class="field">라이팅 해설지 공개 회차<input type="text" id="wrKey" autocomplete="off" value="${esc(s.wrKey || '')}" placeholder="예: 1-5"></label>
       <p class="hint">여기 적은 라이팅 회차만 학생이 해설지(재배열 정답·해설, 모범 답안 해석·구성·핵심 표현)를 볼 수 있어요. 라이팅 정답과 모범 답안은 아래 「정답 보여 주기」와 상관없이 이것으로만 열려요.</p>
       <label class="field">스피킹 열린 회차 · NEW TOEFL 3<input type="text" id="spOpen" autocomplete="off" value="${esc(s.sp || '')}" placeholder="예: 1-5"></label>
+      <label class="field">풀 모의고사 번호<input type="text" id="fullOpen" autocomplete="off" value="${esc(s.full || '')}" placeholder="예: 30-39"></label>
+      <p class="hint">여기 적은 번호는 풀 모의고사에만 나와요. 평소 목록, 모아 풀기, 유형 연습에서는 네 과목 모두 빠지고, 위 「열린 회차」에 적지 않아도 돼요. 학생은 「풀 모의고사」 탭에서 리딩·리스닝만 볼지 네 과목을 볼지 골라요. 비워 두면 풀 모의고사가 나오지 않아요.</p>
       <label class="field">구문단어 열린 세트<input type="text" id="vocOpen" autocomplete="off" value="${esc(s.voc || '')}" placeholder="예: 1-10"></label>
       <p class="hint">리스닝도 회차 번호로 적어요 (NEW TOEFL 3은 TEST 번호, TPO는 TPO TEST 번호). 구문단어는 「문제」 탭 목록의 세트 번호로 적어요. 리스닝·라이팅·구문단어는 비워 두면 아무것도 열리지 않아요.</p>
       <label class="check"><input type="checkbox" id="showAnswers" ${s.showAnswers ? 'checked' : ''}> 학생 결과 화면에 정답 보여 주기</label>
@@ -458,7 +594,7 @@ function viewTests() {
       <input type="file" id="file" accept=".json,application/json" onchange="pickFile(this)">${S.file ? `<span class="hint">고른 파일: <b>${esc(S.file.name)}</b></span>` : ''}
       <div><button class="btn primary" data-act="upload"${S.busy.upload ? ' disabled' : ''}>${S.busy.upload ? '올리는 중…' : '올리기'}</button></div></div>
     <div class="tablebox">${!list ? `<div class="empty">${S.busy.tests ? '불러오는 중…' : '목록을 불러오지 못했어요.'}</div>` : list.length ? `<table><thead><tr><th>회차</th><th>Module 1</th><th>Module 2</th><th>해설</th><th>열림</th><th></th></tr></thead><tbody>
-      ${list.map(t => `<tr><td class="num"><b>TEST ${t.id}</b></td>${t.modules.map(m => `<td>${m.minutes}분 · 단어 ${m.words} · 리딩 ${m.read}</td>`).join('')}<td class="num">${t.x ? t.x + '개' : '<span class="note">없음</span>'}</td><td>${isOpen(t.id) ? '<span class="mark ok">열림</span>' : extraHas('open', t.id) ? '<span class="mark">일부</span>' : '<span class="note">닫힘</span>'}</td>
+      ${list.map(t => `<tr><td class="num"><b>TEST ${t.id}</b></td>${t.modules.map(m => `<td>${m.minutes}분 · 단어 ${m.words} · 리딩 ${m.read}</td>`).join('')}<td class="num">${t.x ? t.x + '개' : '<span class="note">없음</span>'}</td><td>${openMark(t.id)}</td>
         <td><button class="btn small danger" data-act="delTestAsk" data-id="${t.id}">삭제</button></td></tr>`).join('')}
       </tbody></table>` : `<div class="empty">아직 올라온 회차가 없어요. 위에서 tests.json을 올려 주세요.</div>`}</div>
     ${S.tpo && S.tpo.words + S.tpo.daily + S.tpo.academic ? `<p class="hint">TPO 연습 (모아 풀기 전용, 늘 열림): 빈칸 ${S.tpo.words} · Daily Life ${S.tpo.daily} · Academic ${S.tpo.academic}지문. 같은 「회차 올리기」로 tpo_tests.json을 올리면 바뀌어요.</p>` : ''}
@@ -473,7 +609,7 @@ function viewSpTests() {
       <div><button class="btn primary" data-act="spUpload"${S.busy.spUpload ? ' disabled' : ''}>${S.busy.spUpload ? '올리는 중…' : '올리기'}</button></div></div>
     <div class="tablebox">${!list ? `<div class="empty">${S.busy.sp ? '불러오는 중…' : '목록을 불러오지 못했어요.'}</div>` : list.length ? `<table><thead><tr><th>회차</th><th>문항</th><th>음원</th><th>열림</th><th></th></tr></thead><tbody>
       ${list.map(t => `<tr><td class="num"><b>${esc(t.title)}</b></td><td>따라 말하기 ${t.lnr} · 인터뷰 ${t.iv}</td><td>${t.pack ? '<span class="mark ok">있음</span>' : '<span class="mark bad">없음</span>'}</td>
-        <td>${isOpen(t.id, 'sp') ? '<span class="mark ok">열림</span>' : extraHas('sp', t.id) ? '<span class="mark">일부</span>' : '<span class="note">닫힘</span>'}</td>
+        <td>${openMark(t.id, 'sp')}</td>
         <td><button class="btn small danger" data-act="delSpAsk" data-id="${t.id}">삭제</button></td></tr>`).join('')}</tbody></table>`
       : `<div class="empty">아직 올라온 스피킹 회차가 없어요. 위에서 speaking_tests.json을 올려 주세요.</div>`}</div>`;
 }
@@ -490,7 +626,7 @@ function viewVocSets() {
       <div><button class="btn primary" data-act="vocUpload"${S.busy.vocUpload || !ok.length ? ' disabled' : ''}>${S.busy.vocUpload ? '올리는 중…' : ok.length ? `${ok.length}세트 올리기` : '올리기'}</button></div></div>
     <div class="tablebox">${!list ? `<div class="empty">${S.busy.voc ? '불러오는 중…' : '목록을 불러오지 못했어요.'}</div>` : list.length ? `<table><thead><tr><th>번호</th><th>세트</th><th>단어</th><th>구문</th><th>열림</th><th></th></tr></thead><tbody>
       ${list.map(t => `<tr><td class="num"><b>${t.id}</b></td><td>${esc(t.title)}</td><td class="num">${t.words}</td><td class="num">${t.phrases}</td>
-        <td>${isOpen(t.id, 'voc') ? '<span class="mark ok">열림</span>' : extraHas('voc', t.id) ? '<span class="mark">일부</span>' : '<span class="note">닫힘</span>'}</td>
+        <td>${openMark(t.id, 'voc')}</td>
         <td><button class="btn small danger" data-act="delVocAsk" data-id="${t.id}">삭제</button></td></tr>`).join('')}</tbody></table>`
       : `<div class="empty">아직 올라온 구문단어 세트가 없어요.</div>`}</div>`;
 }
@@ -511,7 +647,7 @@ function viewWrTests() {
       <div><button class="btn primary" data-act="wrUpload"${S.busy.wrUpload ? ' disabled' : ''}>${S.busy.wrUpload ? '올리는 중…' : '올리기'}</button></div></div>
     <div class="tablebox">${!list ? `<div class="empty">${S.busy.wr ? '불러오는 중…' : '목록을 불러오지 못했어요.'}</div>` : list.length ? `<table><thead><tr><th>회차</th><th>재배열</th><th>열림</th><th></th></tr></thead><tbody>
       ${list.map(t => `<tr><td class="num"><b>${esc(t.title)}</b></td><td>${t.build}문항 + 이메일 + 토론</td>
-        <td>${isOpen(t.id, 'wr') ? '<span class="mark ok">열림</span>' : extraHas('wr', t.id) ? '<span class="mark">일부</span>' : '<span class="note">닫힘</span>'}</td>
+        <td>${openMark(t.id, 'wr')}</td>
         <td><button class="btn small danger" data-act="delWrAsk" data-id="${t.id}">삭제</button></td></tr>`).join('')}</tbody></table>`
       : `<div class="empty">아직 올라온 라이팅 회차가 없어요. 위에서 writing_tests.json을 올려 주세요.</div>`}</div>`;
 }
@@ -526,7 +662,7 @@ function viewLcTests() {
   const exN = id => (S.lcEx || {})[id];
   const rows = set => (list || []).filter(t => t.set === set).map(t => `<tr><td class="num"><b>${esc(t.title)}</b></td>${t.modules.map(m => `<td>${m.count}문제</td>`).join('')}
     <td>${exN(t.id) ? `${exN(t.id)}개` : '<span class="note">없음</span>'}</td>
-    <td>${isOpen(t.no, set === 'new' ? 'lcNew' : 'lcTpo') ? '<span class="mark ok">열림</span>' : extraHas(set === 'new' ? 'lcNew' : 'lcTpo', t.no) ? '<span class="mark">일부</span>' : '<span class="note">닫힘</span>'}</td>
+    <td>${openMark(t.no, set === 'new' ? 'lcNew' : 'lcTpo')}</td>
     <td><button class="btn small danger" data-act="delLcAsk" data-id="${esc(t.id)}">삭제</button></td></tr>`).join('');
   const table = set => `<table><thead><tr><th>회차</th><th>Module 1</th><th>Module 2</th><th>해설</th><th>열림</th><th></th></tr></thead><tbody>${rows(set)}</tbody></table>`;
   return `<div class="sheet form"><h2>리스닝 회차</h2>${audio}
@@ -601,6 +737,11 @@ function pickAudio(el) {
 }
 window.addEventListener('beforeunload', e => { if (S.au && S.au.running) { e.preventDefault(); e.returnValue = ''; } });
 // 리딩은 칸이 비어 있으면 전부 열림, 리스닝(lcNew·lcTpo)은 칸이 비어 있으면 전부 닫힘 (서버와 같은 규칙)
+// 풀 모의고사용으로 빼 둔 번호인지 (평소 목록에는 나오지 않는다)
+const kept = (id, key = 'open') => ['open', 'lcNew', 'wr', 'sp'].includes(key) && inList(S.settings && S.settings.full, id);
+// 리딩 두 모듈과 리스닝이 다 있는 번호만 모의고사로 나온다 (서버의 fullTests와 같은 규칙)
+const fullReady = id => !S.tests || !S.lc || (S.tests.some(t => +t.id === +id && t.modules.length === 2) && S.lc.some(t => t.id === 'new-' + id));
+const openMark = (id, key) => kept(id, key) ? (fullReady(id) ? '<span class="mark ok">모의고사</span>' : '<span class="mark bad">안 보임</span> <span class="note">리딩 두 모듈과 리스닝이 다 있어야 모의고사에 나와요</span>') : isOpen(id, key) ? '<span class="mark ok">열림</span>' : extraHas(key || 'open', id) ? '<span class="mark">일부</span>' : '<span class="note">닫힘</span>';
 function isOpen(id, key) {
   const s = (S.settings && S.settings[key || 'open'] || '').trim(); if (!s) return !(key === 'lcNew' || key === 'lcTpo' || key === 'wr' || key === 'voc' || key === 'sp' || key === 'wrKey');
   return inList(s, id);
@@ -634,8 +775,8 @@ function render() {
   const app = document.getElementById('app'), active = document.activeElement && document.activeElement.id;
   let body;
   if (!S.loggedIn) body = viewLogin();
-  else body = tabs() + (S.msg ? `<div class="banner ${S.msg.kind}" style="margin-bottom:14px">${esc(S.msg.text)}</div>` : '') +
-    ({ students: viewStudents, homework: viewHomework, hard: viewHard, results: viewResults, notes: viewNotes, settings: viewSettings, tests: viewTests }[S.tab] || viewStudents)();
+  else body = tabs() + (S.msg ? `<div class="banner flash ${S.msg.kind}" style="margin-bottom:14px">${esc(S.msg.text)}</div>` : '') +
+    ({ students: viewStudents, homework: viewHomework, hard: viewHard, full: viewFull, pred: viewPred, results: viewResults, notes: viewNotes, settings: viewSettings, tests: viewTests }[S.tab] || viewStudents)();
   app.innerHTML = topBar() + `<main class="wrap">${body}</main>` + viewConfirm();
   if (active) { const el = document.getElementById(active); if (el) el.focus(); }
 }
@@ -649,9 +790,15 @@ document.addEventListener('submit', ev => {
   // run()이 '저장 중'으로 화면을 다시 그리기 전에 줄 입력값을 옮겨 둔다 (다른 칸은 떨어져 나간 옛 form에서 읽는다)
   else if (f.id === 'settingsForm') { syncX(); run('settings', async () => {
     const j = await call('saveSettings', { settings: { code: f.querySelector('#code').value, open: f.querySelector('#open').value, showAnswers: f.querySelector('#showAnswers').checked,
-      lcNew: f.querySelector('#lcNew').value, lcTpo: f.querySelector('#lcTpo').value, wr: f.querySelector('#wrOpen').value, voc: f.querySelector('#vocOpen').value, wrKey: f.querySelector('#wrKey').value, sp: f.querySelector('#spOpen').value, extra: S.xRules } });
+      lcNew: f.querySelector('#lcNew').value, lcTpo: f.querySelector('#lcTpo').value, wr: f.querySelector('#wrOpen').value, voc: f.querySelector('#vocOpen').value, wrKey: f.querySelector('#wrKey').value, sp: f.querySelector('#spOpen').value, full: f.querySelector('#fullOpen').value, extra: S.xRules } });
     S.settings = j.settings; S.xRules = null; flash('ok', '저장했어요.');
   }); }
+  else if (f.id === 'fgForm') { const x = fullRuns().find(q => q.k === S.fullSel); if (!x) return;
+    run('fg', async () => { S.fulls = (await call('gradeFull', Object.assign({}, S.fg[x.k], { id: x.id, name: x.name.trim(), cls: x.cls }))).fulls; delete S.fg[x.k]; flash('ok', `${x.name.trim()} · 풀 모의고사 ${x.no} 채점을 저장했어요.`); }); }
+  else if (f.id === 'scForm') { const v = S.sc, a = S.results.find(x => stuKey(x) === v.k);
+    if (!v.kind || !v.date) return flash('bad', '점수 종류와 시험 본 날짜를 골라 주세요.');
+    if (!SC.every(([x]) => v[x])) return flash('bad', '네 과목 점수를 모두 골라 주세요.');
+    run('score', async () => { S.scores = (await call('addScore', Object.assign({}, v, { name: a.name.trim(), cls: a.cls }))).scores; if (S.sc === v) S.sc = null; flash('ok', `${a.name.trim()} · ${md(v.date)} ${SC_KIND[v.kind]} 점수를 적었어요.`); savePreds(); }); }
   else if (f.id === 'pwForm') {
     const a = f.querySelector('#newPw').value, b = f.querySelector('#newPw2').value;
     if (a !== b) return flash('bad', '두 비밀번호가 서로 달라요.');
@@ -670,7 +817,7 @@ document.addEventListener('click', ev => {
   else if (act === 'dq') { S.from = b.dataset.from; S.to = b.dataset.to; S.open = S.sel = null; render(); }
   else if (act === 'qclear') { S.q = ''; S.open = S.sel = null; render(); }
   else if (act === 'hwPick') { const k = b.dataset.k, cur = hwSel(); hwSave(cur.includes(k) ? cur.filter(x => x !== k) : cur.concat(k)); render(); }
-  else if (act === 'logout') { S.loggedIn = false; S.pw = ''; ssSet('pw', null); S.results = S.notes = S.tests = S.lc = S.wr = S.voc = S.vocPick = S.sp = null; render(); }
+  else if (act === 'logout') { S.loggedIn = false; S.pw = ''; ssSet('pw', null); S.results = S.scores = S.fulls = S.autos = S.notes = S.tests = S.lc = S.wr = S.voc = S.vocPick = S.sp = null; render(); }
   else if (act === 'spUpload') {
     const file = S.spFile;
     if (!file) return flash('bad', '먼저 speaking_tests.json 파일을 골라 주세요.');
@@ -717,7 +864,10 @@ document.addEventListener('click', ev => {
       loadLc();  // 빠진 음원 목록도 새로
     });
   }
-  else if (act === 'reload') { loadResults(); if (S.tab === 'notes') loadNotes(); }
+  else if (act === 'fullSel') { S.fullSel = S.fullSel === b.dataset.k ? null : b.dataset.k; S.fullRec = null; render(); const x = document.getElementById('fullBox'); if (x) x.scrollIntoView({ block: 'nearest' }); }
+  else if (act === 'fullRec') { S.fullRec = S.fullRec === b.dataset.id ? null : b.dataset.id; S.onlyWrong = false; render(); loadRecord(S.fullRec); }
+  else if (act === 'usherNow') loadUsher(true);
+  else if (act === 'reload') { loadPred(); if (S.tab === 'notes') loadNotes(); }
   else if (act === 'auUpload') uploadAudio();
   else if (act === 'sel') { S.sel = S.sel === b.dataset.id ? null : b.dataset.id; render(); if (S.sel && S.rvMode === 'screen') loadRecord(S.sel); }
   else if (act === 'rvMode') { S.rvMode = b.dataset.k; render(); if (S.rvMode === 'screen') loadRecord(S.sel); }
@@ -725,12 +875,16 @@ document.addEventListener('click', ev => {
   else if (act === 'xAdd') { syncX(); S.xRules.push({ cls: S.cls || '' }); render(); }
   else if (act === 'xDel') { syncX(); S.xRules.splice(+b.dataset.i, 1); render(); }
   else if (act === 'delAsk') { const a = S.results.find(x => x.id === b.dataset.id);
-    S.confirm = { title: '기록을 지울까요?', text: `${a.name} · ${testLabel(a)} ${modLabel(a)} · ${a.score}/${a.total} 기록이 시트에서도 지워져요. 되돌릴 수 없어요.`, label: '지우기', fn: () => run('del', async () => { await call('deleteResult', { id: a.id }); S.results = S.results.filter(x => x.id !== a.id); if (S.sel === a.id) S.sel = null; flash('ok', '지웠어요.'); }) }; render(); }
+    S.confirm = { title: '기록을 지울까요?', text: `${a.name} · ${testLabel(a)} ${modLabel(a)} · ${a.score}/${a.total} 기록이 시트에서도 지워져요. 되돌릴 수 없어요.`, label: '지우기', fn: () => run('del', async () => { await call('deleteResult', { id: a.id }); S.results = S.results.filter(x => x.id !== a.id); if (S.sel === a.id) S.sel = null; flash('ok', '지웠어요.');
+      if (a.full) { delete S.fg[a.full + '|' + nk(a.name)]; S.fulls = (await call('listScores')).fulls; } }) }; render(); }
+  else if (act === 'scDelAsk') { const x = S.scores.find(q => q.id === b.dataset.id); if (!x) return;
+    S.confirm = { title: '점수를 지울까요?', text: `${x.name} · ${x.date} ${SC_KIND[x.kind]} 점수가 시트에서도 지워져요. 되돌릴 수 없어요.`, label: '지우기', fn: () => run('score', async () => { S.scores = (await call('deleteScore', { id: x.id })).scores; flash('ok', '지웠어요.'); savePreds(); }) }; render(); }
   else if (act === 'stuDelAsk') { const k = b.dataset.k, ids = S.results.filter(a => stuKey(a) === k).sort((a, b) => inFilter(a) - inFilter(b)).map(a => a.id), a0 = S.results.find(a => stuKey(a) === k);
     if (!a0) return; const who = `${a0.cls || '반 없음'} · ${a0.name.trim()}`;
     // shortcut: 기록을 한 개씩 지운다 (서버에 한 번에 지우는 요청이 없어서). 기록이 수백 개면 서버에 한꺼번에 지우는 요청을 추가
-    S.confirm = { title: `${a0.name.trim()} 학생을 지울까요?`, text: `${who} 학생의 기록 ${ids.length}개가 모든 기간에서, 시트에서도 지워져요. 되돌릴 수 없어요.`, label: '학생 지우기', fn: () => run('stuDel', async () => {
+    S.confirm = { title: `${a0.name.trim()} 학생을 지울까요?`, text: `${who} 학생의 기록 ${ids.length}개와 적어 둔 점수·저장된 예상이 모든 기간에서, 시트에서도 지워져요. 되돌릴 수 없어요.`, label: '학생 지우기', fn: () => run('stuDel', async () => {
       let n = 0;
+      S.scores = (await call('deleteScore', { name: a0.name, cls: a0.cls })).scores;  // 먼저: 기록을 다 지우면 학생이 목록에서 사라져 다시 누를 수 없다
       for (const id of ids) { S.delN = `${n}/${ids.length}`; render();
         try { await call('deleteResult', { id }); } catch (e) { throw new Error(`${n}개를 지우고 멈췄어요 (${e.message}). 다시 누르면 남은 기록을 지워요.`); }
         n++; S.results = S.results.filter(x => x.id !== id); }
@@ -760,7 +914,9 @@ document.addEventListener('click', ev => {
 document.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-act="sel"], tr[data-act="stu"], tr[data-act="day"], tr[data-act="noteRec"]')) { ev.preventDefault(); ev.target.click(); } });
 document.addEventListener('change', ev => {
   const el = ev.target;
-  if (el.id === 'auAll') { S.auAll = el.checked; render(); }
+  if (el.dataset.fg) S.fg[S.fullSel][el.dataset.fg] = el.value;
+  if (el.dataset.sc) S.sc[el.dataset.sc] = el.value;  // 다시 그리지 않는다
+  else if (el.id === 'auAll') { S.auAll = el.checked; render(); }
   else if (el.id === 'filter') { S.filter = el.value; S.open = S.sel = null; render(); }
   else if (el.id === 'period') { S.period = el.value; if (!clsShown(S.cls)) S.cls = ''; S.open = S.sel = null; render(); }
   else if (el.id === 'cls') { S.cls = el.value; S.open = S.sel = null; render(); }

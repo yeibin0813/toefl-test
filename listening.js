@@ -75,7 +75,7 @@ function viewLcList() {
     const list = tests.filter(t => t.set === set); if (!list.length) return '';
     return `<section class="stack"><h2 style="font-size:18px">${title} <span class="note" style="font-weight:400">${list.length}회차</span></h2><section class="tests">${list.map(t => `<article class="tcard"><h3>${esc(t.title)}</h3>
       <dl>${t.modules.map(m => `<dt>${esc(m.name)}</dt><dd>${m.count}문제</dd>`).join('')}</dl>
-      <div class="best">${best(t.id)}</div>
+      <div class="best">${predTag('L' + t.id, best(t.id))}</div>
       <button class="btn primary" data-act="lcStart" data-id="${esc(t.id)}"${S.busy ? ' disabled' : ''}>${S.busy === 'lc' + t.id ? '불러오는 중…' : '선택'}</button></article>`).join('')}</section></section>`;
   };
   return group('new', 'NEW TOEFL 3') + group('tpo', 'TPO');
@@ -128,9 +128,10 @@ async function startLcMix(type) {
 }
 // 안내·이어서 풀기 화면에서 그만두기: 이 응시는 버린다 (유형 연습이면 약점 분석으로)
 function lcQuit() {
-  const mix = S.exam && S.exam.test && S.exam.test.mix;
+  const mix = S.exam && S.exam.test && S.exam.test.mix, full = S.exam && S.exam.full;
   lcRelease(); LC.ask = ''; S.exam = null; persist();
   if (mix && typeof openWrong === 'function') { S.tab = 'lc'; openWrong(); return; }
+  if (full) { fullBack(full); return; }
   S.screen = S.lcPick ? 'lcpick' : 'home'; render(); window.scrollTo(0, 0);
 }
 
