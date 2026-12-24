@@ -2,10 +2,12 @@
    서버는 뜻만 보내고 채점은 서버에서 한다 (대소문자·문장부호·A/B/O/~ing 같은 자리 표시는 따지지 않는다).
    S.exam = { kind: 'voc', set: { id, title, heads, words: [{ n, ko, h }], phrases }, answers: { 'v-1': '…', 'p-3': '…' }, startedAt, limit: 0, endsAt: null, used, ask } */
 function viewVocList() {
+  const mine = `<section class="sheet stack"><div><h2 style="font-size:18px">내 단어장</h2><p class="note" style="margin:4px 0 0">오답 노트에서 누른 단어가 모여 있어요. 뜻을 고치고, 외우고, 시험을 볼 수 있어요.</p></div>
+    <div class="toolbar"><button class="btn primary" data-act="wbOpen" data-m="quiz">시험 보기</button><button class="btn" data-act="wbOpen" data-m="card">외우기</button><button class="btn" data-act="wbOpen">단어장 열기</button></div></section>`;
   const sets = S.vocSets || [];
-  if (!sets.length) return `<div class="banner">지금 열려 있는 구문단어 세트가 없어요. 선생님께 문의하세요.</div>`;
+  if (!sets.length) return mine + `<div class="banner">지금 열려 있는 구문단어 세트가 없어요. 선생님께 문의하세요.</div>`;
   const all = mineList(), best = id => bestText(all && all.filter(a => a.voc && a.voc.id === id), () => '');
-  return `<section class="tests">${sets.map(v => `<article class="tcard"><h3><span class="num">${v.id}.</span> ${esc(v.title)}</h3>
+  return mine + `<section class="tests">${sets.map(v => `<article class="tcard"><h3><span class="num">${v.id}.</span> ${esc(v.title)}</h3>
     <dl><dt>단어</dt><dd>${v.words}개</dd><dt>구문</dt><dd>${v.phrases}개</dd></dl>
     <div class="best">${best(v.id)}</div>
     <button class="btn primary" data-act="vocStart" data-id="${v.id}"${S.busy ? ' disabled' : ''}>${S.busy === 'voc' + v.id ? '불러오는 중…' : '시작'}</button></article>`).join('')}</section>`;
@@ -63,7 +65,7 @@ document.addEventListener('input', ev => {
 });
 // Enter: 다음 칸으로 (마지막 칸이면 제출 버튼으로)
 document.addEventListener('keydown', ev => {
-  const el = ev.target; if (ev.key !== 'Enter' || ev.isComposing || !el.classList || !el.classList.contains('vin')) return;
+  const el = ev.target; if (ev.key !== 'Enter' || ev.isComposing || !el.dataset || !el.dataset.vk) return;
   ev.preventDefault();
   const all = [...document.querySelectorAll('input.vin')], next = all[all.indexOf(el) + 1];
   if (next) next.focus(); else { const s = document.querySelector('[data-act="vocAsk"], [data-act="vocSubmit"]'); if (s) s.focus(); }

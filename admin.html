@@ -13,7 +13,7 @@
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=38"></script>
+<script src="review.js?v=39"></script>
 <script src="vocxlsx.js"></script>
 <script src="predict.js?v=4"></script>
 <script>
@@ -97,7 +97,7 @@ function numberTries(list) {
   return list;
 }
 // 예상 점수: 기록과 선생님이 적은 점수를 함께 불러온 뒤, 모든 학생의 지금 예상을 서버에 저장한다 (시험 전에 저장된 예상만 나중에 증거가 되니 화면을 열 때마다 저절로. 서버는 달라진 것만 덧붙인다)
-async function loadScores() { await run('scores', async () => { const old = S.scores, oldF = S.fulls, j = await call('listScores'); S.autos = j.autos || []; if (S.scores === old) S.scores = j.scores; if (S.fulls === oldF && !S.busy.fg) S.fulls = j.fulls; }); }  // 그사이 적거나 지웠으면 늦게 온 옛 목록으로 덮지 않는다
+async function loadScores() { await run('scores', async () => { const old = S.scores, oldF = S.fulls, oldP = S.places, j = await call('listScores'); S.autos = j.autos || []; if (S.places === oldP) S.places = j.places || []; if (S.scores === old) S.scores = j.scores; if (S.fulls === oldF && !S.busy.fg) S.fulls = j.fulls; }); }  // 그사이 적거나 지웠으면 늦게 온 옛 목록으로 덮지 않는다
 async function loadPred() { await Promise.all([loadResults(), loadScores()]); savePreds(); }
 // 어셔 점수: 하루 한 번 서버가 저절로 읽어 온다. 지금 예상을 저장한 뒤에 부른다 (시험 전 예상이 먼저 남게)
 // 1분쯤 걸리므로 run()을 쓰지 않는다: 그사이 다른 탭에서 적던 설정·점수가 다시 그려져 지워지지 않게 「예상 점수」 탭에서만 새로 그린다
@@ -105,18 +105,18 @@ async function loadUsher(now) {
   if (S.busy.usher) return;
   const show = () => { if (S.tab === 'pred') render(); };
   S.busy.usher = true; show();
-  try { const j = await call('syncUsher', { now: !!now }); S.usher = j.usher; if (j.scores) { S.scores = j.scores; savePreds(); } } catch (e) { S.usher = { on: true, err: e.message }; }
+  try { const j = await call('syncUsher', { now: !!now }); S.usher = j.usher; if (j.scores) { S.scores = j.scores; S.places = j.places || []; savePreds(); } } catch (e) { S.usher = { on: true, err: e.message }; }
   delete S.busy.usher; show();
 }
 function usherLine() {
   const u = S.usher; if (!u) return S.busy.usher ? '<div class="banner">어셔 점수를 확인하고 있어요. 1분쯤 걸려요…</div>' : '';
   if (!u.on || S.usEdit) { const dis = S.busy.usSet ? ' disabled' : ''; return `<form class="sheet form" id="usForm"><h2>어셔 연결</h2>
-    <p class="hint">manage.usher.co.kr에 로그인할 때 쓰는 직원 아이디와 비밀번호를 적으면, 학원 모의고사와 실제 시험 점수를 하루 한 번 저절로 가져와요. 어셔에서는 점수를 읽기만 해요. 적은 것은 결과 시트의 Apps Script에 저장되고 이 화면에는 다시 보이지 않아요. 그 시트를 편집할 수 있는 사람은 볼 수 있으니, 시트를 함께 쓸 때 조심해 주세요.</p>
+    <p class="hint">manage.usher.co.kr에 로그인할 때 쓰는 직원 아이디와 비밀번호를 적으면, 학원 모의고사, 실제 시험, 배치고사 점수를 하루 한 번 저절로 가져와요. 어셔에서는 점수를 읽기만 해요. 적은 것은 결과 시트의 Apps Script에 저장되고 이 화면에는 다시 보이지 않아요. 그 시트를 편집할 수 있는 사람은 볼 수 있으니, 시트를 함께 쓸 때 조심해 주세요.</p>
     <label class="field">어셔 아이디<input type="text" id="usId" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
     <label class="field">어셔 비밀번호<input type="password" id="usPw" autocomplete="new-password"></label>
     <div><button class="btn primary" type="submit"${dis}>${S.busy.usSet ? '확인 중…' : '연결하기'}</button>${u.on ? ` <button class="btn" type="button" data-act="usEdit"${dis}>취소</button> <button class="btn danger" type="button" data-act="usOff"${dis}>연결 끊기</button>` : ''}</div></form>`; }
   const who = (l, a) => (a && a.length ? `<div class="note">${l}: ${esc(a.join(', '))}</div>` : '');
-  return `<div class="banner${u.err && !u.busy ? ' bad' : ''}"><b>어셔 점수</b> ${u.busy ? '점수를 가져오는 중이에요. 1분쯤 뒤에 「지금 가져오기」를 눌러 주세요.' : u.err ? esc(u.err) : u.at ? `학생 ${u.students}명을 확인해 새 점수 ${u.added}개를 넣었어요.${u.fail ? ` ${u.fail}명은 읽지 못했어요.` : ''}` : '연결됐어요.'} <span class="note">${u.at ? fmtDate(u.at) : ''}</span> <button class="btn small" data-act="usherNow"${S.busy.usher ? ' disabled' : ''}>${S.busy.usher ? '가져오는 중…' : '지금 가져오기'}</button> <button class="btn small" data-act="usEdit"${S.busy.usher ? ' disabled' : ''}>아이디 바꾸기</button>${who('어셔에서 찾지 못한 이름', u.none)}${who('이름이 같은 학생이 있어 건너뜀', u.twins)}</div>`;
+  return `<div class="banner${u.err && !u.busy ? ' bad' : ''}"><b>어셔 점수</b> ${u.busy ? '점수를 가져오는 중이에요. 1분쯤 뒤에 「지금 가져오기」를 눌러 주세요.' : u.err ? esc(u.err) : u.at ? `학생 ${u.students}명을 확인해 새 점수 ${u.added}개${u.placed ? `와 배치고사 ${u.placed}개` : ''}를 넣었어요.${u.fail ? ` ${u.fail}명은 읽지 못했어요.` : ''}` : '연결됐어요.'} <span class="note">${u.at ? fmtDate(u.at) : ''}</span> <button class="btn small" data-act="usherNow"${S.busy.usher ? ' disabled' : ''}>${S.busy.usher ? '가져오는 중…' : '지금 가져오기'}</button> <button class="btn small" data-act="usEdit"${S.busy.usher ? ' disabled' : ''}>아이디 바꾸기</button>${who('어셔에서 찾지 못한 이름', u.none)}${who('이름이 같은 학생이 있어 건너뜀', u.twins)}</div>`;
 }
 async function savePreds() {
   if (!S.results || !S.scores || S.busy.stuDel) return;  // 지우는 중인 학생의 예상을 되살리지 않는다
@@ -222,10 +222,19 @@ function predCard(s) {
       ${total4(c) === c.T ? '' : '<li>총점은 반올림하기 전 점수로 내서, 네 과목의 평균과 0.5 다를 수 있어요.</li>'}${seen ? '' : '<li>「참고」는 직접 재지 못한 점수예요. 라이팅은 재배열만, 나머지는 다른 과목을 보고 짐작했어요.</li>'}
       <li>한 세트를 Module 1, 2까지 다 푼 것만 세요. 모아 풀기, TPO, 한 모듈만 푼 것, 30% 넘게 비운 것, 다시 푼 것은 세지 않아요.</li>
       <li>이 점수는 학생에게 보이지 않아요. 학생은 리딩·리스닝 한 세트를 다 풀 때마다 그 세트의 점수를 봐요. 그 세트를 더 크게 보고 계산해서, 위 과목 점수와 1점쯤 다를 수 있어요.</li></ul></details>`}
-    ${scoreBox(s)}
+    ${scoreBox(s)}${placeBox(s)}
     ${p.types.length ? `<div class="tablebox"><table><thead><tr><th>유형</th><th>푼 문제</th><th>이 학생</th><th>5.5 이상 학생</th><th>차이</th></tr></thead><tbody>
       ${p.types.map(t => { const d = t.me - t.top; return `<tr><td>${PT[t.k]}</td><td class="num">${t.n}</td><td class="num">${t.me}%</td><td class="num">${t.top}%</td><td class="num${d <= -10 ? ' mark bad' : ''}">${d > 0 ? '+' : ''}${d}</td></tr>`; }).join('')}</tbody></table></div>
     <p class="hint">차이가 마이너스로 클수록 먼저 고칠 유형이에요. 푼 문제가 50개가 안 되면 우연일 수 있어요. 「5.5 이상 학생」은 실제 그 과목에서 5.5 이상 받은 학생이 같은 난이도를 풀 때의 정답률이에요.</p>` : ''}</div>`;
+}
+// 학생 카드 안: 어셔에서 가져온 배치고사. 맞은 개수 / 만점 그대로 (0은 어셔에서도 「미시행」)
+function placeBox(s) {
+  const list = (S.places || []).filter(x => nk(x.name) === nk(s.name)).sort((a, b) => b.date.localeCompare(a.date)); if (!list.length) return '';
+  const cell = (v, i) => `<td class="num">${v[i] && v[i + 1] ? `${v[i]}/${v[i + 1]}` : '<span class="note">안 봄</span>'}</td>`;
+  return `<div><b>배치고사</b> <span class="note">어셔에 적힌 그대로 · 맞은 개수 / 만점</span></div>
+    <div class="tablebox"><table><thead><tr><th>시험 본 날</th><th>SW1</th><th>SW2</th><th>RC</th><th>LC</th></tr></thead><tbody>
+      ${list.map(x => `<tr style="white-space:nowrap"><td class="num">${esc(x.date)}</td>${[0, 2, 4, 6].map(i => cell(x.v, i)).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="hint">6.0 만점이 아니라서 예상 점수 계산에는 쓰지 않아요. 지난 실제 시험 130번으로 견줘 보니, 배치고사로 짐작한 점수는 평균으로 찍는 것보다 거의 낫지 않았어요.</p>`;
 }
 // 학생 카드 안: 학원 모의고사·실제 시험 점수 적기. 적던 값은 화면이 다시 그려져도 남게 S.sc에 둔다
 function scoreBox(s) {
@@ -421,13 +430,14 @@ function viewResults() {
 // 오답 노트: 학생이 오답 노트에서 남긴 것 (해석 채점, 틀린 이유·메모). 기록 하나에 한 줄, 누르면 문항별로.
 // 거르기는 그 기록의 기간·반·회차·이름과, 날짜는 마지막으로 남긴 날로. 지운 기록(학생 삭제 포함)의 노트는 보여 주지 않는다 (오답노트 시트에는 남아 있다)
 const NOTE_V = { ok: ['정확', 'p-good'], close: ['거의', 'p-mid'], wrong: ['다시', 'p-bad'] };
-const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음', '재배열'];  // 틀린 이유를 저장한 줄의 단계 (나머지는 해석 채점 줄)
-const NOTE_PLAIN = ['빈칸', '재배열'];  // 문항 종류 말고는 더 알려 주지 않는 단계 (화면에 따로 쓰지 않는다)
+const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음', '재배열', '리스닝'];  // 틀린 이유를 저장한 줄의 단계 (나머지는 해석 채점 줄)
+const NOTE_PLAIN = ['빈칸', '재배열', '리스닝'];  // 문항 종류 말고는 더 알려 주지 않는 단계 (화면에 따로 쓰지 않는다)
 const NOTE_ASK = '질문';  // 질문하기 줄의 단계 (문장 칸에 질문, 피드백 칸에 AI 답)
-// 표에 쓰는 짧은 이름 (서버 NOTE_REASONS·NOTE_REASONS_W·NOTE_REASONS_B와 같은 글. 없는 글은 그대로)
+// 표에 쓰는 짧은 이름 (서버 NOTE_REASONS와 그 아래 _W·_B·_L과 같은 글. 없는 글은 그대로)
 const NOTE_SHORT = { '단어 뜻을 몰랐어요': '단어 뜻', '문장 구조를 잘못 읽었어요': '문장 구조', '근거 문장을 못 찾았어요': '근거 못 찾음', '선택지를 잘못 이해했어요': '선택지 오해', '두 개 중에 헷갈렸어요': '둘 중 헷갈림',
   '시간이 부족했어요': '시간 부족', '실수했어요': '실수', '단어를 몰랐어요': '단어 모름', '철자를 틀렸어요': '철자', '형태(품사·시제·수)를 틀렸어요': '형태', '앞뒤 문맥을 못 읽었어요': '문맥',
-  '어순을 잘못 놓았어요': '어순', '간접 의문문 순서를 헷갈렸어요': '간접 의문문', '관계사절 자리를 헷갈렸어요': '관계사절', '동사 형태(시제·수)를 헷갈렸어요': '동사 형태', '필요 없는 조각을 골랐어요': '필요 없는 조각', '전치사·구동사를 잘못 붙였어요': '전치사·구동사' };
+  '어순을 잘못 놓았어요': '어순', '간접 의문문 순서를 헷갈렸어요': '간접 의문문', '관계사절 자리를 헷갈렸어요': '관계사절', '동사 형태(시제·수)를 헷갈렸어요': '동사 형태', '필요 없는 조각을 골랐어요': '필요 없는 조각', '전치사·구동사를 잘못 붙였어요': '전치사·구동사',
+  '잘 안 들렸어요': '안 들림', '들었는데 뜻을 몰랐어요': '뜻 모름', '말이 빨라서 놓쳤어요': '빨라서 놓침', '중요한 내용을 메모하지 못했어요': '메모 못 함' };
 const NOTE_OWN = '직접: ', NOTE_OWN_L = '직접 씀';  // 학생이 직접 쓴 이유는 틀린 이유 칸 끝에 「직접: 글」로 (서버 noteSave)
 // 틀린 이유 칸 → 고른 이유들과 직접 쓴 글. 직접 쓴 글에는 쉼표가 들 수 있어 그 앞에서만 나눈다
 const noteWhy = s => { s = String(s || ''); const i = s.indexOf(NOTE_OWN); return { list: (i < 0 ? s : s.slice(0, i)).split(',').map(w => w.trim()).filter(Boolean), own: i < 0 ? '' : s.slice(i + NOTE_OWN.length).trim() }; };
@@ -442,15 +452,15 @@ function noteGroups() {
     saves.forEach((n, k) => { if (okK.has(k)) return; const w = noteWhy(n.why); w.list.concat(w.own ? [NOTE_OWN_L] : []).forEach(x => { whys[x] = (whys[x] || 0) + 1; }); });
     const okSaved = [...saves.keys()].filter(k => okK.has(k)).length;
     return Object.assign(g, { r: Object.assign({}, g.a, { finishedAt: g.last }), saves, whys, okK, okSaved, saved: saves.size - okSaved, grades: g.rows.filter(n => !NOTE_SAVED.includes(n.step) && n.step !== NOTE_ASK), asks: g.rows.filter(n => n.step === NOTE_ASK),
-      wrong: g.a.rows ? g.a.rows.filter(x => (x.kind === 'r' || x.kind === 'w' || x.kind === 'b') && !x.ok).length : null }); });
+      wrong: g.a.rows ? g.a.rows.filter(x => ['r', 'w', 'b', 'l'].includes(x.kind) && !x.ok).length : null }); });
 }
 // 문항 이름: 재배열은 모듈이 없어 「(회차) 번호번」 (rowLabel은 M1-번호로 쓴다)
 const noteLabel = x => (x.kind === 'b' ? `${x.t != null ? 'T' + x.t + ' ' : ''}${x.n}번` : rowLabel(x));
 const noteQ = (g, k) => { const x = (g.a.rows || []).find(y => y.k === k); return x ? noteLabel(x) : k; };
-// 지금 거른 기록들의 틀린 이유: 리딩 문항·빈칸·라이팅 재배열은 고르는 이유가 달라 따로. 여러 개 고를 수 있어 %의 합은 100을 넘을 수 있다
+// 지금 거른 기록들의 틀린 이유: 리딩 문항·빈칸·라이팅 재배열·리스닝은 고르는 이유가 달라 따로. 여러 개 고를 수 있어 %의 합은 100을 넘을 수 있다
 function noteWhyBox(list) {
-  const B = [{ t: '리딩 문항 · 틀린 이유', n: 0, c: {} }, { t: '빈칸 채우기 · 틀린 이유', n: 0, c: {} }, { t: '라이팅 재배열 · 틀린 이유', n: 0, c: {} }, { t: '맞은 문제 · 헷갈린 점', n: 0, c: {} }], own = [];
-  list.forEach(g => g.saves.forEach(n => { const b = B[g.okK.has(n.k) ? 3 : n.step === '빈칸' ? 1 : n.step === '재배열' ? 2 : 0], w = noteWhy(n.why); b.n++;
+  const B = [{ t: '리딩 문항 · 틀린 이유', n: 0, c: {} }, { t: '빈칸 채우기 · 틀린 이유', n: 0, c: {} }, { t: '라이팅 재배열 · 틀린 이유', n: 0, c: {} }, { t: '맞은 문제 · 헷갈린 점', n: 0, c: {} }, { t: '리스닝 · 틀린 이유', n: 0, c: {} }], own = [];
+  list.forEach(g => g.saves.forEach(n => { const b = B[g.okK.has(n.k) ? 3 : n.step === '빈칸' ? 1 : n.step === '재배열' ? 2 : n.step === '리스닝' ? 4 : 0], w = noteWhy(n.why); b.n++;
     w.list.concat(w.own ? [NOTE_OWN_L] : []).forEach(x => { b.c[x] = (b.c[x] || 0) + 1; }); if (w.own) own.push({ g, n, text: w.own }); }));
   const bs = B.filter(b => b.n);
   if (!bs.length) return '';
@@ -475,13 +485,13 @@ function viewNotes() {
     ${noteWhyBox(list)}
     <div class="tablebox"><table><thead><tr>${S.cls ? '' : '<th>반</th>'}<th>이름</th><th>시험</th><th>모듈</th><th>저장한 문항</th><th>많이 고른 이유</th><th>해석 채점</th><th>마지막</th></tr></thead><tbody>
       ${list.map(g => `<tr class="click${S.noteOpen === g.id ? ' sel' : ''}" data-act="noteRec" data-id="${esc(g.id)}" tabindex="0">${S.cls ? '' : `<td style="white-space:nowrap">${g.r.cls ? esc(g.r.cls) : '<span class="note">반 없음</span>'}</td>`}
-        <td style="white-space:nowrap"><b>${esc(g.r.name || '이름 없음')}</b></td><td>${esc(testLabel(g.a))}</td><td>${modLabel(g.a)}</td>
+        <td style="white-space:nowrap"><b>${esc(g.r.name || '이름 없음')}</b></td><td>${g.a.full ? '<span class="note">풀 모의고사</span> ' : ''}${esc(testLabel(g.a))}</td><td>${modLabel(g.a)}</td>
         <td class="num">${g.saved}${g.wrong != null ? ` / ${g.wrong}` : ''}${g.okSaved ? ` <span class="note">· 맞은 문제 ${g.okSaved}</span>` : ''}</td><td>${noteTop(g.whys)}</td>
         <td>${g.grades.length ? `<span class="num">${g.grades.length}회</span> ${Object.keys(NOTE_V).map(v => [v, g.grades.filter(n => n.verdict === v).length]).filter(([, c]) => c).map(([v, c]) => `<span class="pill ${NOTE_V[v][1]}">${NOTE_V[v][0]} ${c}</span>`).join(' ')}` : '<span class="note">–</span>'}${g.asks.length ? ` <span class="note">· 질문 ${g.asks.length}</span>` : ''}</td>
         <td class="num">${fmtDate(g.last)}</td></tr>
         ${S.noteOpen === g.id ? `<tr class="inside"><td colspan="${cols}">${noteDetail(g)}</td></tr>` : ''}`).join('')}
     </tbody></table></div>
-    <p class="hint">학생이 오답 노트에서 해석을 채점받거나 「저장하고 다음 문제」를 누를 때마다 쌓여요. 위 막대는 지금 고른 조건에서 문항마다 마지막으로 저장한 틀린 이유예요 (한 문항에 여러 개 고를 수 있어서 %를 더하면 100이 넘을 수 있어요). 줄을 누르면 문항마다 틀린 이유와 메모가 한 줄로 나오고, 「자세히」를 누르면 학생이 쓴 해석과 채점 결과, 학생이 한 질문과 AI 답이 나와요. 「저장한 문항」은 틀린 이유를 저장한 문항 수 / 그 기록에서 틀린 문항 수(리딩, 라이팅은 재배열)예요. 학생이 맞은 문제로 한 오답 노트는 「맞은 문제」로 따로 세고, 위 막대에서도 「맞은 문제 · 헷갈린 점」으로 따로 보여요. 해석 채점은 리딩만 있어요 (문제·선지 해석 포함). 날짜는 마지막으로 남긴 날로 걸러요. 새로 남긴 것은 새로고침을 누르면 보여요.</p>`}</div>`;
+    <p class="hint">학생이 오답 노트에서 해석을 채점받거나 「저장하고 다음 문제」를 누를 때마다 쌓여요. 위 막대는 지금 고른 조건에서 문항마다 마지막으로 저장한 틀린 이유예요 (한 문항에 여러 개 고를 수 있어서 %를 더하면 100이 넘을 수 있어요). 줄을 누르면 문항마다 틀린 이유와 메모가 한 줄로 나오고, 「자세히」를 누르면 학생이 쓴 해석과 채점 결과, 학생이 한 질문과 AI 답이 나와요. 「저장한 문항」은 틀린 이유를 저장한 문항 수 / 그 기록에서 틀린 문항 수(라이팅은 재배열)예요. 학생이 맞은 문제로 한 오답 노트는 「맞은 문제」로 따로 세고, 위 막대에서도 「맞은 문제 · 헷갈린 점」으로 따로 보여요. 해석 채점은 리딩만 있어요 (문제·선지 해석 포함). 날짜는 마지막으로 남긴 날로 걸러요. 새로 남긴 것은 새로고침을 누르면 보여요.</p>`}</div>`;
 }
 // 기록 하나의 오답 노트: 시험 문항 순서로, 문항마다 마지막 틀린 이유·메모를 한 줄로. 「자세히」를 누르면 남긴 것 전부를 시간 순서로 (S.noteK: 펼친 「기록 ID|문항」)
 function noteDetail(g) {
@@ -833,7 +843,7 @@ document.addEventListener('click', ev => {
   else if (act === 'dq') { S.from = b.dataset.from; S.to = b.dataset.to; S.open = S.sel = null; render(); }
   else if (act === 'qclear') { S.q = ''; S.open = S.sel = null; render(); }
   else if (act === 'hwPick') { const k = b.dataset.k, cur = hwSel(); hwSave(cur.includes(k) ? cur.filter(x => x !== k) : cur.concat(k)); render(); }
-  else if (act === 'logout') { S.loggedIn = false; S.pw = ''; ssSet('pw', null); S.results = S.scores = S.fulls = S.autos = S.notes = S.tests = S.lc = S.wr = S.voc = S.vocPick = S.sp = null; render(); }
+  else if (act === 'logout') { S.loggedIn = false; S.pw = ''; ssSet('pw', null); S.results = S.scores = S.places = S.fulls = S.autos = S.notes = S.tests = S.lc = S.wr = S.voc = S.vocPick = S.sp = null; render(); }
   else if (act === 'spUpload') {
     const file = S.spFile;
     if (!file) return flash('bad', '먼저 speaking_tests.json 파일을 골라 주세요.');
@@ -902,7 +912,7 @@ document.addEventListener('click', ev => {
     // shortcut: 기록을 한 개씩 지운다 (서버에 한 번에 지우는 요청이 없어서). 기록이 수백 개면 서버에 한꺼번에 지우는 요청을 추가
     S.confirm = { title: `${a0.name.trim()} 학생을 지울까요?`, text: `${who} 학생의 기록 ${ids.length}개와 적어 둔 점수·저장된 예상이 모든 기간에서, 시트에서도 지워져요. 되돌릴 수 없어요.`, label: '학생 지우기', fn: () => run('stuDel', async () => {
       let n = 0;
-      S.scores = (await call('deleteScore', { name: a0.name, cls: a0.cls })).scores;  // 먼저: 기록을 다 지우면 학생이 목록에서 사라져 다시 누를 수 없다
+      S.scores = (await call('deleteScore', { name: a0.name, cls: a0.cls })).scores; if (S.places) S.places = S.places.filter(x => nk(x.name) !== nk(a0.name) || x.cls !== a0.cls);  // 먼저: 기록을 다 지우면 학생이 목록에서 사라져 다시 누를 수 없다
       for (const id of ids) { S.delN = `${n}/${ids.length}`; render();
         try { await call('deleteResult', { id }); } catch (e) { throw new Error(`${n}개를 지우고 멈췄어요 (${e.message}). 다시 누르면 남은 기록을 지워요.`); }
         n++; S.results = S.results.filter(x => x.id !== id); }

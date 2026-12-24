@@ -34,7 +34,18 @@ function viewFullList() {
     ${tests.length ? `<section class="tests">${tests.map(t => `<article class="tcard"><h3>모의고사 ${t.nos[0]}</h3>
       <dl>${t.minutes.map((m, i) => `<dt>${FULL[i][1]}</dt><dd>${fmtMin(m)}</dd>`).join('')}<dt>리스닝</dt><dd>Module 1 + 2</dd>${t.nos.length === 4 ? `<dt>라이팅</dt><dd>${fmtMin(Math.round(WR_PARTS.reduce((s, p) => s + p[1], 0) / 60))}</dd><dt>스피킹</dt><dd>11문항</dd>` : ''}</dl>
       <div class="stack" style="gap:8px"><button class="btn primary" data-act="fullNew" data-id="h${t.nos.slice(0, 2).join('_')}">리딩·리스닝만</button>${t.nos.length === 4 ? `<button class="btn primary" data-act="fullNew" data-id="f${t.nos.join('_')}">네 과목 전체</button>` : ''}</div></article>`).join('')}</section>` : `<div class="banner">지금은 풀 수 있는 풀 모의고사가 없어요. 선생님께 문의하세요.</div>`}
-    ${done.length ? `<section class="sheet stack"><h2 style="font-size:18px">다 푼 풀 모의고사</h2><ul class="drlist">${done.map(f => row(f, sc[f.id] ? fullTotal(sc[f.id]) : '제출 끝', '점수 보기')).join('')}</ul></section>` : ''}`;
+    ${done.length ? `<section class="sheet stack"><h2 style="font-size:18px">다 푼 풀 모의고사</h2><ul class="drlist">${done.map(f => row(f, sc[f.id] ? fullTotal(sc[f.id]) : '제출 끝', '점수·오답 노트')).join('')}</ul></section>` : ''}`;
+}
+// 다 푼 시험의 오답 노트: 부분마다 틀린 문제 수와 단추. 스피킹은 틀린 문제가 없어 다시 보기만
+function fullNotes(f, parts) {
+  return `<section class="sheet stack" style="max-width:640px"><h2 style="font-size:18px">오답 노트</h2><ul class="drlist">${parts.map(([k, l]) => {
+    const a = fullRec(f.id, k), shut = !a || a.hidden, n = shut || k === 'sp' ? 0 : a.total - a.score;
+    return `<li><div><b>${l}</b><div class="note">${shut ? '이 회차는 지금 닫혀 있어요' : k === 'sp' ? '내 녹음과 예시 답안' : (k === 'wr' ? '재배열 ' : '') + (n ? `틀린 문제 ${n}개` : '틀린 문제가 없어요')}</div></div>${shut ? '' : n ? `<button class="btn small primary" data-act="fullNote" data-id="${esc(a.id)}">오답 노트</button>` : `<button class="btn small" data-act="review" data-id="${esc(a.id)}" data-back="full">다시 보기</button>`}</li>`; }).join('')}</ul></section>`;
+}
+// 기록을 열고 바로 틀린 문제의 오답 노트로. 할 수 없으면(정답 공개가 꺼짐) 다시 보기 화면에 까닭이 나온다
+async function fullNote(id) {
+  await openReview(id, 'full');
+  const V = S.review; if (S.screen === 'review' && V && V.id === id && V.status === 'ok' && noteBtn(V)) noteStart(false);
 }
 // 시험 하나의 화면: 시작 전 안내, 부분 사이, 다 푼 뒤 점수
 function viewFull() {
@@ -57,7 +68,7 @@ function viewFull() {
       <div class="stats">${FULL_SC.slice(0, h ? 2 : 4).map(([k, l]) => `<div class="part"><div class="lbl">${l}</div><div class="val">${v[k] ? v[k].toFixed(1) : '<span class="note">채점 전</span>'}</div></div>`).join('')}</div>
       ${why.length ? `<div class="note" style="white-space:pre-line">${esc(why.join('\n'))}</div><p class="note" style="margin:0">라이팅과 스피킹은 AI가 먼저 채점해요. 선생님이 점수를 고치면 그 점수로 바뀌어요.</p>` : ''}
       ${again ? '<p class="note" style="margin:0">전에 풀어 본 회차라서 점수가 실제보다 높게 나올 수 있어요.</p>' : ''}
-      <p class="note" style="margin:0">학원 학생들이 문제를 풀고 나서 본 실제 시험과 견줘서 만든 예상 점수예요. 정식 성적이 아니에요. 문제별 답은 처음 화면 「내 기록」에서 볼 수 있어요.</p>${back}</section></div>`;
+      <p class="note" style="margin:0">학원 학생들이 문제를 풀고 나서 본 실제 시험과 견줘서 만든 예상 점수예요. 정식 성적이 아니에요.</p></section>${fullNotes(f, parts)}${back}</div>`;
 }
 // 다음 부분을 연다. 과목별 시작 함수가 실패하면 화면은 그대로이고 S.err만 남는다
 async function fullGo() {
@@ -88,4 +99,5 @@ document.addEventListener('click', ev => {
   if (act === 'fullNew') fullBack(`${b.dataset.id}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
   else if (act === 'fullOpen') fullBack(b.dataset.id, true);
   else if (act === 'fullGo') fullGo();
+  else if (act === 'fullNote') fullNote(b.dataset.id);
 });

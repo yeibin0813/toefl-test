@@ -164,6 +164,7 @@ function rvLines(lines, qs) {
 // 리스닝 문제: 모듈마다 문항 묶음별로 스크립트(해설이 있으면)와 문제. player(mi, it)는 묶음마다 붙일 재생기 HTML (관리자 화면은 없음)
 // 리스닝 유형 연습(t.mix)은 묶음마다 원래 회차(it.t)·모듈(it.mi)이 있고, 문항 키는 "회차 ID|모듈|번호", 해설 묶음 키는 "회차 ID|모듈:첫 문항"
 function lcReviewItems(V, player) {
+  // V.only: 문항 하나만 (오답 노트)
   // ex: 해설 { i: { "모듈:첫 문항": { s: 원문, l: [{ sp, en, ko }] } }, q: { "모듈-문항": { qk, type, ok, ul, ev, exp } } }
   const r = V.r, t = V.content.test, mods = rvMods(r, t), by = rowMap(r.rows), ex = V.content.extra || { i: {}, q: {} };
   if (!mods.length || mods.some(mi => !t.modules[mi])) return '';
@@ -172,7 +173,7 @@ function lcReviewItems(V, player) {
     const items = t.modules[mi].items.map(it => {
       const row = q => by[kq(mi, it, q)], xq = q => ex.q[kq(mi, it, q)];
       it.questions.forEach(q => { const x = row(q); if (x) V.seen.add(x.k); });
-      const qs = it.questions.filter(q => { const x = row(q); return x && (!V.onlyWrong || !x.ok); });
+      const qs = it.questions.filter(q => { const x = row(q); return x && (V.only ? x.k === V.only : !V.onlyWrong || !x.ok); });
       if (!qs.length) return '';
       const ix = ex.i[ki(mi, it)] || {}, sk = r.id + '|' + ki(mi, it);
       const where = it.src ? `${esc(it.src)} · ${LC_TYPE[it.type] || ''} · Question ${it.questions.map(q => q.n).join(', ')}` : `${LC_TYPE[it.type] || ''} · ${it.from === it.to ? `Question ${it.from}` : `Questions ${it.from}–${it.to}`}`;

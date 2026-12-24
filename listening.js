@@ -463,7 +463,7 @@ async function rvAudioLoad() {
   } catch (e) { drop(); if (LCR.tok === tok) LCR.err = e.message; }
   if (LCR.tok !== tok) return;
   LCR.loading = false;
-  if (S.screen === 'review') render();
+  if (S.screen === 'review') render(); else if (S.screen === 'note') nRender();
 }
 // 리스닝 다시 보기: 음원 불러오기 막대와, 문항 묶음마다 재생기(불러왔으면)를 붙인 문제
 function lcReviewBody(V) {
