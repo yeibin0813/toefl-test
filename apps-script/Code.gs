@@ -1191,7 +1191,7 @@ function fullOpen_(s) { const p = s.split('/'); return Object.fromEntries(FULL_K
 function parseOpen_(s) { return s ? new Set(openNums_(s)) : null; }
 // '1-3, 7' → [1, 2, 3, 7] (적은 순서대로, '1 - 3'처럼 띄어 적어도)
 function openNums_(s) {
-  return s.replace(/\s*[-~–]\s*/g, '-').split(/[,\s]+/).flatMap(p => { const m = p.match(/^(\d+)-(\d+)$/); return m ? Array.from({ length: Math.max(0, m[2] - m[1] + 1) }, (_, i) => +m[1] + i) : /^\d+$/.test(p) ? [+p] : []; });
+  return s.replace(/(\d)\s*[-~–]\s*(\d+)(?!\d|\s*[-~–])/g, '$1-$2').split(/[,\s]+/).flatMap(p => { const m = p.match(/^(\d+)[-~–](\d+)$/); return m ? Array.from({ length: Math.max(0, m[2] - m[1] + 1) }, (_, i) => +m[1] + i) : /^\d+$/.test(p) ? [+p] : []; });
 }
 const rcOpen_ = (open, id) => isTpo_(id) || !open.rc || open.rc.has(Number(id));
 // 리스닝은 열린 회차 칸이 비어 있으면 아무 회차도 열리지 않는다 (리딩은 비어 있으면 전부 열림)
