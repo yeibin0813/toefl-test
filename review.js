@@ -222,7 +222,7 @@ function wrFixBody(f, id) {
   const box = (sk, title, body) => `<details class="rvscript" data-sk="${esc(sk)}"${RV_OPEN.has(sk) ? ' open' : ''}><summary>${title}</summary>${body}</details>`;
   return `<div class="rvx"><b>AI 첨삭 <span class="num">${f.score.toFixed(2)}</span> / 6.0</b>${f.off ? '<p>과제에 맞는 영어 글이 아니어서 1.0이에요.</p>' : `<p>${WR_FIX.map((l, i) => `${l} <b class="num">${f.s[i].toFixed(1)}</b>`).join(' · ')}${f.cut ? ` · ${f.goal}단어보다 적어서 <b class="num">${f.cut.toFixed(1)}</b>점 빠짐` : ''}</p>`}<p>${esc(f.why)}</p></div>
     ${WR_FIX.map((l, i) => { const xs = f.e.filter(x => x[0] === i); return xs.length ? box(`fx|${id}|${i}`, `${l} <span class="note">고칠 곳 ${xs.length}개</span>`, `<ol class="wrfixes">${xs.map(([, , s, to, why]) => `<li>${i ? `<span class="rvb bad">${esc(s)}</span>${to ? `<span class="rvb fix">${esc(to)}</span>` : ' <span class="note">빼기</span>'}` : s ? `<i>${esc(s)}</i>` : ''}<div>${esc(why)}</div>${!i && to ? `<div class="note">${esc(to)}</div>` : ''}</li>`).join('')}</ol>`) : ''; }).join('')}
-    ${f.t ? box(`fx|${id}|t`, '항목별 평가', `<ul class="wrcrit">${WR_CRIT.map((l, i) => { const r = WR_RATE[f.t[i]]; return r ? `<li><span>${l}</span><span class="pill ${r[0]}">${r[1]}</span></li>` : ''; }).join('')}</ul>`) : ''}
+    ${f.t ? box(`fx|${id}|t`, '항목별 평가', `<ul class="wrcrit">${WR_CRIT.map((l, i) => { const r = WR_RATE[(f.t[i] || '').toLowerCase()]; return r ? `<li><span>${l}</span><span class="pill ${r[0]}">${r[1]}</span></li>` : ''; }).join('')}</ul>`) : ''}
     <p class="note" style="margin:0">AI가 한 첨삭이라 틀릴 수 있어요. 문법과 표현은 고칠 곳 3개마다, 논리는 5개마다 0.5점씩 빠져요.</p>`;
 }
 // 라이팅 해설 (해설지가 열렸을 때만 서버가 보낸다): 재배열 한 문항의 해설, 모범 답안의 해석·구성·핵심 표현
