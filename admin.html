@@ -15,7 +15,7 @@
 <script src="api.js"></script>
 <script src="review.js?v=37"></script>
 <script src="vocxlsx.js"></script>
-<script src="predict.js?v=3"></script>
+<script src="predict.js?v=4"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ssGet = k => { try { return sessionStorage.getItem('toefl-admin:' + k); } catch (e) { return null; } };
@@ -570,8 +570,8 @@ function viewSettings() {
       <label class="field">라이팅 해설지 공개 회차<input type="text" id="wrKey" autocomplete="off" value="${esc(s.wrKey || '')}" placeholder="예: 1-5"></label>
       <p class="hint">여기 적은 라이팅 회차만 학생이 해설지(재배열 정답·해설, 모범 답안 해석·구성·핵심 표현)를 볼 수 있어요. 라이팅 정답과 모범 답안은 아래 「정답 보여 주기」와 상관없이 이것으로만 열려요.</p>
       <label class="field">스피킹 열린 회차 · NEW TOEFL 3<input type="text" id="spOpen" autocomplete="off" value="${esc(s.sp || '')}" placeholder="예: 1-5"></label>
-      <label class="field">풀 모의고사 번호<input type="text" id="fullOpen" autocomplete="off" value="${esc(s.full || '')}" placeholder="예: 30-39"></label>
-      <p class="hint">여기 적은 번호는 풀 모의고사에만 나와요. 평소 목록, 모아 풀기, 유형 연습에서는 네 과목 모두 빠지고, 위 「열린 회차」에 적지 않아도 돼요. 학생은 「풀 모의고사」 탭에서 리딩·리스닝만 볼지 네 과목을 볼지 골라요. 비워 두면 풀 모의고사가 나오지 않아요.</p>
+      ${['리딩', '리스닝', '라이팅', '스피킹'].map((l, i) => `<label class="field">풀 모의고사 ${l} 번호<input type="text" id="full${i}" autocomplete="off" value="${esc(fullPart(i))}" placeholder="예: ${['54-56', '40-42', '48-50', '39-41'][i]}"></label>`).join('')}
+      <p class="hint">과목마다 적은 순서대로 하나씩 묶여서 모의고사 하나가 돼요 (첫 번째끼리, 두 번째끼리). 여기 적은 번호는 풀 모의고사에만 나와요. 그 과목의 평소 목록, 모아 풀기, 유형 연습에서는 빠지고, 위 「열린 회차」에 적지 않아도 돼요. 학생은 「풀 모의고사」 탭에서 리딩·리스닝만 볼지 네 과목을 볼지 골라요. 리딩이나 리스닝을 비워 두면 풀 모의고사가 나오지 않아요.</p>
       <label class="field">구문단어 열린 세트<input type="text" id="vocOpen" autocomplete="off" value="${esc(s.voc || '')}" placeholder="예: 1-10"></label>
       <p class="hint">리스닝도 회차 번호로 적어요 (NEW TOEFL 3은 TEST 번호, TPO는 TPO TEST 번호). 구문단어는 「문제」 탭 목록의 세트 번호로 적어요. 리스닝·라이팅·구문단어는 비워 두면 아무것도 열리지 않아요.</p>
       <label class="check"><input type="checkbox" id="showAnswers" ${s.showAnswers ? 'checked' : ''}> 학생 결과 화면에 정답 보여 주기</label>
@@ -737,16 +737,23 @@ function pickAudio(el) {
 }
 window.addEventListener('beforeunload', e => { if (S.au && S.au.running) { e.preventDefault(); e.returnValue = ''; } });
 // 리딩은 칸이 비어 있으면 전부 열림, 리스닝(lcNew·lcTpo)은 칸이 비어 있으면 전부 닫힘 (서버와 같은 규칙)
-// 풀 모의고사용으로 빼 둔 번호인지 (평소 목록에는 나오지 않는다)
-const kept = (id, key = 'open') => ['open', 'lcNew', 'wr', 'sp'].includes(key) && inList(S.settings && S.settings.full, id);
-// 리딩 두 모듈과 리스닝이 다 있는 번호만 모의고사로 나온다 (서버의 fullTests와 같은 규칙)
-const fullReady = id => !S.tests || !S.lc || (S.tests.some(t => +t.id === +id && t.modules.length === 2) && S.lc.some(t => t.id === 'new-' + id));
-const openMark = (id, key) => kept(id, key) ? (fullReady(id) ? '<span class="mark ok">모의고사</span>' : '<span class="mark bad">안 보임</span> <span class="note">리딩 두 모듈과 리스닝이 다 있어야 모의고사에 나와요</span>') : isOpen(id, key) ? '<span class="mark ok">열림</span>' : extraHas(key || 'open', id) ? '<span class="mark">일부</span>' : '<span class="note">닫힘</span>';
+// 풀 모의고사용으로 빼 둔 번호인지 (평소 목록에는 나오지 않는다). 설정 '리딩/리스닝/라이팅/스피킹'에서 과목별로 본다
+const FULL_KEYS = ['open', 'lcNew', 'wr', 'sp'], fullPart = i => String((S.settings && S.settings.full) || '').split('/')[i] || '';
+const kept = (id, key = 'open') => FULL_KEYS.includes(key) && inList(fullPart(FULL_KEYS.indexOf(key)), id);
+// 이 회차가 나오는 모의고사 번호, 안 나오면 0 (서버의 fullTests와 같은 규칙: 리딩 두 모듈과 리스닝이 있어야 하고, 라이팅·스피킹은 둘 다 있어야 한다)
+function fullIn(id, key = 'open') {
+  const [R, L, W, P] = FULL_KEYS.map((_, i) => nums(fullPart(i))), mine = { open: R, lcNew: L, wr: W, sp: P }[key], has = (list, f) => !list || list.some(f);
+  return R.find((r, i) => mine[i] === +id && has(S.tests, t => +t.id === r && t.modules.length === 2) && L[i] && has(S.lc, t => t.id === 'new-' + L[i])
+    && (mine === R || mine === L || (W[i] && P[i] && has(S.wr, t => +t.id === W[i]) && has(S.sp, t => +t.id === P[i])))) || 0;
+}
+const openMark = (id, key) => kept(id, key) ? (fullIn(id, key) ? `<span class="mark ok">모의고사 ${fullIn(id, key)}</span>` : '<span class="mark bad">안 보임</span> <span class="note">함께 묶을 회차가 없거나 리딩 모듈이 하나뿐이에요</span>') : isOpen(id, key) ? '<span class="mark ok">열림</span>' : extraHas(key || 'open', id) ? '<span class="mark">일부</span>' : '<span class="note">닫힘</span>';
 function isOpen(id, key) {
   const s = (S.settings && S.settings[key || 'open'] || '').trim(); if (!s) return !(key === 'lcNew' || key === 'lcTpo' || key === 'wr' || key === 'voc' || key === 'sp' || key === 'wrKey');
   return inList(s, id);
 }
-const inList = (s, id) => String(s || '').split(/[,\s]+/).filter(Boolean).some(p => { const m = p.match(/^(\d+)\s*[-~]\s*(\d+)$/); return m ? id >= +m[1] && id <= +m[2] : +p === id; });
+// 서버의 openNums_와 같다
+const nums = s => String(s || '').replace(/(\d)\s*[-~–]\s*(\d+)(?!\d|\s*[-~–])/g, '$1-$2').split(/[,\s]+/).flatMap(p => { const m = p.match(/^(\d+)[-~–](\d+)$/); return m ? Array.from({ length: Math.max(0, m[2] - m[1] + 1) }, (_, i) => +m[1] + i) : /^\d+$/.test(p) ? [+p] : []; });
+const inList = (s, id) => nums(s).includes(+id);
 // 반·학생별로 더 연 회차 (S.settings.extra). cls를 주면 그 반 전체에 연 줄만 본다
 const extraHas = (key, id, cls) => ((S.settings && S.settings.extra) || []).some(x => (cls == null || (x.cls === cls && !x.name)) && inList(x[key], id));
 // 설정 탭: 반·학생별로 더 열기. 고치는 동안 줄들은 S.xRules에 두고(화면을 다시 그려도 남게), 저장할 때 함께 보낸다.
@@ -790,7 +797,7 @@ document.addEventListener('submit', ev => {
   // run()이 '저장 중'으로 화면을 다시 그리기 전에 줄 입력값을 옮겨 둔다 (다른 칸은 떨어져 나간 옛 form에서 읽는다)
   else if (f.id === 'settingsForm') { syncX(); run('settings', async () => {
     const j = await call('saveSettings', { settings: { code: f.querySelector('#code').value, open: f.querySelector('#open').value, showAnswers: f.querySelector('#showAnswers').checked,
-      lcNew: f.querySelector('#lcNew').value, lcTpo: f.querySelector('#lcTpo').value, wr: f.querySelector('#wrOpen').value, voc: f.querySelector('#vocOpen').value, wrKey: f.querySelector('#wrKey').value, sp: f.querySelector('#spOpen').value, full: f.querySelector('#fullOpen').value, extra: S.xRules } });
+      lcNew: f.querySelector('#lcNew').value, lcTpo: f.querySelector('#lcTpo').value, wr: f.querySelector('#wrOpen').value, voc: f.querySelector('#vocOpen').value, wrKey: f.querySelector('#wrKey').value, sp: f.querySelector('#spOpen').value, full: [0, 1, 2, 3].map(i => f.querySelector('#full' + i).value.trim().replace(/\//g, ',')).join('/').replace(/^\/+$/, ''), extra: S.xRules } });
     S.settings = j.settings; S.xRules = null; flash('ok', '저장했어요.');
   }); }
   else if (f.id === 'fgForm') { const x = fullRuns().find(q => q.k === S.fullSel); if (!x) return;

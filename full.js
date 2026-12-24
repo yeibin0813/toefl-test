@@ -1,12 +1,13 @@
-/* 풀 모의고사: 같은 번호의 리딩 Module 1 → Module 2 → 리스닝(→ 라이팅 → 스피킹)을 한 시험으로 이어 푼다. 학생이 두 과목(ID 'h번호-…')과 네 과목('f번호-…') 가운데 고른다.
-   번호는 선생님이 「풀 모의고사 번호」에 적은 것만 (S.fullTests). 그 번호는 평소 목록에 나오지 않는다.
+/* 풀 모의고사: 리딩 Module 1 → Module 2 → 리스닝(→ 라이팅 → 스피킹)을 한 시험으로 이어 푼다. 학생이 두 과목과 네 과목 가운데 고른다.
+   과목마다 푸는 회차는 시험 ID에 들어 있다: 두 과목 'h리딩_리스닝-…', 네 과목 'f리딩_리스닝_라이팅_스피킹-…'. 화면에서는 리딩 번호로 부른다.
+   회차는 선생님이 「풀 모의고사 번호」에 적은 것만 (S.fullTests의 nos). 그 회차는 평소 목록에 나오지 않는다.
    시험 화면과 제출은 과목별 화면을 그대로 쓴다. S.exam.full(시험 ID)이 붙은 시험은 끝나도 결과 대신 여기로 돌아와 다음 부분을 푼다.
    어디까지 풀었는지는 내 기록(myResults의 full)으로 안다. 그래서 창을 닫거나 기기를 바꿔도 이어진다. 점수는 모든 부분을 다 내면 myPred의 fulls로 온다. 라이팅·스피킹은 AI가 채점하고, 선생님이 적으면 그 점수로 바뀐다.
    S.full: 지금 보는 시험 ID */
 const FULL = [[0, '리딩 Module 1'], [1, '리딩 Module 2'], ['lc', '리스닝'], ['wr', '라이팅'], ['sp', '스피킹']];
 const FULL_SC = [['R', '리딩'], ['L', '리스닝'], ['W', '라이팅'], ['S', '스피킹']];
 const fullParts = id => (id[0] === 'h' ? FULL.slice(0, 3) : FULL), fullKind = id => (id[0] === 'h' ? '리딩·리스닝' : '네 과목');
-const fullNo = id => +id.slice(1).split('-')[0], fullPart = a => (a.sp ? 'sp' : a.wr ? 'wr' : a.lc ? 'lc' : a.mod);
+const fullNos = id => id.slice(1).split('-')[0].split('_').map(Number), fullNo = id => fullNos(id)[0], fullPart = a => (a.sp ? 'sp' : a.wr ? 'wr' : a.lc ? 'lc' : a.mod);
 // 내가 본 풀 모의고사 (최근 것부터): [{ id, no, at 시작한 부분을 낸 시각, done: 낸 부분들 }]
 function fullMine() {
   const by = new Map();
@@ -27,12 +28,12 @@ function fullAsk(id) {
 
 function viewFullList() {
   if (!mineList()) return S.mine && S.mine.status === 'err' ? '' : '<div class="note">기록을 불러오는 중…</div>';  // 못 불러왔으면 아래 「내 기록」에 다시 불러오기가 있다
-  const nos = S.fullTests || [], mine = fullMine(), fulls = (S.pred && S.pred.fulls) || {}, sc = Object.fromEntries(Object.entries(fulls).map(([k, v]) => [k, Object.assign({ half: k[0] === 'h' }, v)])), going = mine.filter(fullNext), done = mine.filter(f => !fullNext(f));
+  const tests = S.fullTests || [], mine = fullMine(), fulls = (S.pred && S.pred.fulls) || {}, sc = Object.fromEntries(Object.entries(fulls).map(([k, v]) => [k, Object.assign({ half: k[0] === 'h' }, v)])), going = mine.filter(fullNext), done = mine.filter(f => !fullNext(f));
   const row = (f, note, btn) => `<li><div><b>풀 모의고사 ${f.no} · ${fullKind(f.id)}</b><div class="note">${fmtDate(f.at)} · ${note}</div></div><button class="btn small${btn === '이어서 풀기' ? ' primary' : ''}" data-act="fullOpen" data-id="${esc(f.id)}">${btn}</button></li>`;
   return `${going.length ? `<section class="sheet stack"><h2 style="font-size:18px">이어서 풀기</h2><ul class="drlist">${going.map(f => row(f, `${f.done.size}/${fullParts(f.id).length} 끝남 · 다음은 ${fullNext(f)[1]}`, '이어서 풀기')).join('')}</ul></section>` : ''}
-    ${nos.length ? `<section class="tests">${nos.map(t => `<article class="tcard"><h3>모의고사 ${t.no}</h3>
-      <dl>${t.minutes.map((m, i) => `<dt>${FULL[i][1]}</dt><dd>${fmtMin(m)}</dd>`).join('')}<dt>리스닝</dt><dd>Module 1 + 2</dd>${t.four ? `<dt>라이팅</dt><dd>${fmtMin(Math.round(WR_PARTS.reduce((s, p) => s + p[1], 0) / 60))}</dd><dt>스피킹</dt><dd>11문항</dd>` : ''}</dl>
-      <div class="stack" style="gap:8px"><button class="btn primary" data-act="fullNew" data-no="${t.no}" data-kind="h">리딩·리스닝만</button>${t.four ? `<button class="btn primary" data-act="fullNew" data-no="${t.no}" data-kind="f">네 과목 전체</button>` : ''}</div></article>`).join('')}</section>` : `<div class="banner">지금은 풀 수 있는 풀 모의고사가 없어요. 선생님께 문의하세요.</div>`}
+    ${tests.length ? `<section class="tests">${tests.map(t => `<article class="tcard"><h3>모의고사 ${t.nos[0]}</h3>
+      <dl>${t.minutes.map((m, i) => `<dt>${FULL[i][1]}</dt><dd>${fmtMin(m)}</dd>`).join('')}<dt>리스닝</dt><dd>Module 1 + 2</dd>${t.nos.length === 4 ? `<dt>라이팅</dt><dd>${fmtMin(Math.round(WR_PARTS.reduce((s, p) => s + p[1], 0) / 60))}</dd><dt>스피킹</dt><dd>11문항</dd>` : ''}</dl>
+      <div class="stack" style="gap:8px"><button class="btn primary" data-act="fullNew" data-id="h${t.nos.slice(0, 2).join('_')}">리딩·리스닝만</button>${t.nos.length === 4 ? `<button class="btn primary" data-act="fullNew" data-id="f${t.nos.join('_')}">네 과목 전체</button>` : ''}</div></article>`).join('')}</section>` : `<div class="banner">지금은 풀 수 있는 풀 모의고사가 없어요. 선생님께 문의하세요.</div>`}
     ${done.length ? `<section class="sheet stack"><h2 style="font-size:18px">다 푼 풀 모의고사</h2><ul class="drlist">${done.map(f => row(f, sc[f.id] ? fullTotal(sc[f.id]) : '제출 끝', '점수 보기')).join('')}</ul></section>` : ''}`;
 }
 // 시험 하나의 화면: 시작 전 안내, 부분 사이, 다 푼 뒤 점수
@@ -47,7 +48,7 @@ function viewFull() {
       ${S.exam && S.exam.done ? '<div class="banner warn">보내지 못한 답안이 있어요. 그것부터 보내면 이어서 풀 수 있어요.</div><div class="toolbar"><button class="btn primary" data-act="retry">다시 보내기</button>' : `<div class="toolbar"><button class="btn primary" data-act="fullGo"${S.busy ? ' disabled' : ''}>${S.busy ? '불러오는 중…' : `${next[1]} ${fullSaved(f.id, next[0]) ? '이어 풀기' : '시작'}`}</button>`}<button class="btn" data-act="home"${S.busy ? ' disabled' : ''}>나중에 풀기</button></div></section></div>`;
   const P = S.pred || {}, v = (P.fulls || {})[f.id], back = `<div><button class="btn primary" data-act="home">목록으로</button></div>`;
   if (!v) return `<div class="stack">${head}<div class="banner ok">모든 부분을 선생님께 보냈어요.</div>${P.status === 'loading' ? '<div class="note">점수를 계산하는 중…</div>' : P.status === 'err' ? `<div class="banner bad">점수를 불러오지 못했어요. <button class="btn small" data-act="predRetry">다시 불러오기</button></div>` : '<div class="note">이 회차가 지금 닫혀 있어서 점수는 선생님만 볼 수 있어요.</div>'}${back}</div>`;
-  const again = mineList().some(a => a.full !== f.id && !a.practice && a.finishedAt < f.at && (a.testId === f.no || (a.lc && a.lc.id === 'new-' + f.no)));
+  const again = mineList().some(a => a.full !== f.id && !a.practice && a.finishedAt < f.at && (a.testId === f.no || (a.lc && a.lc.id === 'new-' + fullNos(f.id)[1])));
   // 아직 점수가 없는 라이팅·스피킹: 채점하는 중이거나, 안 됐으면 까닭과 다시 채점하기
   const left = h ? [] : [['W', 'wr', '라이팅'], ['S', 'sp', '스피킹']].filter(([k]) => !v[k]).map(([, p, l]) => { const a = fullRec(f.id, p), e = a && GR.err[a.id];
     return !a || !gradeOn(a) ? `<div class="banner warn">${l}은 선생님이 채점하면 나와요. 그때 총점도 나와요.</div>` : e ? `<div class="banner bad">${l}: ${esc(e)} <button class="btn small" data-act="gradeRec" data-id="${esc(a.id)}">다시 채점하기</button></div>` : P.status === 'err' && !GR.busy.has(a.id) ? '<div class="banner bad">점수를 불러오지 못했어요. <button class="btn small" data-act="predRetry">다시 불러오기</button></div>' : `<div class="note">${l} 답을 AI가 채점하고 있어요. 1분쯤 걸려요…</div>`; }), aw = !h && fullRec(f.id, 'wr'), as = !h && fullRec(f.id, 'sp'), why = [aw, as].map(a => a && P.recs && P.recs[a.id] && P.recs[a.id].why).filter(Boolean);
@@ -60,7 +61,7 @@ function viewFull() {
 }
 // 다음 부분을 연다. 과목별 시작 함수가 실패하면 화면은 그대로이고 S.err만 남는다
 async function fullGo() {
-  const id = S.full, no = fullNo(id), was = fullNext(fullOf(id)); if (!was || S.busy || (S.exam && S.exam.done)) return;  // 못 보낸 답안이 있으면 그것부터 보낸다 (새로 시작하면 지워진다)
+  const id = S.full, [r, l, w, s] = fullNos(id), was = fullNext(fullOf(id)); if (!was || S.busy || (S.exam && S.exam.done)) return;  // 못 보낸 답안이 있으면 그것부터 보낸다 (새로 시작하면 지워진다)
   // 그사이 다른 기기에서 풀었거나 저장했을 수 있어서 기록을 새로 받는다. 달라졌으면 시작하지 않고 화면만 고친다
   const had = !!fullSaved(id, was[0]);
   S.busy = 'full'; S.err = DR.err = ''; render(); await loadMine(); S.busy = '';
@@ -68,10 +69,10 @@ async function fullGo() {
   const next = fullNext(fullOf(id)), k = next && next[0], saved = next && fullSaved(id, k);
   if (!mineList() || k !== was[0] || !!saved !== had) { if (mineList()) { S.err = '다른 기기에서 푼 것이 있어서 새로 고쳤어요. 확인하고 다시 눌러 주세요.'; if (!next) { S.err = ''; loadPred(); } } render(); return; }
   if (saved) return drResume(saved.id);
-  if (k === 'lc') { await startLc('new-' + no); if (S.screen === 'lcpick') startLcModule('all'); }
-  else if (k === 'wr') await startWr(no);
-  else if (k === 'sp') await startSp(no);
-  else { await startTest(no); if (S.screen === 'pick') startModule(k, true); }
+  if (k === 'lc') { await startLc('new-' + l); if (S.screen === 'lcpick') startLcModule('all'); }
+  else if (k === 'wr') await startWr(w);
+  else if (k === 'sp') await startSp(s);
+  else { await startTest(r); if (S.screen === 'pick') startModule(k, true); }
   if (S.screen === 'exam' && S.exam) { S.exam.full = id; persist(); }
 }
 // 부분 하나를 냈거나 시작 전에 그만뒀을 때. 시험 중에 새로고침했으면 내 기록이 아직 없다
@@ -84,7 +85,7 @@ function fullBack(id, fresh) {
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act;
-  if (act === 'fullNew') fullBack(`${b.dataset.kind === 'h' ? 'h' : 'f'}${+b.dataset.no}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
+  if (act === 'fullNew') fullBack(`${b.dataset.id}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
   else if (act === 'fullOpen') fullBack(b.dataset.id, true);
   else if (act === 'fullGo') fullGo();
 });
