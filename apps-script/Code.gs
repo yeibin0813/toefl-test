@@ -1059,7 +1059,7 @@ const API = {
     return { scores: scoreList_() };
   },
   // 어셔(학원 관리 사이트)의 학원 모의고사·실제 시험 점수를 「실제점수」 시트에 더한다. 관리자 화면을 열 때 하루 한 번 저절로, now면 바로
-  // 스크립트 속성 USHER_ID·USHER_PW(선생님이 직접 넣는 직원 아이디·비밀번호)가 있을 때만. 어셔에서는 읽기만 하고 점수와 날짜만 가져온다
+  // 스크립트 속성 USHER_ID·USHER_PW(선생님이 관리자 화면에서 넣는 직원 아이디·비밀번호)가 있을 때만. 어셔에서는 읽기만 하고 점수와 날짜만 가져온다
   // 비밀번호가 틀려도 그 결과를 하루 기억해, 저절로 여러 번 로그인하다 계정이 잠기지 않게 한다
   syncUsher(r) {
     checkPw_(r.pw);
@@ -1071,6 +1071,18 @@ const API = {
     let out; try { out = usherScores_(id, pass); } catch (e) { out = { err: e.message }; }
     out.at = Date.now(); p.setProperty('USHER_LAST', JSON.stringify(out)); c.remove('usher');
     return { usher: Object.assign({ on: true }, out), scores: scoreList_() };
+  },
+  // 관리자 화면에서 넣은 어셔 아이디·비밀번호를 스크립트 속성에 둔다. 로그인되는 것만 저장하고, off면 지운다. 저장된 값은 화면으로 돌려주지 않는다
+  setUsher(r) {
+    checkPw_(r.pw);
+    const p = PropertiesService.getScriptProperties(), id = String(r.id || '').trim(), pass = String(r.pass || '');
+    if (r.off) { p.deleteProperty('USHER_ID'); p.deleteProperty('USHER_PW'); }
+    else {
+      if (!id || !pass) throw new Error('어셔 아이디와 비밀번호를 모두 적어 주세요.');
+      usherLogin_(id, pass);
+      p.setProperties({ USHER_ID: id, USHER_PW: pass });
+    }
+    p.deleteProperty('USHER_LAST');
   },
   // 관리자 화면이 기록을 불러올 때마다 모든 학생의 예상을 보낸다. 그 학생의 마지막 줄과 다를 때만 덧붙이고, 저장 시각은 서버가 적는다
   // 자료가 오래되어 예상이 사라진 학생은 0으로 온다. 전에 예상이 있었으면 0 한 줄을 남겨, 사라진 예상을 나중에 시험과 견주지 않게 한다
@@ -2608,7 +2620,7 @@ function usherLogin_(id, pass) {
   const res = UrlFetchApp.fetch(USHER + '/loginCheck.do', { method: 'post', payload: { username: id, password: pass, token: '' }, headers: Object.assign({ 'X-Requested-With': 'XMLHttpRequest' }, first ? { Cookie: first } : {}), muteHttpExceptions: true, followRedirects: false });
   let j = null; try { j = JSON.parse(res.getContentText()); } catch (e) {}
   if (!j) throw new Error('어셔에 연결하지 못했어요.');
-  if (j.login_yn !== 'Y') throw new Error('어셔 로그인이 안 돼요. 스크립트 속성 USHER_ID와 USHER_PW를 확인해 주세요.');
+  if (j.login_yn !== 'Y') throw new Error('어셔 로그인이 안 돼요. 아이디와 비밀번호를 확인해 주세요.');
   const jar = cookie(res) || first;
   return (path, list) => {
     const out = [];
