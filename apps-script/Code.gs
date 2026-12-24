@@ -5,7 +5,7 @@
 // 입장 코드가 맞는 학생에게만 이 서버가 꺼내 보낸다.
 // 리스닝 해설(문항별 해설·해석과 묶음별 스크립트·해석)은 "리스닝해설" 시트에 회차마다 한 줄로 있고, 정답 공개일 때 다시 보기에서만 보낸다.
 
-const SH = { settings: '설정', tests: '문제', results: '결과', lc: '리스닝', lcx: '리스닝해설', wr: '라이팅', voc: '구문단어', sp: '스피킹', spdiag: '스피킹진단', draft: '중간저장', mk: '묶기', note: '오답노트', wb: '단어장', score: '실제점수', pred: '예상점수', full: '풀모의고사', auto: '자동채점' };
+const SH = { settings: '설정', tests: '문제', results: '결과', lc: '리스닝', lcx: '리스닝해설', wr: '라이팅', voc: '구문단어', sp: '스피킹', spdiag: '스피킹진단', draft: '중간저장', mk: '묶기', note: '오답노트', wb: '단어장', score: '실제점수', pred: '예상점수', full: '풀모의고사', auto: '자동채점', place: '배치고사' };
 // 학생 스피킹 녹음을 두는 드라이브 폴더 (기록 하나당 파일 하나, 선생님 드라이브에만 있다)
 const SP_REC_FOLDER = '토플 스피킹 녹음';
 const LC_FOLDER = '토플 리스닝 음원';
@@ -109,8 +109,8 @@ const DRAFT_HEADERS = ['ID', '저장 시각', '이름', '기간', '반', '시험
 // JSON은 리스닝해설처럼 4만 5천 자씩 나눠 ~를 붙여 둔다. "오답노트" 시트: 학생이 해석을 채점받은 줄·틀린 이유를 고른 줄. "단어장" 시트: 학생이 모르는 단어로 표시한 단어
 const MK_CELLS = 4, MK_HEADERS = ['지문', '저장 시각', '문장 수'].concat(Array.from({ length: MK_CELLS }, (_, i) => 'JSON ' + (i + 1)));
 const NOTE_HEADERS = ['시각', '이름', '기간', '반', '기록 ID', '문항', '단계', '문장', '내 해석', '판정', '피드백', '틀린 이유', '메모'];
-// 빈칸: 빈칸 문항에서 넣은 단어면 '빈칸' (그 문장에는 정답이 채워져 있어서 정답 공개가 꺼지면 문장·출처를 보내지 않는다). 별표: 학생이 외우기·시험에서 모르는 단어로 표시하면 ★
-const WB_HEADERS = ['시각', '이름', '반', '단어', '기본형', '뜻', '문장', '출처', '회차', '빈칸', '별표'];
+// 빈칸: 빈칸 문항에서 넣은 단어면 '빈칸' (그 문장에는 정답이 채워져 있어서 정답 공개가 꺼지면 문장·출처를 보내지 않는다). 별표: 학생이 외우기·시험에서 모르는 단어로 표시하면 ★. 내 뜻: 학생이 고친 뜻 (있으면 「뜻」 대신 보인다)
+const WB_HEADERS = ['시각', '이름', '반', '단어', '기본형', '뜻', '문장', '출처', '회차', '빈칸', '별표', '내 뜻'], WB_STAR = 11, WB_OWN = 12;
 // 단어장 한도(학생 한 명), 학생 한 명이 6시간에 받을 수 있는 해석 채점 수, 모두 합쳐 6시간에 받을 수 있는 채점 수 (Claude API 요금 보호)
 const WB_MAX = 1000, NOTE_PER = 80, NOTE_ALL = 1500;
 // 질문하기: 학생 한 명이 6시간에 할 수 있는 질문 수, 모두 합쳐 6시간에 (Claude API 요금 보호)
@@ -122,6 +122,8 @@ const NOTE_REASONS = ['단어 뜻을 몰랐어요', '문장 구조를 잘못 읽
 const NOTE_REASONS_W = ['단어를 몰랐어요', '철자를 틀렸어요', '형태(품사·시제·수)를 틀렸어요', '앞뒤 문맥을 못 읽었어요', '시간이 부족했어요', '실수했어요'];
 // 라이팅 재배열(Build a Sentence) 문항의 틀린 이유
 const NOTE_REASONS_B = ['어순을 잘못 놓았어요', '간접 의문문 순서를 헷갈렸어요', '관계사절 자리를 헷갈렸어요', '동사 형태(시제·수)를 헷갈렸어요', '필요 없는 조각을 골랐어요', '전치사·구동사를 잘못 붙였어요', '시간이 부족했어요', '실수했어요'];
+// 리스닝 문항의 틀린 이유
+const NOTE_REASONS_L = ['잘 안 들렸어요', '들었는데 뜻을 몰랐어요', '말이 빨라서 놓쳤어요', '중요한 내용을 메모하지 못했어요', '선택지를 잘못 이해했어요', '두 개 중에 헷갈렸어요', '실수했어요'];
 // 맞은 문제로 한 오답 노트의 헷갈린 점 (문항 종류와 상관없이)
 const NOTE_REASONS_OK = ['찍어서 맞혔어요', '답이 확실하지 않았어요', '단어 뜻이 헷갈렸어요', '문장 구조·어순이 헷갈렸어요', '시간이 오래 걸렸어요'];
 // 학생이 직접 쓴 틀린 이유는 고른 이유 뒤에 이 말을 붙여 같은 칸에 (관리자 화면이 이 말 앞뒤로 나눈다)
@@ -132,6 +134,8 @@ const SCORE_HEADERS = ['ID', '적은 시각', '이름', '반', '종류', '시험
 const FULL_HEADERS = ['ID', '채점 시각', '이름', '반', '이메일', '토론', '인터뷰', '따라 말하기'];
 const AUTO_HEADERS = ['기록 ID', '채점 시각', '이름', '반', '종류', '이메일·인터뷰', '토론·따라 말하기', '이유'];  // 종류: wr(이메일, 토론) | sp(인터뷰, 따라 말하기)
 const PRED_HEADERS = ['저장 시각', '이름', '반', '총점', '리딩', '리스닝', '라이팅', '스피킹', '반올림 전', '아래', '위', '쓴 자료', '식'];
+// 어셔의 배치고사: 맞은 개수와 만점 그대로 (6.0 만점이 아니라 예상 점수 계산에는 쓰지 않는다)
+const PLACE_HEADERS = ['가져온 시각', '이름', '반', '시험 날짜', 'SW1', 'SW1 만점', 'SW2', 'SW2 만점', 'RC', 'RC 만점', 'LC', 'LC 만점'];
 const SCORE_KIND = { real: '실제 시험', mock: '학원 모의고사' };
 const CLAUDE_MODEL = 'claude-sonnet-5-5';
 
@@ -505,10 +509,10 @@ const API = {
     const who = who_(r);
     return withLock_(() => { dropDraft_(who, r.draft); return { drafts: myDrafts_(who, draftRows_()) }; });
   },
-  // 오답 노트 시작: 이 기록의 리딩 문항(맞은 것도)마다 지문 키와, 그 지문의 묶기 데이터(있으면). 문제·해설은 다시 보기(myResult)에서 이미 받았다
+  // 오답 노트 시작: 이 기록의 문항(맞은 것도)마다 지문 키와, 그 지문의 묶기 데이터(있으면). 문제·해설은 다시 보기(myResult)에서 이미 받았다
   noteOpen(r) {
     const n = noteRec_(r), keys = {}, sets = {}, want = n.rows.filter(x => r.all || !x.ok);  // 묶기는 이번에 할 문항의 지문만 (틀린 문제만 하면 맞은 문제만 있는 지문은 읽지 않는다)
-    if (n.wr) { const past = notePast_(r.id, new Set(n.rows.map(x => x.k))); return { keys, mk: {}, grade: !!claudeKey_(), reasonsB: NOTE_REASONS_B, reasonsOk: NOTE_REASONS_OK, done: past.filter(p => p.save).map(p => p.k), past }; }  // 재배열은 해석·묶기 없이 틀린 이유만
+    if (n.wr || n.lc) { const past = notePast_(r.id, new Set(n.rows.map(x => x.k))); return { keys, mk: {}, grade: !!claudeKey_(), reasonsB: NOTE_REASONS_B, reasonsL: NOTE_REASONS_L, reasonsOk: NOTE_REASONS_OK, done: past.filter(p => p.save).map(p => p.k), past }; }  // 재배열·리스닝은 해석·묶기 없이 틀린 이유만
     const tests = testsById_(want.map(n.tid));
     want.forEach(x => { const s = noteSet_(tests, x, n.rec); if (s) { keys[x.k] = s.key; sets[s.key] = s.set; } });
     const mk = mkLoad_(Object.keys(sets)), out = {};
@@ -519,7 +523,7 @@ const API = {
   // 해석 채점: 학생이 고른 문장(그 지문이나 그 문제의 문제·선지·넣을 문장에 있어야 한다)과 학생 해석을 Claude에게 보내 판정(ok 정확 / close 거의 / wrong 다시)과 한두 문장 피드백을 받는다. 빈칸 문항은 정답을 채운 지문의 문장
   noteGrade(r) {
     const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || ''));
-    if (!x || n.wr) throw new Error('오답 노트의 리딩 문항에서만 해석을 채점받을 수 있어요.');
+    if (!x || n.wr || n.lc) throw new Error('오답 노트의 리딩 문항에서만 해석을 채점받을 수 있어요.');
     const s = noteSet_(testsById_([n.tid(x)]), x, n.rec); if (!s) throw new Error('문제를 찾을 수 없어요. 선생님께 알려 주세요.');
     const sent = String(r.sent || '').replace(/\s+/g, ' ').trim(), tr = String(r.tr || '').replace(/\s+/g, ' ').trim();
     const q = x.kind === 'r' ? s.set.questions.find(y => String(y.n) === String(x.n)) : null, outs = q ? [q.q, q.insert].concat(q.insert ? [] : q.c || []).filter(Boolean).map(mkNorm_) : [];
@@ -553,12 +557,12 @@ const API = {
   noteSave(r) {
     const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || ''));
     if (!x) throw new Error('이 기록의 문항에서만 오답 노트를 남길 수 있어요.');
-    const why = (Array.isArray(r.reasons) ? r.reasons : []).map(String).filter(v => (x.ok ? NOTE_REASONS_OK : x.kind === 'b' ? NOTE_REASONS_B : x.kind === 'w' ? NOTE_REASONS_W : NOTE_REASONS).indexOf(v) >= 0);
+    const why = (Array.isArray(r.reasons) ? r.reasons : []).map(String).filter(v => (x.ok ? NOTE_REASONS_OK : x.kind === 'b' ? NOTE_REASONS_B : x.kind === 'l' ? NOTE_REASONS_L : x.kind === 'w' ? NOTE_REASONS_W : NOTE_REASONS).indexOf(v) >= 0);
     const own = (typeof r.own === 'string' ? r.own : '').replace(/\s+/g, ' ').trim().slice(0, 100);  // 학생이 쓴 글. 칸은 고른 이유나 「직접: 」으로 시작해 수식·날짜로 읽히지 않는다
     noteQuota_('ns', n.me, NOTE_SAVE_PER, 0, '오답 노트를 너무 많이 저장했어요. 몇 시간 뒤에 다시 해 주세요.');
     withLock_(() => {
       const sh = sheet_(SH.note); if (sh.getLastRow() > NOTE_ROWS) throw new Error('오답 노트 칸이 가득 찼어요. 선생님께 알려 주세요.');
-      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'b' ? '재배열' : x.kind === 'w' ? '빈칸' : r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음', clip_(x.kind === 'b' ? x.given : r.pick, 800), '', '', '', why.concat(own ? [NOTE_OWN + own] : []).join(', '), txt_(clip_(r.memo, 300))]);
+      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'b' ? '재배열' : x.kind === 'l' ? '리스닝' : x.kind === 'w' ? '빈칸' : r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음', clip_(x.kind === 'b' ? x.given : x.kind === 'l' ? '' : r.pick, 800), '', '', '', why.concat(own ? [NOTE_OWN + own] : []).join(', '), txt_(clip_(r.memo, 300))]);
     });
     return {};
   },
@@ -567,13 +571,13 @@ const API = {
   // 단어를 넣는다 (같은 기본형이 있으면 뜻·문장을 새로). 오답 노트의 틀린 문항(id·k)에서만. 단어·뜻·문장은 학생이 보낸 글이라 길이만 자른다
   wbAdd(r) {
     const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || ''));
-    if (!x || n.wr) throw new Error('오답 노트의 리딩 문항에서만 단어를 넣을 수 있어요.');
+    if (!x || n.wr || n.lc) throw new Error('오답 노트의 리딩 문항에서만 단어를 넣을 수 있어요.');
     const w = String(r.w || '').trim(), base = String(r.base || w).trim().toLowerCase();
     if (!/^[A-Za-z][A-Za-z'’ -]{0,59}$/.test(base) || !w || w.length > 60) throw new Error('단어를 다시 골라 주세요.');
     noteQuota_('wb', n.me, WB_PER, WB_ALL, '단어를 너무 많이 넣었어요. 몇 시간 뒤에 다시 해 주세요.', '지금은 단어장에 넣는 사람이 많아서 잠시 쉬어요. 선생님께 알려 주세요.');
     withLock_(() => {
       const sheet = sheet_(SH.wb), keys = wbKeys_(sheet), mine = keys.filter(k => mine_(n.who, k.v[0], k.v[1]));
-      // 별표 칸은 넣지 않는다: 같은 단어를 다시 넣어도 별표는 그대로
+      // 별표·내 뜻 칸은 넣지 않는다: 같은 단어를 다시 넣어도 별표와 학생이 고친 뜻은 그대로
       const line = [new Date(), clip_(r.name, 60), clip_(r.cls, 60), clip_(w, 60), clip_(base, 60), clip_(r.ko, 120), clip_(r.sent, 800), clip_(r.src, 60), "'" + n.tid(x), x.kind === 'w' ? '빈칸' : ''];
       wbHead_(sheet);
       const at = mine.find(k => String(k.v[3]).toLowerCase() === base);
@@ -609,9 +613,21 @@ const API = {
       const sheet = sheet_(SH.wb), rows = wbKeys_(sheet).filter(k => mine_(who, k.v[0], k.v[1]) && String(k.v[3]).toLowerCase() === base);
       if (!rows.length) throw new Error('단어장에 없는 단어예요. 단어장을 다시 열어 주세요.');
       wbHead_(sheet);
-      rows.forEach(k => sheet.getRange(k.row, WB_HEADERS.length).setValue(on ? '★' : ''));
+      rows.forEach(k => sheet.getRange(k.row, WB_STAR).setValue(on ? '★' : ''));
     });
     return {};
+  },
+  // 뜻 고치기: 내 단어 하나의 뜻을 학생이 쓴 글로. 비우면 처음 뜻으로 돌아간다. 보일 뜻을 돌려준다
+  wbKo(r) {
+    checkCode_(r.code);
+    const who = who_(r), base = String(r.base || '').trim().toLowerCase(), ko = clip_(String(r.ko == null ? '' : r.ko).replace(/\s+/g, ' ').trim(), 120);
+    return withLock_(() => {
+      const sheet = sheet_(SH.wb), rows = wbKeys_(sheet).filter(k => mine_(who, k.v[0], k.v[1]) && String(k.v[3]).toLowerCase() === base);
+      if (!rows.length) throw new Error('단어장에 없는 단어예요. 단어장을 다시 열어 주세요.');
+      wbHead_(sheet);
+      rows.forEach(k => sheet.getRange(k.row, WB_OWN).setValue(txt_(ko)));
+      return { ko: ko.trim() || String(sheet.getRange(rows[0].row, 6).getValue()), own: !!ko };
+    });
   },
   // 기록 하나를 문제와 함께 다시 보기. 내 기록이고 지금 열린 회차일 때만 점수·채점 결과·문제(정답 뺀 것)를 보낸다.
   // 정답은 정답 공개가 켜져 있을 때만 보낸다. 빈칸 모아 풀기는 지금 열린 회차의 문항만 보여 준다 (동의어는 모든 회차).
@@ -632,8 +648,8 @@ const API = {
       if (!rows.length) return hidden();
       if (cut) rec.orig = { score: Number(row[3]) || 0, total: Number(row[4]) || 0 };
     }
-    // 라이팅은 정답 공개 대신 그 회차 해설지가 열렸는지로 정답·모범 답안을 보여 준다
-    const show = rec.wr ? (rec.wr.wrong ? wrWrongShow_(open, rows) : wrKeyOpen_(open, rec.wr.id)) : open.showAnswers;
+    // 라이팅은 정답 공개 대신 그 회차 해설지가 열렸는지로 정답·모범 답안을 보여 준다 (풀 모의고사로 낸 기록은 wrShow_)
+    const show = rec.wr ? (rec.wr.wrong ? wrWrongShow_(open, rows) : wrShow_(open, rec, rec.wr.id)) : open.showAnswers;
     const content = reviewContent_(rec, rows, open);
     if (!show) rows = rows.map(noAnswer_);
     const score = rows.filter(x => x.ok).length;
@@ -1019,7 +1035,7 @@ const API = {
       step: String(v[6]), sent: String(v[6]) === '질문' ? String(v[7]).replace(/^'/, '') : String(v[7]), tr: String(v[8]).replace(/^'/, ''), verdict: String(v[9]), fb: String(v[10]), why: String(v[11]), memo: String(v[12]).replace(/^'/, '') })) };
   },
   // 실제 시험에는 그 시험 날짜 전에 마지막으로 저장된 예상(pred)을 붙여 보낸다
-  listScores(r) { checkPw_(r.pw); return { scores: scoreList_(), fulls: fullRows_(sheet_(SH.full)), autos: autoRows_() }; },
+  listScores(r) { checkPw_(r.pw); return { scores: scoreList_(), fulls: fullRows_(sheet_(SH.full)), autos: autoRows_(), places: placeRows_(sheet_(SH.place)) }; },
   // 풀 모의고사 채점: 이메일 E, 토론 D, 인터뷰 I, 따라 말하기 N (6.0 만점, 0.5 단위. 빈칸은 아직). 같은 시험을 다시 적으면 바뀐다
   gradeFull(r) {
     checkPw_(r.pw);
@@ -1054,7 +1070,7 @@ const API = {
     withLock_(() => {
       // 한 줄만 지울 때는 점수 칸만 비운다. 줄이 남아 있어야 어셔 연동이 지운 점수를 다음 날 다시 넣지 않는다
       const s = sheet_(SH.score); if (r.id) scoreRows_(s).filter(x => x.id === String(r.id)).forEach(x => s.getRange(x.row, 7, 1, 4).setValues([['', '', '', '']])); else dropRows_(s, scoreRows_(s, true).filter(mine));
-      if (!r.id) { const p = sheet_(SH.pred), f = sheet_(SH.full); dropRows_(p, predRows_(p).filter(mine)); dropRows_(f, fullRows_(f).filter(mine)); const a = sheet_(SH.auto); dropRows_(a, autoRows_().filter(mine)); }
+      if (!r.id) { const p = sheet_(SH.pred), f = sheet_(SH.full); dropRows_(p, predRows_(p).filter(mine)); dropRows_(f, fullRows_(f).filter(mine)); const a = sheet_(SH.auto); dropRows_(a, autoRows_().filter(mine)); const b = sheet_(SH.place); dropRows_(b, placeRows_(b).filter(mine)); }
     });
     return { scores: scoreList_() };
   },
@@ -1070,7 +1086,7 @@ const API = {
     c.put('usher', '1', 300);  // 탭 두 개에서 함께 부르지 않게
     let out; try { out = usherScores_(id, pass); } catch (e) { out = { err: e.message }; }
     out.at = Date.now(); p.setProperty('USHER_LAST', JSON.stringify(out)); c.remove('usher');
-    return { usher: Object.assign({ on: true }, out), scores: scoreList_() };
+    return { usher: Object.assign({ on: true }, out), scores: scoreList_(), places: placeRows_(sheet_(SH.place)) };
   },
   // 관리자 화면에서 넣은 어셔 아이디·비밀번호를 스크립트 속성에 둔다. 로그인되는 것만 저장하고, off면 지운다. 저장된 값은 화면으로 돌려주지 않는다
   setUsher(r) {
@@ -1215,6 +1231,8 @@ const wrOpen_ = (open, id) => !!open.wr && open.wr.has(Number(id));
 const vocOpen_ = (open, id) => !!open.voc && open.voc.has(Number(id));
 // 라이팅 해설지(정답·모범 답안·해설)는 「라이팅 해설지 공개 회차」에 적은 회차만, 스피킹은 「스피킹 열린 회차」에 적은 회차만
 const wrKeyOpen_ = (open, id) => !!open.wrKey && open.wrKey.has(Number(id));
+// 이 기록에 라이팅 정답을 보여도 되나: 해설지가 열렸거나, 풀 모의고사로 낸 기록이면 정답 공개가 켜져 있을 때. 모의고사 번호의 해설지는 아직 안 본 학생에게도 보이므로 열 수 없다
+const wrShow_ = (open, rec, id) => wrKeyOpen_(open, id) || (!!rec.full && open.showAnswers && open.full.wr.includes(Number(id)));
 const spOpen_ = (open, id) => !!open.sp && open.sp.has(Number(id));
 const lcKept_ = (open, t) => t.set === 'new' && open.full.lcNew.includes(Number(t.no));  // 풀 모의고사용으로 빼 둔 리스닝 회차
 const lcOpen_ = (open, t) => { const s = t.set === 'new' ? open.lcNew : open.lcTpo; return !!s && s.has(Number(t.no)); };
@@ -1978,7 +1996,7 @@ function findRecord_(id) {
   let at = -1;
   for (let i = ids.length - 1; i >= 0; i--) if (String(ids[i][0]) === id) { at = i + 2; break; }
   // 두 번 읽는 사이에 줄이 지워지거나 정렬됐을 수 있어서 그 줄의 기록 ID를 다시 확인한다
-  const row = at > 0 ? sheet.getRange(at, 1, 1, 16).getValues()[0] : null;
+  const row = at > 0 ? sheet.getRange(at, 1, 1, Math.min(17, sheet.getMaxColumns())).getValues()[0] : null;
   if (!row || String(row[13]) !== id) return null;
   let d = null; try { d = JSON.parse(row[12]); } catch (e) {}
   d = d || {};
@@ -1992,7 +2010,7 @@ function findRecord_(id) {
   if (d.voc) rec.voc = d.voc;
   if (d.sp) rec.sp = d.sp;
   if (d.essays) rec.essays = d.essays;
-  Object.assign(rec, { id, name: String(row[1]).trim(), finishedAt: time_(row[0]), used: Array.isArray(d.used) ? d.used : [], limit: Number(d.limit) || 0 });
+  Object.assign(rec, { id, full: String(row[16] || ''), name: String(row[1]).trim(), finishedAt: time_(row[0]), used: Array.isArray(d.used) ? d.used : [], limit: Number(d.limit) || 0 });
   return { row, d, rec };
 }
 // 리딩 해설: 이 기록에서 푼 문항·빈칸 것만 { 답 키: 해설 } (안 푼 문항의 정답이 해설로 새지 않게). 빈칸 모아 풀기 줄은 x.t에 회차가 있다
@@ -2033,7 +2051,7 @@ function reviewContent_(rec, rows, open) {
   if (rec.wr) {
     if (rec.wr.wrong) return wrWrongContent_(rows, open);
     const t = loadWr_(rec.wr.id);
-    return t ? wrContent_(t, !open || wrKeyOpen_(open, t.id), rec.essays || {}) : null;
+    return t ? wrContent_(t, !open || wrShow_(open, rec, t.id), rec.essays || {}) : null;
   }
   if (rec.lc && rec.lc.id === 'mix') return lcMixContent_(rec, rows, open);
   if (rec.lc) {
@@ -2341,7 +2359,7 @@ function draftSafe_(x) {
     : k === 'email' || k === 'disc' ? x[k] == null || typeof x[k] === 'string' : ok(x[k])));
 }
 // ---------- 오답 노트 ----------
-// 내 기록이고, 리딩 기록이고, 지금 열린 회차이고, 정답 공개가 켜져 있어야 한다. rows는 지금 열린 회차의 리딩·빈칸 문항 (틀린 것과 맞은 것 모두. 맞은 문제도 오답 노트를 할 수 있다)
+// 내 기록이고, 리딩이나 리스닝 기록이고, 지금 열린 회차이고, 정답 공개가 켜져 있어야 한다. rows는 지금 열린 회차의 문항 (틀린 것과 맞은 것 모두. 맞은 문제도 오답 노트를 할 수 있다)
 function noteRec_(r) {
   checkCode_(r.code);
   const who = who_(r), f = findRecord_(r.id);
@@ -2351,19 +2369,19 @@ function noteRec_(r) {
   if (rec.wr) {
     if (!recOpen_(rec, open)) throw new Error('이 회차는 지금 닫혀 있어요. 선생님께 회차를 열어 달라고 하세요.');
     const wt = x => (x.t != null ? x.t : rec.wr.id), rows = (Array.isArray(f.d.rows) ? f.d.rows : []).filter(x => x && x.kind === 'b' && wrOpen_(open, wt(x)));
-    if (!rows.every(x => wrKeyOpen_(open, wt(x)))) throw new Error('이 회차 해설지가 아직 열리지 않아서 오답 노트를 할 수 없어요. 선생님께 알려 주세요.');
+    if (!rows.every(x => wrShow_(open, rec, wt(x)))) throw new Error('이 회차 해설지가 아직 열리지 않아서 오답 노트를 할 수 없어요. 선생님께 알려 주세요.');
     return { who, rec, rows, open, tid: wt, me: norm_(f.row[1]) + '|' + norm_(f.row[15]), wr: true };
   }
-  if (rec.lc || rec.sp || rec.voc || !(rec.testId != null || (rec.practice && rec.practice.sec !== 'syn'))) throw new Error('리딩과 라이팅 재배열 기록만 오답 노트를 할 수 있어요.');
+  if (rec.sp || rec.voc || !(rec.lc || rec.testId != null || (rec.practice && rec.practice.sec !== 'syn'))) throw new Error('리딩, 리스닝, 라이팅 재배열 기록만 오답 노트를 할 수 있어요.');
   if (!recOpen_(rec, open)) throw new Error('이 회차는 지금 닫혀 있어요. 선생님께 회차를 열어 달라고 하세요.');
   if (!open.showAnswers) throw new Error('선생님이 정답 공개를 꺼 두셔서 지금은 오답 노트를 할 수 없어요.');
-  const tid = x => (x.t != null ? x.t : rec.testId);
-  const rows = (Array.isArray(f.d.rows) ? f.d.rows : []).filter(x => x && (x.kind === 'r' || x.kind === 'w') && tid(x) != null && rcOpen_(open, tid(x)));
-  return { who, rec, rows, open, tid, me: norm_(f.row[1]) + '|' + norm_(f.row[15]) };
+  const tid = x => (x.t != null ? x.t : rec.lc ? rec.lc.id : rec.testId);
+  const rows = (Array.isArray(f.d.rows) ? f.d.rows : []).filter(x => x && (rec.lc ? x.kind === 'l' && lcIdOpen_(open, tid(x)) : (x.kind === 'r' || x.kind === 'w') && tid(x) != null && rcOpen_(open, tid(x))));
+  return { who, rec, rows, open, tid, me: norm_(f.row[1]) + '|' + norm_(f.row[15]), lc: !!rec.lc };
 }
 // 이 기록의 오답노트 줄, 남긴 시각 순서로. 오답 노트 문항(keys: 열린 회차의 문항) 줄만. save는 틀린 이유를 저장한 줄 (단계가 noteSave가 쓰는 값), 아니면 해석 채점 줄
 // 학생 화면이 이어 하기(저장한 문항의 다음부터)와 문제마다 「지난번에 남긴 것」에 쓴다. 문항·해석·메모의 '는 글자로 넣으려고 붙인 것
-const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음', '재배열'];
+const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음', '재배열', '리스닝'];
 function notePast_(id, keys) {
   const sh = sheet_(SH.note), n = sh.getLastRow() - 1, out = [], hit = [];
   if (n < 1) return out;
@@ -2545,6 +2563,12 @@ function noteCtx_(n, x) {
     const t = loadWr_(n.tid(x)), b = t && t.build.find(y => y.n === x.n);
     return b ? { kind: 'TOEFL 라이팅 Build a Sentence: 앞 문장(context)에 이어지는 문장을 조각을 바른 순서로 놓아 만든다', context: b.ctx, answer: b.answer, student_answer: x.given || '(문장을 만들지 않음)', explanation: (t.x && t.x.build && t.x.build[b.n]) || null } : null;
   }
+  if (x.kind === 'l') {
+    const t = loadLc_(n.tid(x)), m = t && t.modules[x.mi], it = m && m.items.find(i => i.questions.some(q => q.n === x.n)), q = it && it.questions.find(y => y.n === x.n); if (!q) return null;
+    const ex = loadLcx_(t.id) || {}, s = (ex.i || {})[x.mi + ':' + it.from] || {}, e = (ex.q || {})[x.mi + '-' + x.n] || {};
+    return { kind: 'TOEFL 리스닝 객관식 (' + (LC_TYPE_NAME[it.type] || '') + '). passage는 학생이 들은 말의 원문이다', passage: s.s || (s.l || []).map(l => (l.sp ? l.sp + ': ' : '') + l.en).join('\n') || null, question: q.q,
+      choices: q.c.map((c, i) => '(' + LET[i] + ') ' + c), answer: x.correct, student_answer: x.given || '(안 고름)', explanation: e.exp || null };
+  }
   const tests = testsById_([n.tid(x)]), s = noteSet_(tests, x, n.rec), t = tests[n.tid(x)];
   if (!s) return null;
   const exp = (t && t.x && t.x[x.mi + '-' + x.n]) || null;
@@ -2583,11 +2607,12 @@ function wbRows_(sheet) { const n = sheet.getLastRow() - 1; return n > 0 ? sheet
 // 칸이 생기기 전에 만든 시트: 머리줄을 채운다
 function wbHead_(sheet) { if (!sheet.getRange(1, WB_HEADERS.length).getValue()) sheet.getRange(1, 1, 1, WB_HEADERS.length).setValues([WB_HEADERS]); }
 function wbKeys_(sheet) { const n = sheet.getLastRow() - 1; return n > 0 ? sheet.getRange(2, 2, n, 4).getValues().map((v, i) => ({ row: i + 2, v })) : []; }
+const wbOwn_ = v => un_(v[WB_OWN - 1] == null ? '' : v[WB_OWN - 1]).trim();
 function wbMine_(who, open) {
   // 아래 줄이 나중에 넣은 것이라 뒤집은 뒤 시각순으로 (같은 시각이면 나중 것이 먼저). 지금 닫힌 회차의 지문 문장은 보내지 않는다. 빈칸에서 넣은 것은 정답 공개가 꺼지면 문장·출처도
   return wbRows_(sheet_(SH.wb)).filter(x => mine_(who, x.v[1], x.v[2])).reverse().map(x => {
     const t = String(x.v[8]).replace(/^'/, '').trim(), hide = !!x.v[9] && !open.showAnswers;  // 회차는 '를 붙여 글자로 넣었다
-    return { at: time_(x.v[0]), w: String(x.v[3]).trim(), base: String(x.v[4]).trim(), ko: String(x.v[5]), sent: t && rcOpen_(open, t) && !hide ? String(x.v[6]) : '', src: hide ? '' : String(x.v[7]), star: !!String(x.v[10] == null ? '' : x.v[10]).trim() };
+    return { at: time_(x.v[0]), w: String(x.v[3]).trim(), base: String(x.v[4]).trim(), ko: wbOwn_(x.v) || String(x.v[5]), own: !!wbOwn_(x.v), sent: t && rcOpen_(open, t) && !hide ? String(x.v[6]) : '', src: hide ? '' : String(x.v[7]), star: !!String(x.v[10] == null ? '' : x.v[10]).trim() };
   })
     .sort((a, b) => b.at - a.at);
 }
@@ -2668,33 +2693,50 @@ function usherScores_(id, pass) {
     const same = ids.filter(u => w[u].some(c => s.cs.has(c))), u = ids.length === 1 ? ids[0] : same.length === 1 && w[same[0]].includes(cls) ? same[0] : null;
     if (u) found.push(Object.assign({ u }, s)); else twins.push(s.name);
   });
-  const today = kst.toISOString().slice(0, 10), rows = []; let fail = 0;
+  const today = kst.toISOString().slice(0, 10), rows = [], place = []; let fail = 0;
   post('/enrollment/getCounselingCard.do', found.map(s => ({ user_id: String(s.u) }))).forEach((j, i) => {
     if (!j || !Array.isArray(j.toeflExamList)) { fail++; return; }
+    (Array.isArray(j.batchExamList) ? j.batchExamList : []).forEach(e => {
+      const date = String(e.batch_exam_date || ''), v = ['grammar_score1', 'grammar_total_score1', 'grammar_score2', 'grammar_total_score2', 'reading_score', 'reading_total_score', 'listening_score', 'listening_total_score'].map(k => Number(e['batch_' + k]) || 0);
+      // 점수가 하나도 없으면 안 본 시험. 만점보다 큰 점수는 잘못 적힌 것
+      if (/^20\d\d-\d\d-\d\d$/.test(date) && date <= today && [0, 2, 4, 6].some(a => v[a] > 0) && [0, 2, 4, 6].every(a => v[a] >= 0 && v[a] <= v[a + 1])) place.push({ s: found[i], date, v });
+    });
     j.toeflExamList.forEach(e => {
       const kind = e.exams_toefl_type === 'REAL' ? 'real' : 'mock', date = String(e.date || ''), x = { R: Number(e.reading), L: Number(e.listening), S: Number(e.speaking), W: Number(e.writing), mock: kind === 'mock' };
       if (!/^20\d\d-\d\d-\d\d$/.test(date) || date > today || dayMs(date) < now - (kind === 'mock' ? 60 : 180) * DAY || !['R', 'L', 'S', 'W'].every(k => x[k] > 0 && x[k] <= 30)) return;
       rows.push({ s: found[i], kind, date, v: usherBand_(x) });
     });
   });
-  let added = 0;
+  let added = 0, placed = 0;
   withLock_(() => {
     const s = sheet_(SH.score), had = new Set(scoreRows_(s, true).map(x => [x.key, x.kind, x.date].join('|')));
     const lines = rows.filter(x => { const k = [nameKey_(x.s.name), x.kind, x.date].join('|'); return !had.has(k) && had.add(k); }).map(x => [newId_(), new Date(), txt_(x.s.name), txt_(x.s.cls), SCORE_KIND[x.kind], txt_(x.date)].concat(x.v));
     if (lines.length) appendRows_(s, lines); added = lines.length;
+    // 배치고사: 같은 학생·날짜는 한 줄. 어셔에서 나중에 채우거나 고친 점수는 그 줄을 바꾼다
+    const b = sheet_(SH.place), old = {}, seen = new Set(), fresh = []; placeRows_(b).forEach(x => { old[x.key + '|' + x.date] = x; });
+    place.forEach(x => {
+      const k = nameKey_(x.s.name) + '|' + x.date, o = old[k], line = [new Date(), txt_(x.s.name), txt_(x.s.cls), txt_(x.date)].concat(x.v); if (seen.has(k)) return; seen.add(k);
+      if (!o) fresh.push(line); else if (o.v.join() !== x.v.join()) b.getRange(o.row, 1, 1, line.length).setValues([line]);
+    });
+    if (fresh.length) appendRows_(b, fresh); placed = fresh.length;
   });
-  return { added, students: found.length, fail, none: none.slice(0, 60), twins: twins.slice(0, 20) };
+  return { added, placed, students: found.length, fail, none: none.slice(0, 60), twins: twins.slice(0, 20) };
 }
 // ---------- 예상 점수 ----------
 // 예상은 반이 달라도 이름(띄어쓰기 빼고)으로 묶는다: 특강 차수나 반이 바뀌어도 자료가 이어지게.
 // shortcut: 이름이 같은 다른 학생은 한 사람으로 합쳐진다. 그런 학생이 생기면 이름 뒤에 숫자를 붙여 구분하게 한다
 function nameKey_(name) { return '|' + String(name == null ? '' : name).replace(/\s+/g, '').toLowerCase(); }
 const un_ = v => String(v).replace(/^'/, '');
+const ymd_ = v => (v instanceof Date ? new Date(v.getTime() + 324e5).toISOString().slice(0, 10) : un_(v));
+function placeRows_(sheet) {
+  const n = sheet.getLastRow() - 1;
+  return n < 1 ? [] : sheet.getRange(2, 1, n, PLACE_HEADERS.length).getValues().map((v, i) => ({ row: i + 2, name: un_(v[1]), cls: un_(v[2]), key: nameKey_(un_(v[1])), date: ymd_(v[3]), v: v.slice(4).map(x => Number(x) || 0) }));
+}
 // all이면 지운 표시로 남은 줄(점수 칸이 빈 줄)까지
 function scoreRows_(sheet, all) {
   const n = sheet.getLastRow() - 1, kinds = Object.keys(SCORE_KIND);
   return n < 1 ? [] : sheet.getRange(2, 1, n, SCORE_HEADERS.length).getValues().map((v, i) => ({ row: i + 2, id: String(v[0]), name: un_(v[2]), cls: un_(v[3]), key: nameKey_(un_(v[2])),
-    kind: kinds.find(k => SCORE_KIND[k] === v[4]) || '', date: v[5] instanceof Date ? new Date(v[5].getTime() + 324e5).toISOString().slice(0, 10) : un_(v[5]), R: Number(v[6]), L: Number(v[7]), W: Number(v[8]), S: Number(v[9]) })).filter(x => x.id && x.kind && (all || [x.R, x.L, x.W, x.S].every(s => s >= 1 && s <= 6)));  // 시트에서 잘못 고친 점수(글자 등)는 뺀다
+    kind: kinds.find(k => SCORE_KIND[k] === v[4]) || '', date: ymd_(v[5]), R: Number(v[6]), L: Number(v[7]), W: Number(v[8]), S: Number(v[9]) })).filter(x => x.id && x.kind && (all || [x.R, x.L, x.W, x.S].every(s => s >= 1 && s <= 6)));  // 시트에서 잘못 고친 점수(글자 등)는 뺀다
 }
 function fullRows_(sheet) {
   const n = sheet.getLastRow() - 1, g = v => Number(v) || null;
@@ -2770,6 +2812,8 @@ function sheet_(name) {
     sheet.appendRow(WB_HEADERS); sheet.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm');
   } else if (name === SH.score) {
     sheet.appendRow(SCORE_HEADERS); sheet.getRange('B:B').setNumberFormat('yyyy-mm-dd hh:mm');
+  } else if (name === SH.place) {
+    sheet.appendRow(PLACE_HEADERS); sheet.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm');
   } else if (name === SH.full) {
     sheet.appendRow(FULL_HEADERS); sheet.getRange('B:B').setNumberFormat('yyyy-mm-dd hh:mm');
   } else if (name === SH.auto) {
