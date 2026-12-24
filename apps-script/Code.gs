@@ -158,12 +158,13 @@ const API = {
   // ---------- 학생 ----------
   enter(r) {
     checkCode_(r.code);
-    const open = openNow_(r), all = allTests_(), tests = all.filter(t => !isTpo_(t.id)), lcs = allLc_(), wrs = allWr_(), sps = allSp_(), kept = id => open.full.has(Number(id)), has = (l, no) => l.some(t => String(t.id) === String(no));
-    // 풀 모의고사 번호: 리딩 두 모듈과 리스닝이 있는 것만. four는 라이팅·스피킹까지 있어서 네 과목을 볼 수 있는 번호
-    const fullTests = tests.filter(t => kept(t.id) && t.modules.length === 2 && has(lcs, 'new-' + t.id)).map(t => ({ no: t.id, minutes: t.modules.map(m => m.minutes), four: has(wrs, t.id) && has(sps, t.id) }));
-    return { fullTests, tests: tests.filter(t => rcOpen_(open, t.id) && !kept(t.id)).map(testSummary_), tpo: all.filter(t => isTpo_(t.id)).map(testSummary_), synAll: synAll_(tests.filter(t => !kept(t.id))), lcTests: lcs.filter(t => lcOpen_(open, t) && !lcKept_(open, t)).map(lcSummary_),
-      wrTests: wrs.filter(t => wrOpen_(open, t.id) && !kept(t.id)).map(wrSummary_), wrKeys: wrs.filter(t => wrKeyOpen_(open, t.id) && !kept(t.id)).map(wrSummary_),
-      vocSets: allVoc_().filter(v => vocOpen_(open, v.id)).map(vocSummary_), spTests: sps.filter(t => spOpen_(open, t.id) && !kept(t.id)).map(spSummary_), pa: !!paConf_(), grade: !!claudeKey_() };
+    const open = openNow_(r), all = allTests_(), tests = all.filter(t => !isTpo_(t.id)), lcs = allLc_(), wrs = allWr_(), sps = allSp_(), kept = (k, id) => open.full[k].includes(Number(id)), has = (l, no) => l.some(t => String(t.id) === String(no));
+    // 풀 모의고사: 과목마다 적은 번호를 순서대로 하나씩 묶는다. 리딩 두 모듈과 리스닝이 있는 것만. nos는 [리딩, 리스닝], 라이팅·스피킹까지 있으면 네 과목 번호
+    const lists = FULL_KEYS.map(k => open.full[k]), fullTests = lists[0].map((r, i) => { const t = tests.find(x => Number(x.id) === r), [, l, w, s] = lists.map(x => x[i]);
+      return t && t.modules.length === 2 && has(lcs, 'new-' + l) && { nos: has(wrs, w) && has(sps, s) ? [r, l, w, s] : [r, l], minutes: t.modules.map(m => m.minutes) }; }).filter(Boolean);
+    return { fullTests, tests: tests.filter(t => rcOpen_(open, t.id) && !kept('rc', t.id)).map(testSummary_), tpo: all.filter(t => isTpo_(t.id)).map(testSummary_), synAll: synAll_(tests.filter(t => !kept('rc', t.id))), lcTests: lcs.filter(t => lcOpen_(open, t) && !lcKept_(open, t)).map(lcSummary_),
+      wrTests: wrs.filter(t => wrOpen_(open, t.id) && !kept('wr', t.id)).map(wrSummary_), wrKeys: wrs.filter(t => wrKeyOpen_(open, t.id) && !kept('wr', t.id)).map(wrSummary_),
+      vocSets: allVoc_().filter(v => vocOpen_(open, v.id)).map(vocSummary_), spTests: sps.filter(t => spOpen_(open, t.id) && !kept('sp', t.id)).map(spSummary_), pa: !!paConf_(), grade: !!claudeKey_() };
   },
   getTest(r) {
     checkCode_(r.code);
@@ -181,7 +182,7 @@ const API = {
     const rec = {
       id: newId_(), name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: t.id, module: mi, secs, limit: Math.max(0, Number(r.limit) || 0),
       finishedAt: Date.now(), used: (r.used || []).map(Number),
-      score: g.score, total: g.total, parts: g.parts, rows: g.rows, full: fullTag_(r.full, t.id, mi !== null && !secs)
+      score: g.score, total: g.total, parts: g.parts, rows: g.rows, full: fullTag_(r.full, 0, t.id, mi !== null && !secs)
     };
     // 닫힌 회차도 기록은 남기지만 정답은 돌려주지 않는다 (나중에 열릴 회차의 정답이 새지 않게)
     return saveResult_(rec, r.attempt, rcOpen_(openNow_(r), t.id));
@@ -265,7 +266,7 @@ const API = {
     const rec = {
       id: newId_(), name: clip_(r.name, 60),
       period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, lc: { id: t.id, title: t.title }, secs, module: mi, limit: 0,
-      finishedAt: Date.now(), used: (r.used || []).map(Number), score: g.score, total: g.total, parts: g.parts, rows: g.rows, full: fullTag_(r.full, t.id.replace(/^new-/, ''), mi === null && !secs)
+      finishedAt: Date.now(), used: (r.used || []).map(Number), score: g.score, total: g.total, parts: g.parts, rows: g.rows, full: fullTag_(r.full, 1, t.id.replace(/^new-/, ''), mi === null && !secs)
     };
     return saveResult_(rec, r.attempt, lcOpen_(openNow_(r), t));
   },
@@ -282,7 +283,7 @@ const API = {
   getWrKey(r) {
     checkCode_(r.code);
     const t = loadWr_(r.id), open = openNow_(r);
-    if (!t || !wrKeyOpen_(open, t.id) || open.full.has(Number(t.id))) throw new Error('이 회차 해설지는 아직 열리지 않았어요.');  // 모의고사용 번호는 시험 전에 답이 보이지 않게
+    if (!t || !wrKeyOpen_(open, t.id) || open.full.wr.includes(Number(t.id))) throw new Error('이 회차 해설지는 아직 열리지 않았어요.');  // 모의고사용 번호는 시험 전에 답이 보이지 않게
     return { key: wrKey_(t) };
   },
   // 재배열만 채점한다. secs가 ['build']면 재배열만 푼 기록 (이메일·토론 글 없음). 이메일·토론 글은 기록에 남기고, 그 회차 해설지가 열려 있으면 정답·모범 답안·해설을 함께 돌려준다 (정답 공개 설정과 따로)
@@ -295,7 +296,7 @@ const API = {
     const essays = only ? {} : { email: String(a.email || '').slice(0, 8000), disc: String(a.disc || '').slice(0, 8000) };
     const rec = {
       id: newId_(), name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, wr: { id: t.id, title: wrTitle_(t.id) }, secs: only ? ['build'] : null, module: null, limit: 0,
-      finishedAt: Date.now(), used: (r.used || []).map(Number), score, total: rows.length, parts: { build: [score, rows.length] }, rows, essays, full: fullTag_(r.full, t.id, !only, 'f')
+      finishedAt: Date.now(), used: (r.used || []).map(Number), score, total: rows.length, parts: { build: [score, rows.length] }, rows, essays, full: fullTag_(r.full, 2, t.id, !only)
     };
     const open = openNow_(r), out = saveResult_(rec, r.attempt, wrOpen_(open, t.id), wrKeyOpen_(open, t.id));
     if (!out.result.hidden) out.content = wrContent_(t, out.showAnswers, essays);
@@ -364,7 +365,7 @@ const API = {
     const id = newId_(), file = spRecFolder_().createFile(id + '.json', JSON.stringify({ id, clips: recs, diag }), 'application/json');
     const score = rows.filter(x => x.ok).length;
     const rec = {
-      id, name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, sp: { id: t.id, title: spTitle_(t.id), file: file.getId() }, secs: sec ? [sec] : null, module: null, limit: 0, full: fullTag_(r.full, t.id, !sec, 'f'),
+      id, name: clip_(r.name, 60), period: clip_(r.period, 40), cls: clip_(r.cls, 60), testId: null, sp: { id: t.id, title: spTitle_(t.id), file: file.getId() }, secs: sec ? [sec] : null, module: null, limit: 0, full: fullTag_(r.full, 3, t.id, !sec),
       finishedAt: Date.now(), used: (r.used || []).map(Number), score, total: rows.length, parts: partsOf_(rows, null), rows
     };
     const open = openNow_(r), out = saveResult_(rec, r.attempt, spOpen_(open, t.id));
@@ -1023,7 +1024,7 @@ const API = {
   gradeFull(r) {
     checkPw_(r.pw);
     const name = clip_(String(r.name || '').trim(), 60), id = String(r.id || ''), v = ['E', 'D', 'I', 'N'].map(k => (r[k] ? Number(r[k]) : ''));
-    if (!name || !/^f\d+-[a-z0-9]{8,24}$/.test(id)) throw new Error('시험을 찾을 수 없어요. 새로고침해 주세요.');
+    if (!name || !FULL_ID.test(id) || id[0] !== 'f') throw new Error('시험을 찾을 수 없어요. 새로고침해 주세요.');
     if (!v.every(x => x === '' || (x >= 1 && x <= 6 && x * 2 % 1 === 0))) throw new Error('점수는 1.0~6.0에서 골라 주세요.');
     return withLock_(() => {
       const sheet = sheet_(SH.full), old = fullRows_(sheet).find(x => x.id === id && x.key === nameKey_(name)), line = [id, new Date(), txt_(name), txt_(clip_(r.cls, 60))].concat(v);
@@ -1164,9 +1165,9 @@ function checkCode_(code) {
 function openNow_(r) {
   const rows = sheet_(SH.settings).getDataRange().getValues();
   const get = key => { for (const row of rows) if (String(row[0]) === key) return String(row[1] == null ? '' : row[1]).replace(/^'/, '').trim(); return ''; };
-  const open = { rc: parseOpen_(get('열린회차')), lcNew: parseOpen_(get('리스닝새열린회차')), lcTpo: parseOpen_(get('리스닝TPO열린회차')), wr: parseOpen_(get('라이팅열린회차')), voc: parseOpen_(get('단어열린세트')), wrKey: parseOpen_(get('라이팅해설공개')), sp: parseOpen_(get('스피킹열린회차')), full: parseOpen_(get('풀모의고사번호')) || new Set(), showAnswers: get('정답공개') !== 'N' };
-  // 풀 모의고사 번호는 네 과목을 모두 연다 (시험을 받고, 내고, 기록을 볼 수 있게). 평소 목록·모아 풀기·유형 연습에는 넣지 않는다 (open.full을 보고 뺀다)
-  if (open.full.size) ['rc', 'lcNew', 'wr', 'sp'].forEach(k => { if (k !== 'rc' || open.rc) open[k] = new Set([...(open[k] || []), ...open.full]); });
+  const open = { rc: parseOpen_(get('열린회차')), lcNew: parseOpen_(get('리스닝새열린회차')), lcTpo: parseOpen_(get('리스닝TPO열린회차')), wr: parseOpen_(get('라이팅열린회차')), voc: parseOpen_(get('단어열린세트')), wrKey: parseOpen_(get('라이팅해설공개')), sp: parseOpen_(get('스피킹열린회차')), full: fullOpen_(get('풀모의고사번호')), showAnswers: get('정답공개') !== 'N' };
+  // 풀 모의고사 번호는 그 과목에서 연다 (시험을 받고, 내고, 기록을 볼 수 있게). 평소 목록·모아 풀기·유형 연습에는 넣지 않는다 (open.full을 보고 뺀다)
+  FULL_KEYS.forEach(k => { if (open.full[k].length && (k !== 'rc' || open.rc)) open[k] = new Set([...(open[k] || []), ...open.full[k]]); });
   if (!r) return open;
   const name = norm_(r.name), cls = norm_(r.cls);
   extraOpen_(get('개별열린회차')).filter(x => (!x.cls || norm_(x.cls) === cls) && (!x.name || norm_(x.name) === name)).forEach(x => {
@@ -1184,14 +1185,13 @@ function extraOpen_(v) {
   return (Array.isArray(v) ? v : []).slice(0, 300).map(x => ({ cls: str(x && x.cls, 60), name: str(x && x.name, 60), open: str(x && x.open, 200), lcNew: str(x && x.lcNew, 200), lcTpo: str(x && x.lcTpo, 200), wr: str(x && x.wr, 200), voc: str(x && x.voc, 200), sp: str(x && x.sp, 200) }))
     .filter(x => (x.cls || x.name) && (x.open || x.lcNew || x.lcTpo || x.wr || x.voc || x.sp));
 }
-function parseOpen_(s) {
-  if (!s) return null;
-  const set = new Set();
-  s.split(/[,\s]+/).filter(Boolean).forEach(p => {
-    const m = p.match(/^(\d+)\s*[-~]\s*(\d+)$/);
-    if (m) { for (let i = +m[1]; i <= +m[2]; i++) set.add(i); } else if (/^\d+$/.test(p)) set.add(+p);
-  });
-  return set;
+// 풀 모의고사 번호 '리딩/리스닝/라이팅/스피킹' (예: '54-56/40-42/48-50/39-41')
+const FULL_KEYS = ['rc', 'lcNew', 'wr', 'sp'];
+function fullOpen_(s) { const p = s.split('/'); return Object.fromEntries(FULL_KEYS.map((k, i) => [k, openNums_(p[i] || '')])); }
+function parseOpen_(s) { return s ? new Set(openNums_(s)) : null; }
+// '1-3, 7' → [1, 2, 3, 7] (적은 순서대로, '1 - 3'처럼 띄어 적어도)
+function openNums_(s) {
+  return s.replace(/\s*[-~–]\s*/g, '-').split(/[,\s]+/).flatMap(p => { const m = p.match(/^(\d+)-(\d+)$/); return m ? Array.from({ length: Math.max(0, m[2] - m[1] + 1) }, (_, i) => +m[1] + i) : /^\d+$/.test(p) ? [+p] : []; });
 }
 const rcOpen_ = (open, id) => isTpo_(id) || !open.rc || open.rc.has(Number(id));
 // 리스닝은 열린 회차 칸이 비어 있으면 아무 회차도 열리지 않는다 (리딩은 비어 있으면 전부 열림)
@@ -1202,7 +1202,7 @@ const vocOpen_ = (open, id) => !!open.voc && open.voc.has(Number(id));
 // 라이팅 해설지(정답·모범 답안·해설)는 「라이팅 해설지 공개 회차」에 적은 회차만, 스피킹은 「스피킹 열린 회차」에 적은 회차만
 const wrKeyOpen_ = (open, id) => !!open.wrKey && open.wrKey.has(Number(id));
 const spOpen_ = (open, id) => !!open.sp && open.sp.has(Number(id));
-const lcKept_ = (open, t) => t.set === 'new' && open.full.has(Number(t.no));  // 풀 모의고사용으로 빼 둔 리스닝 회차
+const lcKept_ = (open, t) => t.set === 'new' && open.full.lcNew.includes(Number(t.no));  // 풀 모의고사용으로 빼 둔 리스닝 회차
 const lcOpen_ = (open, t) => { const s = t.set === 'new' ? open.lcNew : open.lcTpo; return !!s && s.has(Number(t.no)); };
 // from~to 회차 중 열린 회차의 빈칸 지문: [{ t, mi, start, text }]
 // 모아 풀기 지문: from~to 회차 중 열린 회차에서 sec 섹션 지문만 (정답 포함, 서버 안에서만 쓴다)
@@ -1212,7 +1212,7 @@ function pracSets_(from, to, open, sec, all, keys) {
   from = Number(from); to = Number(to);
   all = !!all && sec === 'syn';
   if (!all && !(from >= 1 && to >= from)) throw new Error('회차 범위를 다시 골라 주세요.');
-  const out = [], tests = allTests_().filter(t => (keys || !open.full.has(Number(t.id))) && (all ? !isTpo_(t.id) : rcOpen_(open, t.id) && t.id >= from && t.id <= to));
+  const out = [], tests = allTests_().filter(t => (keys || !open.full.rc.includes(Number(t.id))) && (all ? !isTpo_(t.id) : rcOpen_(open, t.id) && t.id >= from && t.id <= to));
   if (!tests.length) throw new Error(all ? '아직 올린 회차가 없어요.' : '그 범위에는 열려 있는 회차가 없어요.');
   tests.forEach(t => t.modules.forEach((m, mi) => m.sets.forEach(s => {
     if (sec === 'syn') { const qs = s.type === 'read' ? s.questions.filter(q => isSyn_(q) && (!keys || keys.has(t.id + '-' + mi + '-' + q.n))) : []; if (qs.length) out.push(Object.assign({ t: t.id, mi }, s, { questions: qs })); }
@@ -1231,7 +1231,7 @@ function rqSets_(r, open, qt, keys) {
   let pick = cand;
   if (!keys) {
     const last = lastAns_(r, rcPick_, rcKeyOf_);
-    pick = mix_(cand.filter(c => last[c.k] && !last[c.k].ok)).concat(mix_(cand.filter(c => !last[c.k] && !open.full.has(Number(c.t))))).slice(0, RQ_PRAC_MAX);
+    pick = mix_(cand.filter(c => last[c.k] && !last[c.k].ok)).concat(mix_(cand.filter(c => !last[c.k] && !open.full.rc.includes(Number(c.t))))).slice(0, RQ_PRAC_MAX);
   }
   if (!pick.length) throw new Error(keys ? '채점할 문항이 없어요. 회차가 닫혔을 수 있어요.' : '지금 열린 회차에 풀 ' + RQ_NAME[qt] + ' 문제가 없어요. 이 유형은 모두 맞혔어요.');
   // 고른 문항을 지문마다 모은다 (회차·모듈·지문 순서)
@@ -1721,7 +1721,7 @@ const bsTitle_ = bs => '유형 연습 · ' + BS_NAME[bs];
 function bsItems_(r, open, bs) {
   const last = lastAns_(r, info => info.wr, wrKeyOf_);
   const wrong = mix_(wrItems_(Object.keys(last).filter(k => !last[k].ok), open).filter(x => bsType_(x.b) === bs));
-  const fresh = wrong.length >= BS_PRAC_MAX ? [] : mix_(allWr_().filter(t => wrOpen_(open, t.id) && !open.full.has(Number(t.id)))
+  const fresh = wrong.length >= BS_PRAC_MAX ? [] : mix_(allWr_().filter(t => wrOpen_(open, t.id) && !open.full.wr.includes(Number(t.id)))
     .flatMap(t => t.build.filter(b => !((t.id + '-' + b.n) in last) && bsType_(b) === bs).map(b => ({ k: t.id + '-' + b.n, t: t.id, n: b.n, b, w: t }))));
   return wrong.concat(fresh).slice(0, BS_PRAC_MAX);
 }
@@ -2176,8 +2176,9 @@ function sameAttempt_(prev, rec) {
   return prev;
 }
 // 결과 시트에 한 줄 쓴다. 부르는 쪽(saveResult_)이 잠근 상태에서 부른다.
-// 풀 모의고사로 푼 부분인지: 학생 화면이 보낸 ID('f번호-…' 네 과목, 'h번호-…' 리딩·리스닝)의 번호가 이 회차이고 그 과목을 통째로 풀었을 때만. 라이팅·스피킹은 네 과목 시험('f')에만 있다
-function fullTag_(v, no, whole, kinds = 'fh') { const m = /^([fh])(\d+)-[a-z0-9]{8,24}$/.exec(String(v || '')); return whole && m && kinds.includes(m[1]) && m[2] === String(no) ? m[0] : ''; }
+// 풀 모의고사로 푼 부분인지: 학생 화면이 보낸 ID(predict.js의 fullNos)에서 이 과목(i: 리딩 0, 리스닝 1, 라이팅 2, 스피킹 3) 번호가 이 회차이고 그 과목을 통째로 풀었을 때만
+const FULL_ID = /^(f\d+(_\d+){3}|h\d+_\d+)-[a-z0-9]{8,24}$/;
+function fullTag_(v, i, no, whole) { const id = String(v || ''); return whole && FULL_ID.test(id) && fullNos(id)[i] === String(no) ? id : ''; }
 // 결과 시트의 14~17번째 칸 (기록 ID, 기간, 반, 풀 모의고사). 17번째는 나중에 생겨서 시트에 아직 없을 수도 있다
 function tail_(sheet, n) { return sheet.getRange(2, 14, n, Math.min(4, sheet.getMaxColumns() - 13)).getValues(); }
 function appendResult_(rec) {
@@ -2584,7 +2585,7 @@ function draftOpen_(s, open) {
   if (s.kind === 'lc') return t.mix ? (m.items || []).every(it => lcIdOpen_(open, it.t)) : lcIdOpen_(open, t.id);
   // 모아 풀기는 지문마다 회차가 있다 (동의어 단어 목록은 닫힌 회차까지 모두 열려 있다)
   // 모의고사용으로 뺀 번호가 든 범위 연습은 낼 수 없으니 열지도 않는다 (유형 연습은 받은 문항으로 채점해서 된다)
-  if (s.kind === 'words') return (m.sets || []).every(x => x.type === 'syn' || (rcOpen_(open, x.t) && (!!rqOf_(s.sec) || !open.full.has(Number(x.t)))));
+  if (s.kind === 'words') return (m.sets || []).every(x => x.type === 'syn' || (rcOpen_(open, x.t) && (!!rqOf_(s.sec) || !open.full.rc.includes(Number(x.t)))));
   return rcOpen_(open, t.id);
 }
 
@@ -2885,17 +2886,17 @@ function taskScore(s, a, b, x) {
 }
 // 평소에 통째로 푼 라이팅·스피킹 한 회차(at에 냄)의 점수. 그때까지 푼 다른 과목과 학원 점수도 함께 본다
 function essayScore(s, a, b, at, runs, scores = []) { const ms = predMods(runs, Date.now(), Infinity); return taskScore(s, a, b, withBuild(seen(ms, [], scores, at).x, ms, at)); }
-// 풀 모의고사 번호와 부분 수: 'f번호-…'는 네 과목(다섯 부분), 'h번호-…'는 리딩·리스닝만(세 부분)
-const fullNo = id => id.slice(1).split('-')[0], fullLen = id => (id[0] === 'h' ? 3 : 5);
+// 풀 모의고사 ID에는 과목마다 푸는 회차가 들어 있다: 'f리딩_리스닝_라이팅_스피킹-…'은 네 과목(다섯 부분), 'h리딩_리스닝-…'은 두 과목(세 부분). 이름은 리딩 번호로 부른다
+const fullNos = id => id.slice(1).split('-')[0].split('_'), fullNo = id => fullNos(id)[0], fullLen = id => (id[0] === 'h' ? 3 : 5);
 // 그 시험의 채점: 선생님이 적은 것이 먼저, 빈 칸은 AI 채점(wr·sp: 그 시험에서 낸 기록의 { a, b })
 const gradesFor = (g, wr, sp) => ({ E: (g && g.E) || (wr && wr.a), D: (g && g.D) || (wr && wr.b), I: (g && g.I) || (sp && sp.a), N: (g && g.N) || (sp && sp.b) });
 // 풀 모의고사 하나의 6.0 만점 점수 { R, L, S, W, T }: 채점이 안 된 과목과 총점은 null. 리딩·리스닝이 다 없으면 null
 // runs: 그 학생 기록 전부 (full: 풀 모의고사 ID), g: 채점 { E 이메일, D 토론, I 인터뷰, N 따라 말하기 }. 전에 풀어 본 회차여도 이 시험에서 낸 답으로 센다
 function fullScore(id, runs, scores = [], g = {}) {
-  const no = fullNo(id), key = r => (r.lc ? r.lc.id : r.wr ? 'W' + r.wr.id : r.testId), own = runs.filter(r => r.full === id), mine = new Set(own.map(key));
-  const all = [...own, ...runs.filter(r => r.full !== id && !mine.has(key(r)))], ms = predMods(all, Date.now(), Infinity, id), sets = setScores(all, scores, id), R = sets['R' + no], L = sets['Lnew-' + no];
+  const [r, l, w] = fullNos(id), key = r => (r.lc ? r.lc.id : r.wr ? 'W' + r.wr.id : r.testId), own = runs.filter(r => r.full === id), mine = new Set(own.map(key));
+  const all = [...own, ...runs.filter(r => r.full !== id && !mine.has(key(r)))], ms = predMods(all, Date.now(), Infinity, id), sets = setScores(all, scores, id), R = sets['R' + r], L = sets['Lnew-' + l];
   if (!R || !L) return null;
-  const { x, at } = seen(ms, ms.filter(m => ['R' + no, 'Lnew-' + no, 'W' + no].includes(m.set)), scores); withBuild(x, ms, at);
+  const { x, at } = seen(ms, ms.filter(m => ['R' + r, 'Lnew-' + l, 'W' + w].includes(m.set)), scores); withBuild(x, ms, at);
   const out = { R: R.score, L: L.score, S: taskScore('S', g.I, g.N, x), W: taskScore('W', g.E, g.D, x) };
   return Object.assign(out, { T: out.S && out.W ? total4(out) : null });
 }
