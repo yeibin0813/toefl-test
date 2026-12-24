@@ -1066,7 +1066,7 @@ const API = {
     const p = PropertiesService.getScriptProperties(), id = String(p.getProperty('USHER_ID') || '').trim(), pass = String(p.getProperty('USHER_PW') || ''), c = CacheService.getScriptCache();
     if (!id || !pass) return { usher: { on: false } };
     let last = null; try { last = JSON.parse(p.getProperty('USHER_LAST')); } catch (e) {}
-    if ((!r.now && last && Date.now() - last.at < 20 * 36e5) || c.get('usher')) return { usher: Object.assign({ on: true }, last) };
+    if ((!r.now && last && Date.now() - last.at < 20 * 36e5) || c.get('usher')) return { usher: Object.assign({ on: true, busy: !!c.get('usher') }, last) };
     c.put('usher', '1', 300);  // 탭 두 개에서 함께 부르지 않게
     let out; try { out = usherScores_(id, pass); } catch (e) { out = { err: e.message }; }
     out.at = Date.now(); p.setProperty('USHER_LAST', JSON.stringify(out)); c.remove('usher');
@@ -1076,6 +1076,8 @@ const API = {
   setUsher(r) {
     checkPw_(r.pw);
     const p = PropertiesService.getScriptProperties(), id = String(r.id || '').trim(), pass = String(r.pass || '');
+    // 가져오던 것이 끝나면서 옛 아이디의 결과를 남기지 않게
+    if (CacheService.getScriptCache().get('usher')) throw new Error('지금 점수를 가져오는 중이에요. 1분쯤 뒤에 다시 눌러 주세요.');
     if (r.off) { p.deleteProperty('USHER_ID'); p.deleteProperty('USHER_PW'); }
     else {
       if (!id || !pass) throw new Error('어셔 아이디와 비밀번호를 모두 적어 주세요.');
@@ -2613,20 +2615,27 @@ function usherBand_(x) {  // x: { R, L, S, W, mock }
   const five = x.mock || ['R', 'L', 'S', 'W'].every(k => USHER_GRID.includes(x[k]));
   return ['R', 'L', 'W', 'S'].map(k => (five ? Math.min(6, Math.max(1, Math.floor(x[k] / 5 * 2 + .5) / 2)) : 1 + .5 * USHER_CUT[k].filter(v => x[k] >= v).length));
 }
+// 어셔는 주소를 알려 주는 서버 두 대 중 한 대가 꺼져 있어 가끔 주소를 못 찾는다(2026-12-24 확인). 그때는 요청이 가지 않은 것이라 다시 해도 된다
+function usherTry_(f) {
+  for (let n = 1; ; n++) try { return f(); } catch (e) {
+    if (/DNS/.test(e.message) && n < 6) { Utilities.sleep(1000); continue; }
+    console.error(e.message); throw new Error('어셔에 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.');
+  }
+}
 // 어셔에 로그인하고 { post(주소, [보낼 값, …]) }를 돌려준다. 한꺼번에 세 건씩만
 function usherLogin_(id, pass) {
   const cookie = r => { const v = r.getAllHeaders()['Set-Cookie'], m = /JSESSIONID=[^;]+/.exec([].concat(v || []).join('; ')); return m && m[0]; };
-  const first = cookie(UrlFetchApp.fetch(USHER + '/login.do', { muteHttpExceptions: true, followRedirects: false }));
-  const res = UrlFetchApp.fetch(USHER + '/loginCheck.do', { method: 'post', payload: { username: id, password: pass, token: '' }, headers: Object.assign({ 'X-Requested-With': 'XMLHttpRequest' }, first ? { Cookie: first } : {}), muteHttpExceptions: true, followRedirects: false });
+  const first = cookie(usherTry_(() => UrlFetchApp.fetch(USHER + '/login.do', { muteHttpExceptions: true, followRedirects: false })));
+  const res = usherTry_(() => UrlFetchApp.fetch(USHER + '/loginCheck.do', { method: 'post', payload: { username: id, password: pass, token: '' }, headers: Object.assign({ 'X-Requested-With': 'XMLHttpRequest' }, first ? { Cookie: first } : {}), muteHttpExceptions: true, followRedirects: false }));
   let j = null; try { j = JSON.parse(res.getContentText()); } catch (e) {}
-  if (!j) throw new Error('어셔에 연결하지 못했어요.');
+  if (!j) throw new Error('어셔에 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.');
   if (j.login_yn !== 'Y') throw new Error('어셔 로그인이 안 돼요. 아이디와 비밀번호를 확인해 주세요.');
   const jar = cookie(res) || first;
   return (path, list) => {
     const out = [];
     for (let i = 0; i < list.length; i += 3) {
       if (i) Utilities.sleep(200);
-      UrlFetchApp.fetchAll(list.slice(i, i + 3).map(d => ({ url: USHER + path, method: 'post', payload: d, headers: { Cookie: jar, 'X-Requested-With': 'XMLHttpRequest' }, muteHttpExceptions: true, followRedirects: false })))
+      usherTry_(() => UrlFetchApp.fetchAll(list.slice(i, i + 3).map(d => ({ url: USHER + path, method: 'post', payload: d, headers: { Cookie: jar, 'X-Requested-With': 'XMLHttpRequest' }, muteHttpExceptions: true, followRedirects: false }))))
         .forEach(r => { let v = null; try { v = r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : null; } catch (e) {} out.push(v); });
     }
     return out;
