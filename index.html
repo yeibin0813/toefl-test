@@ -15,7 +15,7 @@
 <script src="https://yeibin0813.github.io/dictation/classes.js"></script>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=37"></script>
+<script src="review.js?v=38"></script>
 <script src="listening.js?v=5"></script>
 <script src="wrong.js?v=35"></script>
 <script src="writing.js?v=6"></script>
@@ -68,11 +68,10 @@ if (S.exam && S.exam.done) { S.screen = 'result'; S.result = { pending: S.exam, 
 else if (S.exam && (S.exam.limit != null || S.exam.kind === 'lc' || S.exam.kind === 'wr')) S.screen = 'exam'; else if (S.exam) { S.exam = null; lsSet(':exam', null); }
 // 새로 들어올 때는 이번 달 기간부터 (지난달에 저장된 기간으로 기록이 쌓이지 않게). 이어 푸는 시험·다시 보내는 답안은 저장된 기간 그대로.
 if (S.screen === 'home') S.period = '';
-const limitOf = (id, mi, m) => (LIM[id + '-' + mi] != null ? LIM[id + '-' + mi] : m.minutes);
+const limitOf = (id, mi, m) => (LIM[id + '-' + mi] != null ? LIM[id + '-' + mi] : pracMin(m, mi));
 
 const fmtTime = s => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 const fmtDate = ms => { const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const fmtMin = m => (m % 1 ? `${Math.floor(m)}분 ${Math.round((m % 1) * 60)}초` : `${m}분`);
 const modName = mi => (mi === 0 || mi === 1 ? `Module ${mi + 1}` : mi === 'w' ? '빈칸' : '전체');
 // 리스닝에서 모듈이 없으면 Module 1 + 2 이어 풀기다
 const lcModName = mi => (mi == null ? 'Module 1 + 2' : modName(mi));
@@ -372,7 +371,7 @@ function viewHome() {
   }
   const all = mineList(), best = id => bestText(all && all.filter(a => a.testId === id && !a.practice && !a.lc), a => modName(a.mod));
   const cards = S.tests.map(t => `<article class="tcard"><h3>TEST ${t.id}</h3>
-    <dl>${t.modules.map(m => `<dt>${esc(m.name)}</dt><dd>${fmtMin(m.minutes)} · 단어 ${m.words} · 리딩 ${m.read}</dd>`).join('')}</dl>
+    <dl>${t.modules.map((m, mi) => `<dt>${esc(m.name)}</dt><dd>${fmtMin(pracMin(m, mi))} · 단어 ${m.words} · 리딩 ${m.read}</dd>`).join('')}</dl>
     <div class="best">${predTag('R' + t.id, best(t.id))}</div>
     <button class="btn primary" data-act="start" data-id="${t.id}"${S.busy ? ' disabled' : ''}>${S.busy === 'start' + t.id ? '불러오는 중…' : `TEST ${t.id} 선택`}</button></article>`).join('');
   const tab = ['rc', 'lc', 'wr', 'sp', 'voc', 'full'].includes(S.tab) ? S.tab : 'rc', lcTab = tab === 'lc';
@@ -467,7 +466,7 @@ function viewPick() {
     const read = m.sets.filter(s => s.type === 'read').reduce((n, s) => n + s.questions.length, 0);
     const all = mineList(), done = all && all.filter(a => a.testId === t.id && !a.practice && !a.lc && a.mod === mi);
     return `<article class="tcard"><h3>${esc(m.name)}</h3>
-      <dl><dt>문제</dt><dd>단어 ${words} · 리딩 ${read} · 총 ${words + read}문제</dd><dt>기본 시간</dt><dd>${fmtMin(m.minutes)}</dd></dl>
+      <dl><dt>문제</dt><dd>단어 ${words} · 리딩 ${read} · 총 ${words + read}문제</dd><dt>기본 시간</dt><dd>${fmtMin(pracMin(m, mi))}</dd></dl>
       <label class="field">제한 시간 (분)<span class="inline"><input type="number" class="lim" id="lim${mi}" data-mi="${mi}" min="0" max="120" step="0.5" value="${limitOf(t.id, mi, m)}" aria-label="${esc(m.name)} 제한 시간(분)"><span class="note">0이면 제한 없이 풀어요</span></span></label>
       <div class="best">${bestText(done, () => '')}</div>
       <button class="btn primary" data-act="startMod" data-mi="${mi}">${esc(m.name)} 시작</button></article>`;

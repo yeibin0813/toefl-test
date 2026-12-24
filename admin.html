@@ -13,7 +13,7 @@
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=37"></script>
+<script src="review.js?v=38"></script>
 <script src="vocxlsx.js"></script>
 <script src="predict.js?v=4"></script>
 <script>
@@ -598,7 +598,7 @@ function viewTests() {
       <input type="file" id="file" accept=".json,application/json" onchange="pickFile(this)">${S.file ? `<span class="hint">고른 파일: <b>${esc(S.file.name)}</b></span>` : ''}
       <div><button class="btn primary" data-act="upload"${S.busy.upload ? ' disabled' : ''}>${S.busy.upload ? '올리는 중…' : '올리기'}</button></div></div>
     <div class="tablebox">${!list ? `<div class="empty">${S.busy.tests ? '불러오는 중…' : '목록을 불러오지 못했어요.'}</div>` : list.length ? `<table><thead><tr><th>회차</th><th>Module 1</th><th>Module 2</th><th>해설</th><th>열림</th><th></th></tr></thead><tbody>
-      ${list.map(t => `<tr><td class="num"><b>TEST ${t.id}</b></td>${t.modules.map(m => `<td>${m.minutes}분 · 단어 ${m.words} · 리딩 ${m.read}</td>`).join('')}<td class="num">${t.x ? t.x + '개' : '<span class="note">없음</span>'}</td><td>${openMark(t.id)}</td>
+      ${list.map(t => `<tr><td class="num"><b>TEST ${t.id}</b></td>${t.modules.map((m, mi) => `<td>${fmtMin(kept(t.id) ? m.minutes : pracMin(m, mi))} · 단어 ${m.words} · 리딩 ${m.read}</td>`).join('')}<td class="num">${t.x ? t.x + '개' : '<span class="note">없음</span>'}</td><td>${openMark(t.id)}</td>
         <td><button class="btn small danger" data-act="delTestAsk" data-id="${t.id}">삭제</button></td></tr>`).join('')}
       </tbody></table>` : `<div class="empty">아직 올라온 회차가 없어요. 위에서 tests.json을 올려 주세요.</div>`}</div>
     ${S.tpo && S.tpo.words + S.tpo.daily + S.tpo.academic ? `<p class="hint">TPO 연습 (모아 풀기 전용, 늘 열림): 빈칸 ${S.tpo.words} · Daily Life ${S.tpo.daily} · Academic ${S.tpo.academic}지문. 같은 「회차 올리기」로 tpo_tests.json을 올리면 바뀌어요.</p>` : ''}

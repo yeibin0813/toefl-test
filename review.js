@@ -7,6 +7,9 @@ let RV_MINE = '내 답';
 const RV_OPEN = new Set();
 document.addEventListener('toggle', ev => { const d = ev.target; if (d.dataset && d.dataset.sk) RV_OPEN[d.open ? 'add' : 'delete'](d.dataset.sk); }, true);
 
+const fmtMin = m => (m % 1 ? `${Math.floor(m)}분 ${Math.round((m % 1) * 60)}초` : `${m}분`);
+// 리딩을 연습할 때의 기본 시간: Module 1은 교재 시간(18분, 20분 30초)과 상관없이 18분 30초 (선생님, 2026-12-24). 20문제뿐인 짧은 회차(교재 11분 30초)는 그대로. 풀 모의고사는 이것을 쓰지 않는다
+const pracMin = (m, mi) => (mi === 0 && m.minutes >= 18 ? 18.5 : m.minutes);
 // 리딩 섹션 이름 (서버 RC_SEC_NAME과 같다). 섹션만 골라 푼 예전 기록의 이름에 쓴다
 const RC_SEC = { words: 'Complete the Words', daily: 'Daily Life', academic: 'Academic Passage' };
 const rcSecNames = secs => (secs || []).map(s => RC_SEC[s] || s).join(' · ');
