@@ -7,7 +7,7 @@
 <title>NEW TOEFL 모의고사</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
-<link rel="stylesheet" href="style.css?v=39">
+<link rel="stylesheet" href="style.css?v=40">
 </head>
 <body>
 <div id="app"></div>
@@ -15,14 +15,14 @@
 <script src="https://yeibin0813.github.io/dictation/classes.js"></script>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=39"></script>
+<script src="review.js?v=40"></script>
 <script src="listening.js?v=6"></script>
 <script src="wrong.js?v=35"></script>
 <script src="writing.js?v=6"></script>
 <script src="voc.js?v=3"></script>
 <script src="speaking.js?v=31"></script>
 <script src="draft.js?v=2"></script>
-<script src="full.js?v=3"></script>
+<script src="full.js?v=4"></script>
 <script src="note.js?v=11"></script>
 <script>
 const LS = 'toefl-rq2';
@@ -149,14 +149,17 @@ async function gradeRec(id, sp) {
   if (GR.busy.has(id)) return;
   const who = me(), same = () => (S.entered || S.screen !== 'home') && who.name === me().name && who.cls === me().cls;
   GR.busy.add(id); delete GR.err[id]; gradeDraw();
-  try { await api('gradeRec', Object.assign(who, { id }, sp ? { wav: await spIvWavs(id) } : {})); } catch (e) { GR.err[id] = e.message; }
+  try { const j = await api('gradeRec', Object.assign(who, { id }, sp ? { wav: await spIvWavs(id) } : {}));
+    if (j.fix) [S.result, S.review].forEach(V => { if (V && V.r && V.r.id === id && V.content) V.content.fix = j.fix; });  // 열어 둔 라이팅 화면에 첨삭을 붙인다
+  } catch (e) { GR.err[id] = e.message; }
   if (!GR.err[id] && same()) await loadPred();
   GR.busy.delete(id); if (same()) gradeDraw();
 }
 // 결과 화면은 채점 칸만 바꾼다 (듣고 있던 녹음이 끊기지 않게)
 function gradeDraw() {
   const el = document.getElementById('gradeBox');
-  if (S.screen === 'result') { if (el && S.result.r) el.outerHTML = viewGrade(S.result.r); } else if (S.screen === 'home' || S.screen === 'full') render();
+  if (S.screen === 'result' && S.result.r && S.result.r.wr) render();  // 글에 첨삭도 붙는다
+  else if (S.screen === 'result') { if (el && S.result.r) el.outerHTML = viewGrade(S.result.r); } else if (S.screen === 'home' || S.screen === 'full' || (S.screen === 'review' && S.review.r && S.review.r.wr)) render();
 }
 const GRADE_TASK = { wr: ['이메일', '토론'], sp: ['인터뷰', '따라 말하기'] };
 function viewGrade(r) {
@@ -165,7 +168,7 @@ function viewGrade(r) {
   return `<div class="banner stack" id="gradeBox"><div><b>${esc((r.wr || r.sp).title)} 예상 점수</b> <span class="note">${r.wr ? '라이팅' : '스피킹'} · 6.0 만점</span></div>
     ${v ? `<div class="score"><div class="big">${v.score.toFixed(1)}<small>/6.0</small></div></div>
     <div>${GRADE_TASK[p].map((l, i) => `${l} <b class="num">${[v.a, v.b][i].toFixed(1)}</b>`).join(' · ')}</div><div class="note" style="white-space:pre-line">${esc(v.why)}</div>
-    <div class="note">AI가 ETS 채점 기준으로 매긴 예상이라 실제 시험이나 선생님 채점과 다를 수 있어요. ${r.wr ? '재배열과 ' : ''}그동안 푼 다른 과목도 함께 봤어요.</div>`
+    <div class="note">${r.wr ? '학원 AI 첨삭과 같은 방식으로 매겼어요. 고칠 곳은 아래 글에서 볼 수 있어요. 예상이라' : 'AI가 ETS 채점 기준으로 매긴 예상이라'} 실제 시험이나 선생님 채점과 다를 수 있어요. ${r.wr ? '재배열과 ' : ''}그동안 푼 다른 과목도 함께 봤어요.</div>`
     : GR.busy.has(r.id) ? `<div class="note">AI가 채점하고 있어요. 1분쯤 걸려요. 다른 화면으로 가도 돼요.</div>` : e ? `<div class="note">${esc(e)} ${btn('다시 채점하기')}</div>` : `<div>${btn('점수 받기')}</div>`}</div>`;
 }
 // 회차 카드: 평소에 (풀 모의고사 말고) 가장 최근에 통째로 푼 기록의 점수, 아직 없으면 받기 단추
@@ -613,7 +616,7 @@ function render() {
   document.body.classList.toggle('exam-on', S.screen === 'exam' && !!S.exam);
   document.body.classList.toggle('review-on', (S.screen === 'review' && !!S.review) || (S.screen === 'wrong' && !!W) || (S.screen === 'wrkey' && !!S.wrKey) || (S.screen === 'note' && !!N) || S.screen === 'wb');
   if (S.screen === 'review' || S.screen === 'wrong' || S.screen === 'note') rvSync();
-  if (active) { const el = document.getElementById(active); if (el) el.focus(); }
+  if (active) { const el = document.getElementById(active); if (el) el.focus({ preventScroll: true }); }  // 읽던 자리가 움직이지 않게
   nStore();  // 오답 노트에서 쓰던 것을 이 기기에 (note.js)
 }
 

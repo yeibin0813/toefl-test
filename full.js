@@ -40,7 +40,7 @@ function viewFullList() {
 function fullNotes(f, parts) {
   return `<section class="sheet stack" style="max-width:640px"><h2 style="font-size:18px">오답 노트</h2><ul class="drlist">${parts.map(([k, l]) => {
     const a = fullRec(f.id, k), shut = !a || a.hidden, n = shut || k === 'sp' ? 0 : a.total - a.score;
-    return `<li><div><b>${l}</b><div class="note">${shut ? '이 회차는 지금 닫혀 있어요' : k === 'sp' ? '내 녹음과 예시 답안' : (k === 'wr' ? '재배열 ' : '') + (n ? `틀린 문제 ${n}개` : '틀린 문제가 없어요')}</div></div>${shut ? '' : n ? `<button class="btn small primary" data-act="fullNote" data-id="${esc(a.id)}">오답 노트</button>` : `<button class="btn small" data-act="review" data-id="${esc(a.id)}" data-back="full">다시 보기</button>`}</li>`; }).join('')}</ul></section>`;
+    return `<li><div><b>${l}</b><div class="note">${shut ? '이 회차는 지금 닫혀 있어요' : k === 'sp' ? '내 녹음과 예시 답안' : (k === 'wr' ? '재배열 ' : '') + (n ? `틀린 문제 ${n}개` : '틀린 문제가 없어요')}</div></div>${shut ? '' : n ? `<div>${k === 'wr' ? `<button class="btn small" data-act="review" data-id="${esc(a.id)}" data-back="full">내 글과 첨삭</button> ` : ''}<button class="btn small primary" data-act="fullNote" data-id="${esc(a.id)}">오답 노트</button></div>` : `<button class="btn small" data-act="review" data-id="${esc(a.id)}" data-back="full">다시 보기</button>`}</li>`; }).join('')}</ul></section>`;
 }
 // 기록을 열고 바로 틀린 문제의 오답 노트로. 할 수 없으면(정답 공개가 꺼짐) 다시 보기 화면에 까닭이 나온다
 async function fullNote(id) {

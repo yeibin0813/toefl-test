@@ -7,13 +7,13 @@
 <title>모의고사 관리자</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=40">
 </head>
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=39"></script>
+<script src="review.js?v=40"></script>
 <script src="vocxlsx.js"></script>
 <script src="predict.js?v=4"></script>
 <script>
@@ -545,7 +545,8 @@ function answerTable(list) {
 }
 // 문제 화면: 서버에서 그 기록의 문제(닫힌 회차도)를 받아 지문·문제·보기 위에 학생 답과 정답을 표시한다. S.rv[id] = { status, r, content, err }
 async function loadRecord(id) {
-  if (!id || (S.rv[id] && S.rv[id].status !== 'err' && !S.rv[id].recErr)) return;  // 녹음만 못 받았어도 다시 받는다
+  const d0 = S.rv[id];
+  if (!id || (d0 && d0.status !== 'err' && !d0.recErr && !(d0.r && d0.r.wr && d0.content && !d0.content.fix))) return;  // 녹음만 못 받았어도, 라이팅 첨삭이 아직 없었어도 다시 받는다
   S.rv[id] = { status: 'loading' }; render();
   try { const j = await call('adminResult', { id }); S.rv[id] = { status: 'ok', r: j.result, content: j.content }; }
   catch (e) { S.rv[id] = { status: 'err', err: e.message }; }

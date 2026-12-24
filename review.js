@@ -203,18 +203,34 @@ function wrReviewBody(V) {
       ${x.correct && !x.ok ? `<div class="wrsent ok"><span class="tag ok">정답</span>${esc(x.correct)}</div>` : ''}
       ${b.x ? `<div class="rvx"><b>해설</b><p>${esc(b.x)}</p></div>` : wrBuildX(w.x, b.n)}</div>`;
   }).join('');
-  const essay = (title, prompt, text, model, xo) => `<section class="stack"><h3 class="rvmod">${title}</h3><div class="sheet stack">${prompt}</div>
-    <div class="wrbox"><div class="eyebrow">${mine} · ${(String(text || '').trim().match(/\S+/g) || []).length}단어</div><p>${text ? esc(text) : '<span class="note">쓰지 않았어요.</span>'}</p></div>
+  const fix = V.content.fix || {}, essay = (title, prompt, text, model, xo, f, k) => `<section class="stack"><h3 class="rvmod">${title}</h3><div class="sheet stack">${prompt}</div>
+    <div class="wrbox"><div class="eyebrow">${mine} · ${(String(text || '').trim().match(/\S+/g) || []).length}단어${f && f.e.some(x => x[0]) ? ' · 줄 그은 말을 초록색으로 고쳤어요' : ''}</div><p>${text ? (f ? wrMarked(text, f) : esc(text)) : '<span class="note">쓰지 않았어요.</span>'}</p></div>${f ? wrFixBody(f, V.r.id + '|' + k) : ''}
     ${model ? `<div class="wrbox model"><div class="eyebrow">모범 답안</div><p>${esc(model)}</p></div>${wrModelX(xo)}` : ''}</section>`;
   const x = w.x || {};
   return `<section class="stack"><h3 class="rvmod">재배열</h3>${build || '<div class="tablebox"><div class="empty">틀린 문항이 없어요.</div></div>'}</section>`
-    + (V.r.secs ? '' : essay('이메일', wrEmail(w.email), es.email, w.email.model, x.email) + essay('토론', wrDisc(w.disc), es.disc, w.disc.model, x.disc));
+    + (V.r.secs ? '' : essay('이메일', wrEmail(w.email), es.email, w.email.model, x.email, fix.email, 'email') + essay('토론', wrDisc(w.disc), es.disc, w.disc.model, x.disc, fix.disc, 'disc'));
+}
+// 라이팅 첨삭 (서버 wrFix_): 학원 AI 첨삭처럼 세 항목 점수, 고칠 곳(논리·문법·표현), 열 항목 평가
+const WR_FIX = ['논리', '문법', '표현'], WR_CRIT = ['문법', '어휘 선택', '표현의 다양성', '관용 표현', '문장 구조', '글의 흐름', '설명', '예시', '일관성', '전체 구성'], WR_RATE = { g: ['p-good', 'Good'], f: ['p-mid', 'Fair'], l: ['p-bad', 'Limited'] };
+// 글에 고칠 말은 줄을 긋고 고친 말을 붙인다 (서버가 겹치는 자리를 빼고 준다)
+function wrMarked(text, f) {
+  let p = 0, out = '';
+  f.e.filter(x => x[0]).sort((a, b) => a[1] - b[1] || a[0] - b[0]).forEach(([, at, s, to]) => { out += esc(text.slice(p, at)) + `<span class="rvb bad">${esc(s)}</span>${to ? `<span class="rvb fix">${esc(to)}</span>` : ''}`; p = at + s.length; });
+  return out + esc(text.slice(p));
+}
+function wrFixBody(f, id) {
+  const box = (sk, title, body) => `<details class="rvscript" data-sk="${esc(sk)}"${RV_OPEN.has(sk) ? ' open' : ''}><summary>${title}</summary>${body}</details>`;
+  return `<div class="rvx"><b>AI 첨삭 <span class="num">${f.score.toFixed(2)}</span> / 6.0</b>${f.off ? '<p>과제에 맞는 영어 글이 아니어서 1.0이에요.</p>' : `<p>${WR_FIX.map((l, i) => `${l} <b class="num">${f.s[i].toFixed(1)}</b>`).join(' · ')}${f.cut ? ` · ${f.goal}단어보다 적어서 <b class="num">${f.cut.toFixed(1)}</b>점 빠짐` : ''}</p>`}<p>${esc(f.why)}</p></div>
+    ${WR_FIX.map((l, i) => { const xs = f.e.filter(x => x[0] === i); return xs.length ? box(`fx|${id}|${i}`, `${l} <span class="note">고칠 곳 ${xs.length}개</span>`, `<ol class="wrfixes">${xs.map(([, , s, to, why]) => `<li>${i ? `<span class="rvb bad">${esc(s)}</span>${to ? `<span class="rvb fix">${esc(to)}</span>` : ' <span class="note">빼기</span>'}` : s ? `<i>${esc(s)}</i>` : ''}<div>${esc(why)}</div>${!i && to ? `<div class="note">${esc(to)}</div>` : ''}</li>`).join('')}</ol>`) : ''; }).join('')}
+    ${f.t ? box(`fx|${id}|t`, '항목별 평가', `<ul class="wrcrit">${WR_CRIT.map((l, i) => { const r = WR_RATE[f.t[i]]; return r ? `<li><span>${l}</span><span class="pill ${r[0]}">${r[1]}</span></li>` : ''; }).join('')}</ul>`) : ''}
+    <p class="note" style="margin:0">AI가 한 첨삭이라 틀릴 수 있어요. 문법과 표현은 고칠 곳 3개마다, 논리는 5개마다 0.5점씩 빠져요.</p>`;
 }
 // 라이팅 해설 (해설지가 열렸을 때만 서버가 보낸다): 재배열 한 문항의 해설, 모범 답안의 해석·구성·핵심 표현
 const wrBuildX = (x, n) => { const t = x && x.build && x.build[n]; return t ? `<div class="rvx"><b>해설</b><p>${esc(t)}</p></div>` : ''; };
 function wrModelX(xo) {
   if (!xo || !xo.ko) return '';
-  return `<details class="rvscript wrx"><summary>해석 · 구성 · 핵심 표현</summary>
+  const sk = 'wx|' + xo.ko.slice(0, 60);
+  return `<details class="rvscript wrx" data-sk="${esc(sk)}"${RV_OPEN.has(sk) ? ' open' : ''}><summary>해석 · 구성 · 핵심 표현</summary>
     <p class="rvplain">${esc(xo.ko)}</p>
     ${(xo.plan || []).length ? `<div class="eyebrow">구성</div><ol class="wrplan">${xo.plan.map(p => `<li>${esc(p)}</li>`).join('')}</ol>` : ''}
     ${(xo.expr || []).length ? `<div class="eyebrow">핵심 표현</div><ul class="wrexpr">${xo.expr.map(e => `<li><b>${esc(e.en)}</b> <span>${esc(e.ko)}</span></li>`).join('')}</ul>` : ''}</details>`;
