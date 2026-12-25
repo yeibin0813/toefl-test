@@ -1,13 +1,18 @@
 // 예상 점수: 최근 60일에 이 사이트에서 푼 모의고사와, 선생님이 적은 학원 모의고사·실제 점수로 다음 실제 TOEFL 점수(과목마다 1.0–6.0)를 예상한다. 관리자 페이지와 서버(Code.gs 끝에 이 파일을 그대로 붙여 둔다)가 같이 쓴다. 고치면 두 곳을 함께 고친다 (predict_check.js가 같은지 본다).
 // 실제 시험 206번(학생 160여 명)의 평균과 공분산으로 만든 식이다: 아는 칸만 놓고 모르는 네 과목을 채운다. 표에는 학생 정보가 없다.
 const PRED = {
-  v: 3,  // 식을 바꾸면 올린다 (저장한 예상과 실제 점수를 견줄 때 어느 식인지 알게)
+  v: 4,  // 식을 바꾸면 올린다 (저장한 예상과 실제 점수를 견줄 때 어느 식인지 알게)
   // 모듈 난이도 (클수록 어렵다): 어셔 기록 7,449줄과 이 사이트 기록 154줄을 한 자에 놓고 구했다. 없는 모듈은 b0 (Module 1, 2의 평균)
   b: {
     R: {"1-0":-0.47,"1-1":0.15,"2-0":-0.19,"2-1":-0.83,"3-0":-0.35,"3-1":-0.24,"4-0":-0.71,"4-1":-0.33,"5-0":-0.4,"5-1":-0.16,"6-0":-0.04,"6-1":-0.57,"7-0":-0.42,"7-1":-0.13,"8-0":-0.71,"8-1":-0.46,"9-0":-0.23,"9-1":-0.57,"10-0":-0.63,"10-1":-0.6,"12-0":-0.47,"16-0":-0.6,"16-1":0.22,"20-1":-0.54,"26-0":-0.84,"26-1":-0.84,"27-0":-0.56,"27-1":0.04,"28-0":-0.46,"28-1":0.43,"29-0":-0.67,"29-1":-0.44,"30-0":-0.66,"30-1":-0.72,"31-0":-1.02,"31-1":-0.31,"32-0":-1.01,"32-1":-0.93,"33-0":-1.06,"33-1":-0.68,"34-0":-0.6,"34-1":-0.65,"37-0":-0.61,"37-1":0.5,"38-0":-0.89,"38-1":-0.52,"39-0":-0.7,"39-1":0.07,"40-0":-0.54,"40-1":-0.73,"41-0":-0.59,"41-1":-0.73,"42-0":-0.54,"42-1":0.32,"43-0":-0.45,"43-1":-0.11,"44-0":-0.62,"44-1":-0.53,"45-0":-0.74,"45-1":-0.32,"46-0":-1.13,"46-1":-1.07,"48-0":-0.35,"49-0":-0.74,"49-1":-0.28,"50-0":-0.56,"50-1":-0.43,"51-0":-0.44,"51-1":-0.15},
     L: {"new-1-0":-0.32,"new-1-1":0.71,"new-2-0":0.06,"new-2-1":-0.02,"new-3-0":-0.3,"new-3-1":-0.69,"new-4-0":-0.23,"new-4-1":-0.13,"new-5-0":-0.31,"new-5-1":-0.42,"new-6-0":-0.18,"new-6-1":-0.52,"new-7-0":-0.36,"new-7-1":0.1,"new-8-0":-0.67,"new-8-1":0.04,"new-9-0":-0.7,"new-9-1":-0.44,"new-12-0":-0.3,"new-12-1":0.09,"new-17-0":-0.05,"new-20-0":-0.13,"new-20-1":0.2},
     W: {"3":-0.5,"4":-1.48,"6":-0.91,"7":-0.25,"8":-1.72,"9":-2.15,"10":-1.04,"11":-0.54,"13":-1.06,"14":-0.87,"15":-2.35,"16":-1.37,"17":-0.22,"18":-1.57,"19":-1.76,"20":-2.17,"21":-0.85,"22":-1.41,"24":-1.07,"26":-0.1,"30":-0.92,"32":-0.9,"37":-0.29,"38":-0.87,"39":-0.87,"40":-0.1,"41":-0.65,"44":-2.58,"45":-2.44,"46":-2.02,"47":-0.83} },
   b0: {"R":[-0.6,-0.36],"L":[-0.29,-0.1],"W":[-1.16]},
+  // b에 없는 세트의 난이도: now(푼 학생들로 measure가 잰 값. 서버가 저장해 두고 넣는다) → est(문제를 읽고 어림한 값) → b0. 난이도를 아는 모듈을 가려 놓고 재 보니 어림은 Module 2에서만 b0보다 나았다 (오차 0.40 → 0.35)
+  now: { R: {}, L: {}, n: {} },
+  est: { R: {"54-1":-0.3,"55-1":-0.21,"56-1":-0.37}, L: {"new-40-1":-0.34,"new-41-1":-0.05,"new-42-1":0.1} },
+  // measure에 쓰는 분산: tau 세트마다 난이도가 다른 정도, day 학생이 그날 그 세트에서 따로 흔들리는 정도
+  tau: { R: .057, L: .04 }, day: { R: .21, L: .036 },
   mu: {"R":0.184,"L":0.514,"W":0.108},
   // 적게 풀수록 학원 평균(m) 쪽으로 당긴다: k문제를 풀면 절반만 믿는다. t2 학생마다 실력이 다른 정도(분산), nm 식을 만든 학생들이 푼 문제 수의 가운데값
   m: { R: .8, L: .52, W: .41 }, k: { R: 100, L: 50, W: 40 }, t2: { R: 0.259, L: 0.277, W: 0.378 }, nm: { R: 459, L: 226, W: 130 },
@@ -27,7 +32,7 @@ const PRED = {
   // 유형별 평균 정답률(%): 실제 그 과목 점수가 4.0 이하, 4.5, 5.0, 5.5 이상인 학생
   ref: {"w":[73,77,78,85],"r":[68,72,73,81],"response":[79,82,84,88],"conversation":[76,77,81,85],"announcement":[66,67,70,76],"talk":[68,71,75,82]}
 };
-const DAY = 864e5, sig = x => 1 / (1 + Math.exp(-x)), base = (x, mi) => PRED.b0[x][mi] || PRED.b0[x][0];
+const DAY = 864e5, sig = x => 1 / (1 + Math.exp(-x)), base = (x, mi) => PRED.b0[x][mi] || PRED.b0[x][0], diffOf = (x, k, mi) => PRED.b[x][k] ?? (PRED.now[x] || {})[k] ?? (PRED.est[x] || {})[k] ?? base(x, mi);
 // 한 회차를 다 푼 기록만 쓴다: 모듈마다 처음 제대로 푼(70% 이상 답한) 기록 하나(full: 지금 점수를 내는 풀 모의고사 ID. 그 시험만은 비운 것도 틀린 것으로 센다), 리딩·리스닝은 두 모듈이 다 있어야 한다. 모아 풀기·일부만 푼 기록·예전 형식(TPO)은 뺀다
 // shortcut: 모아 풀기에서 먼저 본 빈칸도 그 세트에서 그대로 센다 (정답률이 7%p쯤 높지만 총점은 0.1도 안 달라진다). 모아 풀기를 훨씬 많이 하게 되면 그 문항을 뺀다
 function predMods(runs, now, days = 60, full = '') {
@@ -38,7 +43,7 @@ function predMods(runs, now, days = 60, full = '') {
     if (!x) return;
     a.rows.forEach(r => { const k = x === 'W' ? id : id + '-' + r.mi; if (x !== 'W' || r.kind === 'b') (by[k] = by[k] || []).push(r); });
     Object.entries(by).forEach(([k, rows]) => { if (!m.has(x + k) && ((full && a.full === full) || rows.filter(r => r.given).length >= rows.length * .7))
-      m.set(x + k, { x, set: x + id, full: a.full || '', rows, at: a.finishedAt, n: rows.length, ok: rows.filter(r => r.ok).length, b: k in PRED.b[x] ? PRED.b[x][k] : base(x, rows[0].mi) }); });
+      m.set(x + k, { x, set: x + id, full: a.full || '', rows, at: a.finishedAt, n: rows.length, ok: rows.filter(r => r.ok).length, key: k, b: diffOf(x, k, rows[0].mi) }); });
   });
   const ms = [...m.values()].filter(v => v.at >= now - days * DAY); ms.forEach(v => { both[v.set] = (both[v.set] || 0) + 1; });
   return ms.filter(v => v.x === 'W' || both[v.set] === 2);
@@ -71,6 +76,25 @@ function condition(x, P = PRED) {
 const dayMs = d => Date.parse(d + 'T00:00:00+09:00'), total4 = s => half((s.R + s.L + s.S + s.W) / 4), COLS = ['R', 'L', 'S', 'W'];
 // 학원 평균 쪽으로 당긴 실력 (n: 문제 수)
 const pull = (s, ms, n) => PRED.m[s] + (ability(ms, PRED.mu[s]) - PRED.m[s]) * n / (n + PRED.k[s]);
+// 난이도를 모르는 세트(PRED.b에 없는 것)를 푼 학생들로 잰다: 앞뒤 90일에 푼 다른 세트의 실력으로 예상한 것보다 덜 맞았으면 그만큼 어렵다. 적게 풀었을수록 처음 값(est, 없으면 b0) 쪽에 머문다
+// people: 학생마다 그 학생의 기록 전부. 낸 값 { R: { '54-0': … }, L, n: { 'R54': 난이도를 잰 학생 수 } }을 PRED.now에 넣어 쓴다
+// 어셔 세트에서 난이도를 가리고 재 보니 난이도 오차가 8명이면 리딩 0.51 → 0.28, 리스닝 0.21 → 0.13이었다 (6.0 만점 점수로 0.30 → 0.16점, 0.10 → 0.06점)
+function measure(people) {
+  const by = {}, out = { R: {}, L: {}, n: {} };
+  people.forEach(runs => {
+    const all = predMods(runs, Date.now(), Infinity).filter(m => m.x !== 'W').map(m => ({ ...m, b: PRED.b[m.x][m.key] ?? PRED.est[m.x][m.key] ?? base(m.x, m.rows[0].mi) }));
+    new Set(all.map(m => m.set)).forEach(k => {
+      const own = all.filter(m => m.set === k && !(m.key in PRED.b[m.x])); if (!own.length) return;
+      const x = own[0].x, ms = all.filter(m => m.x === x && m.set !== k && Math.abs(m.at - own[0].at) <= 90 * DAY), n = ms.reduce((a, m) => a + m.n, 0); if (!n) return;  // 견줄 다른 세트가 없으면 못한 것인지 어려운 것인지 알 수 없다
+      const t = PRED.mu[x] + pull(x, ms, n);
+      let e = 0, v = 0; own.forEach(m => { const p = sig(t - m.b); e += m.n * p - m.ok; v += m.n * p * (1 - p); });
+      const w = 1 / (1 / v + PRED.t2[x] * PRED.k[x] / (n + PRED.k[x]) + PRED.day[x]), s = by[k] = by[k] || { x, w: 0, d: 0, n: 0, own };
+      s.w += w; s.d += w * Math.max(-1, Math.min(1, e / v)); s.n++;  // 대충 푼 한 명이 난이도를 끌고 가지 않게 ±1까지만
+    });
+  });
+  Object.entries(by).forEach(([k, s]) => { out.n[k] = s.n; s.own.forEach(m => { out[s.x][m.key] = Math.round((m.b + s.d / (s.w + 1 / PRED.tau[s.x])) * 100) / 100; }); });
+  return out;
+}
 // 그날(at)까지 나온 점수를 x에 넣는다: 모의고사는 60일 안의 평균, 실제 점수는 180일 안의 가장 최근 것 (식을 만든 자료가 그 안이다)
 function known(scores, at, x) {
   const since = (kind, d) => scores.filter(s => s.kind === kind && dayMs(s.date) <= at && dayMs(s.date) >= at - d * DAY), mock = since('mock', 60), prev = since('real', 180).sort((a, b) => dayMs(b.date) - dayMs(a.date))[0] || null;
@@ -123,6 +147,11 @@ function fullScore(id, runs, scores = [], g = {}) {
   const { x, at } = seen(ms, ms.filter(m => ['R' + r, 'Lnew-' + l, 'W' + w].includes(m.set)), scores); withBuild(x, ms, at);
   const out = { R: R.score, L: L.score, S: taskScore('S', g.I, g.N, x), W: taskScore('W', g.E, g.D, x) };
   return Object.assign(out, { T: out.S && out.W ? total4(out) : null });
+}
+// 모의고사 점수: 그 시험에서 푼 것만으로 (난이도는 넣고, 전에 푼 것과 학원 점수는 빼고) 낸 { R, L, S, W, T }와, 그것까지 다 넣은 실제 시험 예상 real
+function mockScore(id, runs, scores = [], g = {}) {
+  const v = fullScore(id, runs.filter(r => r.full === id), [], g);
+  return v && Object.assign(v, { real: fullScore(id, runs, scores, g) });
 }
 // scores: 선생님이 적은 점수 [{ kind: 'mock'(학원 모의고사) | 'real'(실제 시험), date: 'YYYY-MM-DD', R, L, S, W }]
 // { n: 과목별 문항 수, sets: 과목별로 다 푼 회차 수, mock: 쓴 모의고사 수, prev: 쓴 이전 실제 점수, score: { T, R, L, W, S, raw 반올림 전 총점, lo, hi 범위, w 범위 반폭, weak 자료가 적음 } 또는 null(자료 부족), types: 유형별 정답률 (20문제 이상 푼 유형만) }

@@ -63,12 +63,13 @@ function viewFull() {
   // 아직 점수가 없는 라이팅·스피킹: 채점하는 중이거나, 안 됐으면 까닭과 다시 채점하기
   const left = h ? [] : [['W', 'wr', '라이팅'], ['S', 'sp', '스피킹']].filter(([k]) => !v[k]).map(([, p, l]) => { const a = fullRec(f.id, p), e = a && GR.err[a.id];
     return !a || !gradeOn(a) ? `<div class="banner warn">${l}은 선생님이 채점하면 나와요. 그때 총점도 나와요.</div>` : e ? `<div class="banner bad">${l}: ${esc(e)} <button class="btn small" data-act="gradeRec" data-id="${esc(a.id)}">다시 채점하기</button></div>` : P.status === 'err' && !GR.busy.has(a.id) ? '<div class="banner bad">점수를 불러오지 못했어요. <button class="btn small" data-act="predRetry">다시 불러오기</button></div>' : `<div class="note">${l} 답을 AI가 채점하고 있어요. 1분쯤 걸려요…</div>`; }), aw = !h && fullRec(f.id, 'wr'), as = !h && fullRec(f.id, 'sp'), why = [aw, as].map(a => a && P.recs && P.recs[a.id] && P.recs[a.id].why).filter(Boolean);
+  const e = v.real, real = !e ? '' : h ? `리딩 ${e.R.toFixed(1)} · 리스닝 ${e.L.toFixed(1)}` : e.T ? e.T.toFixed(1) : '';
   return `<div class="stack">${head}<section class="sheet stack" style="max-width:640px">
-      <div><b>${h ? '예상 점수' : '예상 총점'}</b> <span class="note">6.0 만점</span></div>${v.T ? `<div class="score"><div class="big">${v.T.toFixed(1)}<small>/6.0</small></div></div>` : left.join('')}
+      <div><b>${h ? '모의고사 점수' : '모의고사 총점'}</b> <span class="note">6.0 만점</span></div>${v.T ? `<div class="score"><div class="big">${v.T.toFixed(1)}<small>/6.0</small></div></div>` : left.join('')}
       <div class="stats">${FULL_SC.slice(0, h ? 2 : 4).map(([k, l]) => `<div class="part"><div class="lbl">${l}</div><div class="val">${v[k] ? v[k].toFixed(1) : '<span class="note">채점 전</span>'}</div></div>`).join('')}</div>
       ${why.length ? `<div class="note" style="white-space:pre-line">${esc(why.join('\n'))}</div><p class="note" style="margin:0">라이팅과 스피킹은 AI가 먼저 채점해요. 선생님이 점수를 고치면 그 점수로 바뀌어요.</p>` : ''}
       ${again ? '<p class="note" style="margin:0">전에 풀어 본 회차라서 점수가 실제보다 높게 나올 수 있어요.</p>' : ''}
-      <p class="note" style="margin:0">학원 학생들이 문제를 풀고 나서 본 실제 시험과 견줘서 만든 예상 점수예요. 정식 성적이 아니에요.</p></section>${fullNotes(f, parts)}${back}</div>`;
+      <p class="note" style="margin:0">이 시험에서 푼 것에 시험의 난이도를 넣어 계산한 점수예요. ${!real ? '' : (h ? e.R === v.R && e.L === v.L : e.T === v.T) ? '실제 시험도 이쯤으로 예상돼요. ' : `전에 푼 문제와 학원 점수까지 보면 실제 시험은 <b>${real}</b>쯤으로 예상돼요. `}정식 성적이 아니에요.</p></section>${fullNotes(f, parts)}${back}</div>`;
 }
 // 다음 부분을 연다. 과목별 시작 함수가 실패하면 화면은 그대로이고 S.err만 남는다
 async function fullGo() {

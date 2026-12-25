@@ -15,7 +15,7 @@
 <script src="api.js"></script>
 <script src="review.js?v=42"></script>
 <script src="vocxlsx.js"></script>
-<script src="predict.js?v=4"></script>
+<script src="predict.js?v=5"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ssGet = k => { try { return sessionStorage.getItem('toefl-admin:' + k); } catch (e) { return null; } };
@@ -88,7 +88,7 @@ async function login(pw) {
   });
   if (!S.loggedIn) S.pw = '';
 }
-async function loadResults() { await run('results', async () => { const r = (await call('listResults')).results; r.forEach(a => { a.period = perLabel(a.period); }); S.results = numberTries(r);
+async function loadResults() { await run('results', async () => { const j = await call('listResults'), r = j.results; if (j.diff) PRED.now = j.diff; r.forEach(a => { a.period = perLabel(a.period); }); S.results = numberTries(r);
     if (!S.periodSet) { S.periodSet = true; const d = new Date(), cur = `${d.getFullYear()}년 ${d.getMonth() + 1}월`; if (r.some(a => a.period === cur)) S.period = cur; } }); }
 // 같은 학생이 같은 시험(모듈)을 몇 번째로 냈는지 (a.try)
 function numberTries(list) {
@@ -278,23 +278,27 @@ const low = s => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase(), same
 function viewFull() {
   if (!S.results || !S.fulls) return `<div class="empty">${S.busy.results || S.busy.scores ? '불러오는 중…' : '불러오지 못했어요. 새로고침을 눌러 주세요.'}</div>`;
   const sc = v => (v ? f1(v) : '<span class="note">–</span>'), list = fullRuns().map(f => { const g = gradeOf(f), ai = gradesFor(null, autoOf(f.done.wr), autoOf(f.done.sp)), left = partsFor(f).filter(([p]) => !f.done[p]);
-    return Object.assign(f, { g, ai, left, half: fullLen(f.id) === 3, n: FG.filter(([k]) => g[k]).length, m: FG.filter(([k]) => g[k] || ai[k]).length, v: (left.length || !Object.values(f.done).every(a => sameStu(a, f)) ? null : fullScore(f.id, S.results.filter(a => sameStu(a, f)), scoresOf(f.name), gradesFor(g, autoOf(f.done.wr), autoOf(f.done.sp)))) || {} }); }), sel = list.find(f => f.k === S.fullSel);
+    return Object.assign(f, { g, ai, left, half: fullLen(f.id) === 3, n: FG.filter(([k]) => g[k]).length, m: FG.filter(([k]) => g[k] || ai[k]).length, v: (left.length || !Object.values(f.done).every(a => sameStu(a, f)) ? null : mockScore(f.id, S.results.filter(a => sameStu(a, f)), scoresOf(f.name), gradesFor(g, autoOf(f.done.wr), autoOf(f.done.sp)))) || {} }); }), sel = list.find(f => f.k === S.fullSel);
   return `<div class="stack">${filterBar()}
-    <div class="tablebox">${list.length ? `<table><thead><tr><th>시작</th><th>반</th><th>이름</th><th>번호</th><th>푼 부분</th><th>리딩</th><th>리스닝</th><th>라이팅</th><th>스피킹</th><th>총점</th><th>채점</th></tr></thead><tbody>
+    <div class="tablebox">${list.length ? `<table><thead><tr><th>시작</th><th>반</th><th>이름</th><th>번호</th><th>푼 부분</th><th>리딩</th><th>리스닝</th><th>라이팅</th><th>스피킹</th><th>총점</th><th>실제 시험 예상</th><th>채점</th></tr></thead><tbody>
       ${list.map(f => `<tr class="click${f === sel ? ' sel' : ''}" data-act="fullSel" data-k="${esc(f.k)}" tabindex="0" style="white-space:nowrap"><td class="num">${fmtDate(f.at)}</td><td>${esc(f.cls)}</td><td><b>${esc(f.name)}</b></td><td class="num">${f.no}${f.half ? ' <span class="note">리딩·리스닝</span>' : ''}</td><td>${f.left.length ? `${partsFor(f).length - f.left.length}/${partsFor(f).length} <span class="note">남은 것: ${f.left.map(x => x[1]).join(', ')}</span>` : '다 풀었어요'}</td>
-          ${['R', 'L', 'W', 'S'].map(k => `<td class="num">${sc(f.v[k])}</td>`).join('')}<td class="num"><b>${sc(f.v.T)}</b></td><td>${f.half ? '' : f.n === 4 ? '선생님' : f.m === 4 ? (f.n ? 'AI + 선생님' : 'AI') : f.left.length && !f.m ? '' : `<span class="pill p-mid">${f.m}/4</span>`}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">이 조건에 맞는 풀 모의고사가 없어요. 학생 화면의 「풀 모의고사」 탭에서 푼 시험이 여기에 나와요.</div>`}</div>
+          ${['R', 'L', 'W', 'S'].map(k => `<td class="num">${sc(f.v[k])}</td>`).join('')}<td class="num"><b>${sc(f.v.T)}</b></td><td class="num">${f.half && f.v.R ? `${f1(f.v.real.R)} · ${f1(f.v.real.L)}` : sc((f.v.real || {}).T)}</td><td>${f.half ? '' : f.n === 4 ? '선생님' : f.m === 4 ? (f.n ? 'AI + 선생님' : 'AI') : f.left.length && !f.m ? '' : `<span class="pill p-mid">${f.m}/4</span>`}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">이 조건에 맞는 풀 모의고사가 없어요. 학생 화면의 「풀 모의고사」 탭에서 푼 시험이 여기에 나와요.</div>`}</div>
     ${sel ? fullGrade(sel, sel.g) : ''}
-    <p class="hint">라이팅과 스피킹은 학생이 다 내면 AI가 먼저 채점해요. 이름을 누르면 리딩·리스닝에서 고른 답과 정답·해설, 라이팅 글, 스피킹 녹음을 볼 수 있어요. 라이팅·스피킹 점수는 거기서 고칠 수 있고, 고친 점수가 먼저예요. 점수는 모두 6.0 만점이고, 고른 부분을 다 풀어야 나와요. 학원 학생들의 실제 시험과 견줘 만든 예상이고 ETS가 공개한 환산표는 아니에요. 실제 시험 85번으로 재 보니 총점은 100번 중 93번(학원 점수가 없으면 88번) 0.5점 안이었어요. 다만 그때 라이팅·스피킹 채점은 어셔의 AI가 했어요. 여기 AI나 선생님 채점이 그보다 후하거나 짜면 그만큼 달라져요. 실제 라이팅이 3.5 이하인 학생은 평균 1점쯤 높게 나왔으니, 라이팅이 약한 학생은 글을 직접 읽고 판단해 주세요.</p></div>`;
+    <p class="hint">라이팅과 스피킹은 학생이 다 내면 AI가 먼저 채점해요. 이름을 누르면 리딩·리스닝에서 고른 답과 정답·해설, 라이팅 글, 스피킹 녹음을 볼 수 있어요. 라이팅·스피킹 점수는 거기서 고칠 수 있고, 고친 점수가 먼저예요. 점수는 모두 6.0 만점이고, 고른 부분을 다 풀어야 나와요. 과목 점수와 총점은 그 시험에서 푼 것만으로, 시험의 난이도를 넣어 계산해요. 「실제 시험 예상」은 전에 푼 세트와 학원 모의고사·지난 실제 점수까지 넣은 값이에요. 둘 다 학원 학생들의 실제 시험과 견줘 만들었고 ETS가 공개한 환산표는 아니에요. 실제 시험 85번으로 재 보니 「실제 시험 예상」 총점은 100번 중 93번(학원 점수가 없으면 88번), 그 시험만 본 총점은 81번이 0.5점 안이었어요. 실제 점수를 짐작할 때는 「실제 시험 예상」을 봐 주세요. 실제로 4.0 이하인 학생은 그 시험만 본 총점이 평균 0.7점쯤 높게 나왔어요. 또 그때 라이팅·스피킹 채점은 어셔의 AI가 했어요. 여기 AI나 선생님 채점이 그보다 후하거나 짜면 그만큼 달라져요. 실제 라이팅이 3.5 이하인 학생은 평균 1점쯤 높게 나왔으니, 라이팅이 약한 학생은 글을 직접 읽고 판단해 주세요.</p></div>`;
 }
-// 점수를 준 근거: 이 시험에서 한 것, 그리고 같은 식에 이 시험만 → 전에 푼 것까지 → 학원·실제 점수까지(화면의 점수) 차례로 넣은 값 (앞과 같으면 적지 않는다)
+// 점수를 준 근거: 이 시험에서 한 것과 난이도, 그리고 실제 시험 예상은 같은 식에 이 시험만(화면의 점수) → 전에 푼 것까지 → 학원·실제 점수까지 차례로 넣은 값 (앞과 같으면 적지 않는다)
 function fullWhy(f) {
   const runs = S.results.filter(a => sameStu(a, f)), ai = gradesFor(null, autoOf(f.done.wr), autoOf(f.done.sp)), gr = gradesFor(f.g, autoOf(f.done.wr), autoOf(f.done.sp)), scored = !!f.v.R;
-  const [own, past] = scored ? [fullScore(f.id, runs.filter(a => a.full === f.id), [], gr), fullScore(f.id, runs, [], gr)] : [];
+  const past = scored && fullScore(f.id, runs, [], gr), real = f.v.real || {};
   const rows = (kind, ...ps) => ps.flatMap(p => (f.done[p] && f.done[p].rows) || []).filter(x => !kind || x.kind === kind), avg = xs => xs.reduce((n, v) => n + v, 0) / xs.length, two = v => v.toFixed(2).replace(/0$/, ''), okOf = xs => `<b class="num">${xs.filter(x => x.ok).length}/${xs.length}</b>`;
   // 학원·실제 점수는 과목마다 그 과목을 낸 때까지 나온 것만 들어간다 (predict.js setScores, fullScore의 at과 같게)
   const upto = (...ps) => (scored ? known(scoresOf(f.name), Math.max(...ps.map(p => f.done[p].finishedAt)), {}) : { mock: [], prev: null }), rl = upto(0, 1), ll = upto('lc'), ws = f.half ? ll : upto(0, 1, 'lc', 'wr'), used = { R: rl, L: ll, W: ws, S: ws, T: { mock: [rl, ll, ws].flatMap(u => u.mock), prev: rl.prev || ll.prev || ws.prev } };
   const named = u => [u.mock.length && '학원 모의고사', u.prev && '지난 실제 시험'].filter(Boolean).join('·');
-  const steps = k => (scored && f.v[k] ? `<li>${[['이 시험만 보면', own[k]], ['전에 푼 것도 보면', past[k]], [`${named(used[k])} 점수도 보면`, f.v[k]]].filter(([, v], i, a) => !i || v !== a[i - 1][1]).map(([l, v]) => `${l} <b class="num">${f1(v)}</b>`).join(' → ')}</li>` : '');
+  const steps = k => { if (!real[k]) return ''; const way = [['이 시험만 보면', f.v[k]], ['전에 푼 것도 보면', past[k]], [`${named(used[k])} 점수도 보면`, real[k]]].filter(([, v], i, a) => !i || v !== a[i - 1][1]); return `<li>실제 시험 예상 <b class="num">${f1(real[k])}</b>${way.length > 1 ? ` <span class="note">${way.map(([l, v]) => `${l} ${f1(v)}`).join(' → ')}</span>` : ''}</li>`; };
+  // 난이도: 실력이 학원 평균(PRED.m)인 학생이 풀면 몇 % 맞는 시험인지, 보통 시험(b0)과 견준다
+  const [r, l] = fullNos(f.id), hard = (x, id, ps) => { const n = [0, 1].map(i => rows('', ...ps).filter(q => q.mi === i).length); if (!scored) return '';
+    const pct = b => Math.round([0, 1].reduce((s, i) => s + n[i] * sig(PRED.mu[x] + PRED.m[x] - b(i)), 0) / (n[0] + n[1]) * 100), me = pct(i => diffOf(x, `${id}-${i}`, i)), avg = pct(i => base(x, i));
+    return `<li>난이도 <b>${me <= avg - 3 ? '어려움' : me >= avg + 3 ? '쉬움' : '보통'}</b> <span class="note">평균 학생이 풀면 ${me}% 맞는 시험 (보통 시험은 ${avg}%)</span></li>`; };
   const did = (xs, names) => names.map(([k, l]) => { const t = xs.filter(x => (x.kind === 'l' ? x.type : x.kind) === k); return t.length ? `<li>${l} ${okOf(t)} <span class="note">${Math.round(t.filter(x => x.ok).length / t.length * 100)}% · 실제 5.5점 이상 학생 평균 ${PRED.ref[k][3]}%</span></li>` : ''; }).join('');
   const task = (k, l, p, how = '') => `<li>${l} <b class="num">${gr[k] ? two(gr[k]) : '–'}</b> <span class="note">${gr[k] ? (f.g[k] ? `선생님 채점${ai[k] ? ` (AI는 ${two(ai[k])})` : ''}` : 'AI 채점') + how : f.done[p] ? '채점 전' : '아직 안 냈어요'}</span></li>`;
   const say = p => (autoOf(f.done[p]) ? `<li class="note" style="white-space:pre-line"><b>AI가 채점한 까닭</b>\n${esc(autoOf(f.done[p]).why)}</li>` : ''), mix = k => (f.v[k] ? '<li class="note">이 시험의 리딩·리스닝·재배열 결과도 같이 넣어 계산해서, 위 채점보다 높거나 낮을 수 있어요.</li>' : '');
@@ -303,14 +307,14 @@ function fullWhy(f) {
   const lnr = sl.length ? ` · 문장을 평균 ${Math.round(avg(sl.map(x => (x.ok ? x.m : 0))))}% 똑같이 말함${none ? ` (녹음 안 한 ${none}문장은 0%)` : ''}${low ? ` · 발음이 낮아 1점씩 빠진 문장 ${low}개` : ''}` : '';
   const seenBy = u => (u.mock.length ? `학원 모의고사 ${u.mock.length}회 평균 ${SC.map(([k, l]) => `${l} ${f1(avg(u.mock.map(x => x[k])))} (${f1(PRED.mean[7 + COLS.indexOf(k)])})`).join(' · ')}` : '') + (u.mock.length && u.prev ? ', ' : '') + (u.prev ? `지난 실제 시험 ${md(u.prev.date)} ${SC.map(([k, l]) => `${l} ${f1(u.prev[k])}`).join(' · ')}` : '');
   const by = [['리딩', rl], ['리스닝', ll], ...(f.v.W || f.v.S ? [['라이팅·스피킹', ws]] : [])].map(([l, u]) => [l, seenBy(u)]), same = by.every(([, t]) => t === by[0][1]), note = t => `<p class="note" style="margin:0">${t}</p>`;
-  const [r, l] = fullNos(f.id), noB = [[`리딩 ${r}`, 'R', r], [`리스닝 ${l}`, 'L', 'new-' + l]].map(([n, x, id]) => { const m = [0, 1].filter(i => !(`${id}-${i}` in PRED.b[x])); return m.length && n + (m.length < 2 ? ` M${m[0] + 1}` : ''); }).filter(Boolean);
+  const soft = [[`리딩 ${r}`, 'R', r], [`리스닝 ${l}`, 'L', 'new-' + l]].filter(([, x, id]) => [0, 1].some(i => !(`${id}-${i}` in PRED.b[x]))).map(([n, x, id]) => `${n} ${PRED.now.n[x + id] || 0}명`);
   const part = (k, l, body) => `<div class="part"><div class="lbl">${l}</div><div class="val">${f.v[k] ? f1(f.v[k]) : '–'}</div><ul class="fwhy">${body}${steps(k)}</ul></div>`;
-  return `<div class="stack" style="gap:10px">${part('R', '리딩', did(rows('', 0, 1), [['w', '빈칸'], ['r', '문제']]))}${part('L', '리스닝', did(rows('', 'lc'), Object.entries(LC_TYPE)))}
+  return `<div class="stack" style="gap:10px">${part('R', '리딩', did(rows('', 0, 1), [['w', '빈칸'], ['r', '문제']]) + hard('R', r, [0, 1]))}${part('L', '리스닝', did(rows('', 'lc'), Object.entries(LC_TYPE)) + hard('L', 'new-' + l, ['lc']))}
     ${f.half ? '' : part('W', '라이팅', task('E', '이메일', 'wr') + task('D', '토론', 'wr') + (build.length ? `<li>재배열 ${okOf(build)}</li>` : '') + say('wr') + mix('W')) + part('S', '스피킹', task('I', '인터뷰', 'sp') + task('N', '따라 말하기', 'sp', f.g.N ? '' : lnr) + say('sp') + mix('S'))
       + part('T', '총점', f.v.T ? `<li>네 과목 평균(${two(avg(SC.map(([k]) => f.v[k])))})을 0.5 단위로 맞춘 값</li>` : '<li class="note">네 과목 점수가 다 있어야 나와요</li>')}
     ${!scored ? (f.left.length ? '' : note('답안이 덜 저장됐거나 부분마다 반이 달라서 점수를 낼 수 없어요.'))
-      : by.filter(([, t], i) => t && (!same || !i)).map(([l, t]) => note(`${same ? '점수' : l + ' 점수'}에 같이 넣은 것: ${t}`)).join('') + (by.some(([, t]) => t.includes('학원 모의고사')) ? note('괄호는 실제 시험도 본 학생들의 학원 모의고사 평균이에요. 과목마다 네 과목 학원 점수를 모두 넣어 계산해요. 그래서 한 과목을 잘해도 다른 과목이 낮으면 점수가 내려갈 수 있어요.') : '')
-        + (noB.length ? note(`${noB.join(' · ')}: 푼 학생이 적어서 난이도를 아직 몰라요. 보통 난이도로 보고 계산했어요.`) : '')}</div>`;
+      : by.filter(([, t], i) => t && (!same || !i)).map(([l, t]) => note(`${same ? '' : l + ' '}실제 시험 예상에 같이 넣은 것: ${t}`)).join('') + (by.some(([, t]) => t.includes('학원 모의고사')) ? note('괄호는 실제 시험도 본 학생들의 학원 모의고사 평균이에요. 과목마다 네 과목 학원 점수를 모두 넣어 계산해요. 그래서 한 과목을 잘해도 다른 과목이 낮으면 예상이 내려갈 수 있어요.') : '')
+        + (soft.length ? note(`난이도는 어림한 값에서 시작해서, 이 회차를 푼 학생들의 결과로 저절로 다시 재요. 그래서 푼 학생이 늘면 점수가 조금 바뀔 수 있어요. 지금까지 난이도를 잰 학생: ${soft.join(' · ')} (다른 세트도 푼 학생만 세요).`) : '')}</div>`;
 }
 function fullGrade(f, g) {
   const fg = S.fg[f.k] = S.fg[f.k] || Object.fromEntries(FG.map(([x]) => [x, g[x] ? f1(g[x]) : '']));  // 고르던 값은 화면이 다시 그려지거나 다른 학생을 눌러도 남게 시험마다 S.fg에

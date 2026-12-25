@@ -22,7 +22,7 @@
 <script src="voc.js?v=3"></script>
 <script src="speaking.js?v=31"></script>
 <script src="draft.js?v=2"></script>
-<script src="full.js?v=5"></script>
+<script src="full.js?v=6"></script>
 <script src="note.js?v=12"></script>
 <script>
 const LS = 'toefl-rq2';
@@ -143,7 +143,7 @@ async function loadMine() {
   } catch (e) { if (S.mine !== cur) return; cur.status = 'err'; cur.err = e.message; }
   if (shows()) render();
 }
-// 세트별 예상 점수: 리딩·리스닝 한 세트(Module 1, 2)를 다 풀면 서버가 그 세트의 6.0 만점 점수를 낸다. S.pred: { status, sets: { 'R45': { score, ok, n, more, known }, 'Lnew-9': … }, fulls: { 풀 모의고사 ID: { R, L, S, W, T } }, recs: { 라이팅·스피킹 기록 ID: { score, a, b, why } } }
+// 세트별 예상 점수: 리딩·리스닝 한 세트(Module 1, 2)를 다 풀면 서버가 그 세트의 6.0 만점 점수를 낸다. S.pred: { status, sets: { 'R45': { score, ok, n, more, known }, 'Lnew-9': … }, fulls: { 풀 모의고사 ID: { R, L, S, W, T, real 전에 푼 것·학원 점수까지 넣은 실제 시험 예상 } }, recs: { 라이팅·스피킹 기록 ID: { score, a, b, why } } }
 async function loadPred() {
   const { sets = {}, fulls = {}, recs = {} } = S.pred || {}, cur = S.pred = { status: 'loading', sets, fulls, recs }, was = JSON.stringify([sets, fulls, recs]);
   if (S.screen === 'full') render();
@@ -178,7 +178,7 @@ function viewGrade(r) {
   return `<div class="banner stack" id="gradeBox"><div><b>${esc((r.wr || r.sp).title)} 예상 점수</b> <span class="note">${r.wr ? '라이팅' : '스피킹'} · 6.0 만점</span></div>
     ${v ? `<div class="score"><div class="big">${v.score.toFixed(1)}<small>/6.0</small></div></div>
     <div>${GRADE_TASK[p].map((l, i) => `${l} <b class="num">${[v.a, v.b][i].toFixed(1)}</b>`).join(' · ')}</div><div class="note" style="white-space:pre-line">${esc(v.why)}</div>
-    <div class="note">${r.wr ? '학원 AI 첨삭과 같은 방식으로 매겼어요. 고칠 곳은 아래 글에서 볼 수 있어요. 예상이라' : 'AI가 ETS 채점 기준으로 매긴 예상이라'} 실제 시험이나 선생님 채점과 다를 수 있어요. ${r.wr ? '재배열과 ' : ''}그동안 푼 다른 과목도 함께 봤어요.</div>`
+    <div class="note">${r.wr ? '학원 AI 첨삭과 같은 방식으로 매겼어요. 고칠 곳은 아래 글에서 볼 수 있어요. 예상이라' : 'AI가 ETS 채점 기준으로 매긴 예상이라'} 실제 시험이나 선생님 채점과 다를 수 있어요. ${r.wr ? '재배열과 ' : ''}${r.full ? '이 시험에서' : '그동안'} 푼 다른 과목도 함께 봤어요.</div>`
     : GR.busy.has(r.id) ? `<div class="note">AI가 채점하고 있어요. 1분쯤 걸려요. 다른 화면으로 가도 돼요.</div>` : e ? `<div class="note">${esc(e)} ${btn('다시 채점하기')}</div>` : `<div>${btn('점수 받기')}</div>`}</div>`;
 }
 // 회차 카드: 평소에 (풀 모의고사 말고) 가장 최근에 통째로 푼 기록의 점수, 아직 없으면 받기 단추
