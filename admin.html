@@ -15,7 +15,7 @@
 <script src="api.js"></script>
 <script src="review.js?v=42"></script>
 <script src="vocxlsx.js"></script>
-<script src="predict.js?v=6"></script>
+<script src="predict.js?v=7"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ssGet = k => { try { return sessionStorage.getItem('toefl-admin:' + k); } catch (e) { return null; } };
@@ -284,7 +284,7 @@ function viewFull() {
       ${list.map(f => `<tr class="click${f === sel ? ' sel' : ''}" data-act="fullSel" data-k="${esc(f.k)}" tabindex="0" style="white-space:nowrap"><td class="num">${fmtDate(f.at)}</td><td>${esc(f.cls)}</td><td><b>${esc(f.name)}</b></td><td class="num">${f.no}${f.half ? ' <span class="note">리딩·리스닝</span>' : ''}</td><td>${f.left.length ? `${partsFor(f).length - f.left.length}/${partsFor(f).length} <span class="note">남은 것: ${f.left.map(x => x[1]).join(', ')}</span>` : '다 풀었어요'}</td>
           ${['R', 'L', 'W', 'S'].map(k => `<td class="num">${sc(f.v[k])}</td>`).join('')}<td class="num"><b>${sc(f.v.T)}</b></td><td>${f.half ? '' : f.n === 4 ? '선생님' : f.m === 4 ? (f.n ? 'AI + 선생님' : 'AI') : f.left.length && !f.m ? '' : `<span class="pill p-mid">${f.m}/4</span>`}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">이 조건에 맞는 풀 모의고사가 없어요. 학생 화면의 「풀 모의고사」 탭에서 푼 시험이 여기에 나와요.</div>`}</div>
     ${sel ? fullGrade(sel, sel.g) : ''}
-    <p class="hint">라이팅과 스피킹은 학생이 다 내면 AI가 먼저 채점해요. 이름을 누르면 리딩·리스닝에서 고른 답과 정답·해설, 라이팅 글, 스피킹 녹음을 볼 수 있어요. 라이팅·스피킹 점수는 거기서 고칠 수 있고, 고친 점수가 먼저예요. 점수는 모두 6.0 만점이고, 고른 부분을 다 풀어야 나와요. 이 시험에서 푼 것과 시험의 난이도에, 전에 푼 세트와 학원 모의고사·지난 실제 점수까지 함께 보고 계산해요. 학원 학생들의 실제 시험과 견줘 만든 예상이고 ETS가 공개한 환산표는 아니에요. 실제 시험 85번으로 재 보니 총점은 100번 중 93번(학원 점수가 없으면 88번) 0.5점 안이었어요. 실제 총점이 4.0 이하인 학생은 평균 0.4점쯤 높게 나왔어요. 또 그때 라이팅·스피킹 채점은 어셔의 AI가 했어요. 여기 AI나 선생님 채점이 그보다 후하거나 짜면 그만큼 달라져요. 실제 라이팅이 3.5 이하인 학생은 평균 1점쯤 높게 나왔으니, 라이팅이 약한 학생은 글을 직접 읽고 판단해 주세요.</p></div>`;
+    <p class="hint">라이팅과 스피킹은 학생이 다 내면 AI가 먼저 채점해요. 이름을 누르면 리딩·리스닝에서 고른 답과 정답·해설, 라이팅 글, 스피킹 녹음을 볼 수 있어요. 라이팅·스피킹 점수는 거기서 고칠 수 있고, 고친 점수가 먼저예요. 점수는 모두 6.0 만점이고, 고른 부분을 다 풀어야 나와요. 이 시험에서 푼 것과 시험의 난이도에, 전에 푼 세트와 학원 모의고사·지난 실제 점수까지 함께 보고 계산해요. 학원 학생들의 실제 시험과 견줘 만든 예상이고 ETS가 공개한 환산표는 아니에요. 실제 시험 85번으로 재 보니 총점은 100번 중 93번(학원 점수가 없으면 88번) 0.5점 안이었어요. 실제보다 높게 나오는 만큼 리딩·리스닝은 0.15점씩 낮춰서 계산해요. 그래도 실제 총점이 4.0 이하인 학생은 평균 0.2점쯤(학원 점수가 없으면 0.5점쯤) 높게 나왔어요. 또 그때 라이팅·스피킹 채점은 어셔의 AI가 했어요. 여기 AI나 선생님 채점이 그보다 후하거나 짜면 그만큼 달라져요. 실제 라이팅이 3.5 이하인 학생은 평균 1점쯤 높게 나왔으니, 라이팅이 약한 학생은 글을 직접 읽고 판단해 주세요.</p></div>`;
 }
 // 점수를 준 근거: 이 시험에서 한 것과 난이도, 그리고 같은 식에 이 시험만 → 전에 푼 것까지 → 학원·실제 점수까지(화면의 점수) 차례로 넣은 값 (앞과 같으면 적지 않는다)
 function fullWhy(f) {
