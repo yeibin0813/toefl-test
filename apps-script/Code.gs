@@ -431,7 +431,7 @@ const API = {
 
   // 내 세트별 예상 점수: 두 모듈을 다 푼 리딩·리스닝 세트마다 6.0 만점 점수 (setScores). 선생님이 보는 전체 예상과 다르고, 적어 둔 학원 점수는 계산에만 쓰고 내보내지 않는다
   // 지금 닫힌 회차는 점수만 감춘다 (myResults처럼). 계산에는 넣는다: 빼면 회차를 닫을 때마다 다른 세트 점수가 바뀌고 선생님 화면과 달라진다
-  // fulls: 다 낸 풀 모의고사마다 점수 (mockScore). 다 내기 전에는 그 시험에서 푼 것의 점수도 감춘다
+  // fulls: 다 낸 풀 모의고사마다 점수 (fullScore). 다 내기 전에는 그 시험에서 푼 것의 점수도 감춘다
   // recs: AI가 채점한 라이팅·스피킹 기록마다 { score, a, b, why } (essayScore, 풀 모의고사에서 낸 것은 그 시험의 점수)
   myPred(r) {
     checkCode_(r.code);
@@ -460,9 +460,9 @@ const API = {
     const sc = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH.score), nk = nameKey_(who.name);
     const scores = sc ? scoreRows_(sc).filter(x => x.key === nk) : [], graded = ids.length ? fullRows_(sheet_(SH.full)).filter(x => x.key === nk) : [];
     const ai = (id, p) => auto.find(x => parts[id].has(p) && x.id === parts[id].get(p).id);
-    ids.filter(id => !shut.has(id)).forEach(id => { const v = mockScore(id, runs, scores, gradesFor(graded.find(x => x.id === id), ai(id, 'wr'), ai(id, 'sp'))); if (v) fulls[id] = v; });
-    auto.forEach(x => { const f = info[x.id], k = x.kind === 'wr' ? 'W' : 'S', own = f.full && fullScore(f.full, runs.filter(a => a.full === f.full), [], gradesFor(null, k === 'W' && x, k === 'S' && x));  // 풀 모의고사에서 낸 것은 그 시험의 점수와 같게
-      const s = f.open && (!f.full || ids.includes(f.full)) && ((own && own[k]) || essayScore(k, x.a, x.b, f.at, runs, scores)); if (s) recs[x.id] = { score: s, a: x.a, b: x.b, why: x.why }; });
+    ids.filter(id => !shut.has(id)).forEach(id => { const v = fullScore(id, runs, scores, gradesFor(graded.find(x => x.id === id), ai(id, 'wr'), ai(id, 'sp'))); if (v) fulls[id] = v; });
+    auto.forEach(x => { const f = info[x.id], k = x.kind === 'wr' ? 'W' : 'S', g = gradesFor(f.full && graded.find(y => y.id === f.full), k === 'W' && x, k === 'S' && x), [a, b] = k === 'W' ? [g.E, g.D] : [g.I, g.N], own = f.full && fullScore(f.full, runs, scores, g);  // 풀 모의고사에서 낸 것은 그 시험의 점수와 같게
+      const s = f.open && (!f.full || ids.includes(f.full)) && ((own && own[k]) || essayScore(k, a, b, f.at, runs, scores)); if (s) recs[x.id] = { score: s, a, b, why: x.why }; });
     const out = setScores(runs, scores);
     Object.keys(out).forEach(k => { const v = out[k]; if (shut.has(k[0] === 'R' ? +k.slice(1) : k.slice(1)) || (v.full && ids.indexOf(v.full) < 0)) delete out[k]; else delete v.full; });
     return { sets: out, fulls, recs };
@@ -3170,6 +3170,7 @@ const fullNos = id => id.slice(1).split('-')[0].split('_'), fullNo = id => fullN
 // 그 시험의 채점: 선생님이 적은 것이 먼저, 빈 칸은 AI 채점(wr·sp: 그 시험에서 낸 기록의 { a, b })
 const gradesFor = (g, wr, sp) => ({ E: (g && g.E) || (wr && wr.a), D: (g && g.D) || (wr && wr.b), I: (g && g.I) || (sp && sp.a), N: (g && g.N) || (sp && sp.b) });
 // 풀 모의고사 하나의 6.0 만점 점수 { R, L, S, W, T }: 채점이 안 된 과목과 총점은 null. 리딩·리스닝이 다 없으면 null
+// 그 시험만 보면(runs를 그 시험 것만 넣으면) 실제 시험과 0.5점 안이 100번 중 81번, 전에 푼 것과 학원 점수까지 보면 93번이라 다 넣은 것을 보여 준다
 // runs: 그 학생 기록 전부 (full: 풀 모의고사 ID), g: 채점 { E 이메일, D 토론, I 인터뷰, N 따라 말하기 }. 전에 풀어 본 회차여도 이 시험에서 낸 답으로 센다
 function fullScore(id, runs, scores = [], g = {}) {
   const [r, l, w] = fullNos(id), key = r => (r.lc ? r.lc.id : r.wr ? 'W' + r.wr.id : r.testId), own = runs.filter(r => r.full === id), mine = new Set(own.map(key));
@@ -3178,11 +3179,6 @@ function fullScore(id, runs, scores = [], g = {}) {
   const { x, at } = seen(ms, ms.filter(m => ['R' + r, 'Lnew-' + l, 'W' + w].includes(m.set)), scores); withBuild(x, ms, at);
   const out = { R: R.score, L: L.score, S: taskScore('S', g.I, g.N, x), W: taskScore('W', g.E, g.D, x) };
   return Object.assign(out, { T: out.S && out.W ? total4(out) : null });
-}
-// 모의고사 점수: 그 시험에서 푼 것만으로 (난이도는 넣고, 전에 푼 것과 학원 점수는 빼고) 낸 { R, L, S, W, T }와, 그것까지 다 넣은 실제 시험 예상 real
-function mockScore(id, runs, scores = [], g = {}) {
-  const v = fullScore(id, runs.filter(r => r.full === id), [], g);
-  return v && Object.assign(v, { real: fullScore(id, runs, scores, g) });
 }
 // scores: 선생님이 적은 점수 [{ kind: 'mock'(학원 모의고사) | 'real'(실제 시험), date: 'YYYY-MM-DD', R, L, S, W }]
 // { n: 과목별 문항 수, sets: 과목별로 다 푼 회차 수, mock: 쓴 모의고사 수, prev: 쓴 이전 실제 점수, score: { T, R, L, W, S, raw 반올림 전 총점, lo, hi 범위, w 범위 반폭, weak 자료가 적음 } 또는 null(자료 부족), types: 유형별 정답률 (20문제 이상 푼 유형만) }
