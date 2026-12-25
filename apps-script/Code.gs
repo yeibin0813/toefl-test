@@ -5,7 +5,7 @@
 // 입장 코드가 맞는 학생에게만 이 서버가 꺼내 보낸다.
 // 리스닝 해설(문항별 해설·해석과 묶음별 스크립트·해석)은 "리스닝해설" 시트에 회차마다 한 줄로 있고, 정답 공개일 때 다시 보기에서만 보낸다.
 
-const SH = { settings: '설정', tests: '문제', results: '결과', lc: '리스닝', lcx: '리스닝해설', wr: '라이팅', voc: '구문단어', sp: '스피킹', spdiag: '스피킹진단', draft: '중간저장', mk: '묶기', note: '오답노트', wb: '단어장', score: '실제점수', pred: '예상점수', full: '풀모의고사', auto: '자동채점', place: '배치고사' };
+const SH = { settings: '설정', tests: '문제', results: '결과', lc: '리스닝', lcx: '리스닝해설', wr: '라이팅', voc: '구문단어', sp: '스피킹', spdiag: '스피킹진단', draft: '중간저장', mk: '묶기', note: '오답노트', wb: '단어장', score: '실제점수', pred: '예상점수', full: '풀모의고사', auto: '자동채점', place: '배치고사', uid: '어셔아이디' };
 // 학생 스피킹 녹음을 두는 드라이브 폴더 (기록 하나당 파일 하나, 선생님 드라이브에만 있다)
 const SP_REC_FOLDER = '토플 스피킹 녹음';
 const LC_FOLDER = '토플 리스닝 음원';
@@ -140,6 +140,7 @@ const FULL_HEADERS = ['ID', '채점 시각', '이름', '반', '이메일', '토�
 const AUTO_HEADERS = ['기록 ID', '채점 시각', '이름', '반', '종류', '이메일·인터뷰', '토론·따라 말하기', '이유', '이메일 첨삭', '토론 첨삭'], AUTO_LEN = 8;  // 첨삭(JSON, wrFix_)은 길어서 점수를 낼 때는 앞 8칸만 읽는다. 종류: wr(이메일, 토론) | sp(인터뷰, 따라 말하기)
 const PRED_HEADERS = ['저장 시각', '이름', '반', '총점', '리딩', '리스닝', '라이팅', '스피킹', '반올림 전', '아래', '위', '쓴 자료', '식'];
 // 어셔의 배치고사: 맞은 개수와 만점 그대로 (6.0 만점이 아니라 예상 점수 계산에는 쓰지 않는다)
+const UID_HEADERS = ['적은 시각', '이름', '반', '어셔 아이디', '선생님 확인'];
 const PLACE_HEADERS = ['가져온 시각', '이름', '반', '시험 날짜', 'SW1', 'SW1 만점', 'SW2', 'SW2 만점', 'RC', 'RC 만점', 'LC', 'LC 만점'];
 const SCORE_KIND = { real: '실제 시험', mock: '학원 모의고사' };
 const CLAUDE_MODEL = 'claude-sonnet-5-5';
@@ -174,6 +175,17 @@ const API = {
     return { fullTests, tests: tests.filter(t => rcOpen_(open, t.id) && !kept('rc', t.id)).map(testSummary_), tpo: all.filter(t => isTpo_(t.id)).map(testSummary_), synAll: synAll_(tests.filter(t => !kept('rc', t.id))), lcTests: lcs.filter(t => lcOpen_(open, t) && !lcKept_(open, t)).map(lcSummary_),
       wrTests: wrs.filter(t => wrOpen_(open, t.id) && !kept('wr', t.id)).map(wrSummary_), wrKeys: wrs.filter(t => wrKeyOpen_(open, t.id) && !kept('wr', t.id)).map(wrSummary_),
       vocSets: allVoc_().filter(v => vocOpen_(open, v.id)).map(vocSummary_), spTests: sps.filter(t => spOpen_(open, t.id) && !kept('sp', t.id)).map(spSummary_), pa: !!paConf_(), grade: !!claudeKey_() };
+  },
+  // 입장할 때 적은 어셔 아이디 (안 적어도 된다). 이름·반·아이디마다 한 줄. 바꾸거나 지우면 그 기기에서 전에 적은 것(was)을 다른 반에 적은 줄까지, 선생님 확인과 함께 지운다. 다른 기기에서 적은 다른 아이디는 이름이 같은 다른 학생일 수 있어 둔다
+  saveUid(r) {
+    checkCode_(r.code);
+    const name = clip_(String(r.name || '').trim(), 60), cls = clip_(r.cls, 60), uid = String(r.uid || '').trim().toLowerCase();
+    if (!name || (uid && !/^[\w.@-]{2,60}$/.test(uid))) throw new Error('어셔 아이디를 다시 확인해 주세요.');
+    withLock_(() => {
+      const sheet = sheet_(SH.uid), was = String(r.was || '').trim().toLowerCase(), rows = uidRows_(sheet).filter(x => x.key === nameKey_(name));
+      if (was !== uid) dropRows_(sheet, rows.filter(x => x.uid === was));
+      if (uid && !rows.some(x => x.cls === cls && x.uid === uid)) appendRows_(sheet, [[new Date(), txt_(name), txt_(cls), txt_(uid), '']]);
+    });
   },
   getTest(r) {
     checkCode_(r.code);
@@ -1080,7 +1092,7 @@ const API = {
     withLock_(() => {
       // 한 줄만 지울 때는 점수 칸만 비운다. 줄이 남아 있어야 어셔 연동이 지운 점수를 다음 날 다시 넣지 않는다
       const s = sheet_(SH.score); if (r.id) scoreRows_(s).filter(x => x.id === String(r.id)).forEach(x => s.getRange(x.row, 7, 1, 4).setValues([['', '', '', '']])); else dropRows_(s, scoreRows_(s, true).filter(mine));
-      if (!r.id) { const p = sheet_(SH.pred), f = sheet_(SH.full); dropRows_(p, predRows_(p).filter(mine)); dropRows_(f, fullRows_(f).filter(mine)); const a = sheet_(SH.auto); dropRows_(a, autoRows_().filter(mine)); const b = sheet_(SH.place); dropRows_(b, placeRows_(b).filter(mine)); }
+      if (!r.id) { const p = sheet_(SH.pred), f = sheet_(SH.full); dropRows_(p, predRows_(p).filter(mine)); dropRows_(f, fullRows_(f).filter(mine)); const a = sheet_(SH.auto); dropRows_(a, autoRows_().filter(mine)); const b = sheet_(SH.place); dropRows_(b, placeRows_(b).filter(mine)); const d = sheet_(SH.uid); dropRows_(d, uidRows_(d).filter(mine)); }
     });
     return { scores: scoreList_() };
   },
@@ -1097,6 +1109,17 @@ const API = {
     let out; try { out = usherScores_(id, pass); } catch (e) { out = { err: e.message }; }
     out.at = Date.now(); p.setProperty('USHER_LAST', JSON.stringify(out)); c.remove('usher');
     return { usher: Object.assign({ on: true }, out), scores: scoreList_(), places: placeRows_(sheet_(SH.place)) };
+  },
+  // 이름과 아이디 주인이 다를 때(ask) 선생님의 답. 같은 학생이면 다음에 점수를 가져올 때부터 이어지고, 아니면(no) 적은 아이디를 지운다
+  okUsher(r) {
+    checkPw_(r.pw);
+    withLock_(() => {
+      const sheet = sheet_(SH.uid), rows = uidRows_(sheet).filter(x => x.key === nameKey_(r.name) && x.uid === String(r.uid));
+      if (!rows.length) throw new Error('그사이 학생이 아이디를 바꿨어요. 「지금 가져오기」를 눌러 다시 확인해 주세요.');
+      if (r.no) dropRows_(sheet, rows); else rows.forEach(x => sheet.getRange(x.row, 5).setValue('Y'));
+    });
+    const p = PropertiesService.getScriptProperties(); let last = null; try { last = JSON.parse(p.getProperty('USHER_LAST')); } catch (e) {}
+    if (last && last.ask) { last.ask = last.ask.filter(x => nameKey_(x.name) !== nameKey_(r.name) || x.uid !== String(r.uid)); p.setProperty('USHER_LAST', JSON.stringify(last)); }
   },
   // 관리자 화면에서 넣은 어셔 아이디·비밀번호를 스크립트 속성에 둔다. 로그인되는 것만 저장하고, off면 지운다. 저장된 값은 화면으로 돌려주지 않는다
   setUsher(r) {
@@ -2805,14 +2828,24 @@ function usherScores_(id, pass) {
     (c.courseList || []).forEach(x => courses.push({ id: String(x.id), m: months[i], label: usherKey_((g[x.course_group_id] || '') + (x.name || '')) }));
   });
   if (!courses.length) throw new Error('어셔에서 반 목록을 받지 못했어요.');
-  const who = {};  // 이름 → { 어셔 학생 번호: [수강한 반] }
-  every(post('/enrollment/getAchieveToeflExamRealList.do', courses.map(c => ({ course_id: c.id })))).forEach((r, i) => (r.enrollmentList || []).forEach(e => { const k = usherKey_((e.last_name || '') + (e.first_name || '')), w = who[k] = who[k] || {}; (w[e.user_id] = w[e.user_id] || []).push(courses[i].label); }));
-  const found = [], none = [], twins = [];
-  Object.values(stu).forEach(s => {
-    const w = who[usherKey_(s.name)], ids = Object.keys(w || {}), cls = usherKey_(s.cls).replace(/반$/, '');
-    if (!ids.length) return none.push(s.name);
+  const who = {}, acct = {};  // 이름 → { 어셔 학생 번호: [수강한 반] }, 아이디 → { 어셔 학생 번호: 이름 }
+  every(post('/enrollment/getAchieveToeflExamRealList.do', courses.map(c => ({ course_id: c.id })))).forEach((r, i) => (r.enrollmentList || []).forEach(e => {
+    const real = (e.last_name || '') + (e.first_name || ''), k = usherKey_(real), w = who[k] = who[k] || {}, a = String(e.username || '').trim().toLowerCase(); (w[e.user_id] = w[e.user_id] || []).push(courses[i].label);
+    (acct[a] = acct[a] || {})[e.user_id] = real.trim();
+  }));
+  const found = [], none = [], twins = [], ask = [], typed = {}; uidRows_(sheet_(SH.uid)).forEach(x => { (typed[x.key] = typed[x.key] || []).push(x); });
+  Object.keys(stu).forEach(key => {
+    const s = stu[key], w = who[usherKey_(s.name)], ids = Object.keys(w || {}), cls = usherKey_(s.cls).replace(/반$/, ''), mine = (typed[key] || []).map(x => ({ uid: x.uid, ok: x.ok, c: usherKey_(x.cls).replace(/반$/, ''), us: Object.keys(acct[x.uid] || {}) }));
+    // 학생이 적은 아이디: 주인 이름이 같거나(문제를 푼 반에서 적은 것만) 선생님이 확인한 것만 믿는다 (친구 아이디를 적어도 점수가 섞이지 않게)
+    const sure = [...new Set([].concat(...mine.map(x => x.us.filter(u => x.ok || (ids.includes(u) && s.cs.has(x.c))))))], own = [...new Set(ids.concat(sure))];
+    if (!own.length) {
+      const seen = mine.filter((x, i) => x.us.length && mine.findIndex(y => y.uid === x.uid) === i); seen.forEach(x => ask.push({ name: s.name, uid: x.uid, real: x.us.map(u => acct[x.uid][u]).join(', ') }));
+      return seen.length || none.push(s.name + (mine.length ? ' (적은 아이디도 없음)' : ''));
+    }
     // 우리 사이트에서 그 이름으로 쓴 반이 어셔의 두 학생에게 걸치면, 둘 다 여기서 푸는 것이라 누구 점수인지 알 수 없다
-    const same = ids.filter(u => w[u].some(c => s.cs.has(c))), u = ids.length === 1 ? ids[0] : same.length === 1 && w[same[0]].includes(cls) ? same[0] : null;
+    const same = ids.filter(u => w[u].some(c => s.cs.has(c))), me = sure.length === 1 ? sure[0] : '';
+    // 같은 이름이 어셔에 여럿이면, 이 이름으로 푼 반이 모두 그 아이디를 적은 반이거나 그 학생의 어셔 반일 때만 아이디를 믿는다
+    const u = own.length === 1 ? own[0] : sure.length ? (me && same.every(x => x === me) && [...s.cs].every(c => ((w || {})[me] || []).includes(c) || mine.some(x => x.c === c && x.us.includes(me))) ? me : null) : same.length === 1 && w[same[0]].includes(cls) ? same[0] : null;
     if (u) found.push(Object.assign({ u }, s)); else twins.push(s.name);
   });
   const today = kst.toISOString().slice(0, 10), rows = [], place = []; let fail = 0;
@@ -2842,7 +2875,7 @@ function usherScores_(id, pass) {
     });
     if (fresh.length) appendRows_(b, fresh); placed = fresh.length;
   });
-  return { added, placed, students: found.length, fail, none: none.slice(0, 60), twins: twins.slice(0, 20) };
+  return { added, placed, students: found.length, fail, none: none.slice(0, 60), twins: twins.slice(0, 20), ask: ask.slice(0, 20) };
 }
 // ---------- 예상 점수 ----------
 // 예상은 반이 달라도 이름(띄어쓰기 빼고)으로 묶는다: 특강 차수나 반이 바뀌어도 자료가 이어지게.
@@ -2850,6 +2883,10 @@ function usherScores_(id, pass) {
 function nameKey_(name) { return '|' + String(name == null ? '' : name).replace(/\s+/g, '').toLowerCase(); }
 const un_ = v => String(v).replace(/^'/, '');
 const ymd_ = v => (v instanceof Date ? new Date(v.getTime() + 324e5).toISOString().slice(0, 10) : un_(v));
+function uidRows_(sheet) {
+  const n = sheet.getLastRow() - 1;
+  return n < 1 ? [] : sheet.getRange(2, 1, n, UID_HEADERS.length).getValues().map((v, i) => ({ row: i + 2, cls: un_(v[2]), key: nameKey_(un_(v[1])), uid: un_(v[3]), ok: !!v[4] }));
+}
 function placeRows_(sheet) {
   const n = sheet.getLastRow() - 1;
   return n < 1 ? [] : sheet.getRange(2, 1, n, PLACE_HEADERS.length).getValues().map((v, i) => ({ row: i + 2, name: un_(v[1]), cls: un_(v[2]), key: nameKey_(un_(v[1])), date: ymd_(v[3]), v: v.slice(4).map(x => Number(x) || 0) }));
@@ -2949,6 +2986,8 @@ function sheet_(name) {
     sheet.appendRow(SCORE_HEADERS); sheet.getRange('B:B').setNumberFormat('yyyy-mm-dd hh:mm');
   } else if (name === SH.place) {
     sheet.appendRow(PLACE_HEADERS); sheet.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm');
+  } else if (name === SH.uid) {
+    sheet.appendRow(UID_HEADERS); sheet.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm');
   } else if (name === SH.full) {
     sheet.appendRow(FULL_HEADERS); sheet.getRange('B:B').setNumberFormat('yyyy-mm-dd hh:mm');
   } else if (name === SH.auto) {
