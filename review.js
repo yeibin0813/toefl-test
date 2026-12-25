@@ -191,16 +191,16 @@ function lcReviewItems(V, player) {
 const wrEmail = m => `<p class="wrq">${esc(m.situation)}</p><p class="wrq">${esc(m.task)}</p>`;
 const wrDisc = d => `<p class="wrq">${esc(d.question)}</p><div class="wrpost prof"><b>${esc(d.prof.name)}</b><p>${esc(d.prof.text)}</p></div>
   ${d.students.map(s => `<div class="wrpost"><b>${esc(s.name)}</b><p>${esc(s.text)}</p></div>`).join('')}`;
-// 라이팅 다시 보기: 재배열은 앞 문장·만든 문장·정답(정답 공개일 때), 이메일·토론은 문제·쓴 글·모범 답안(정답 공개일 때). 재배열만 푼 기록(secs)은 재배열만
+// 라이팅 다시 보기: 재배열은 앞 문장·만든 문장·정답(정답 공개일 때), 이메일·토론은 문제·쓴 글·모범 답안(해설지가 열렸을 때). 재배열만 푼 기록(secs)은 재배열만
 function wrReviewBody(V) {
-  const by = rowMap(V.r.rows), w = V.content.wr, es = V.content.essays || {}, mine = RV_MINE === '내 답' ? '내 글' : '학생 글';
+  const some = V.r.rows.some(x => x.correct), by = rowMap(V.r.rows), w = V.content.wr, es = V.content.essays || {}, mine = RV_MINE === '내 답' ? '내 글' : '학생 글';
   const build = w.build.map(b => {
     const x = by[b.k || '0-' + b.n]; if (!x) return ''; V.seen.add(x.k);  // 틀린 문제 다시 풀기는 문항 키가 "회차-번호"
     if (V.onlyWrong && x.ok) return '';
     return `<div class="sheet rvq${x.ok ? '' : ' wrong'}"><div class="rvqh"><span class="mark ${x.ok ? 'ok' : 'bad'}">${x.ok ? 'O' : 'X'}<span class="sr">${x.ok ? ' 맞음' : ' 틀림'}</span></span>
       <span><span class="num">${b.n}.</span> ${esc(b.ctx)}</span></div>
       <div class="wrsent"><span class="tag">${RV_MINE}</span>${x.given ? esc(x.given) : '<span class="note">문장을 만들지 않았어요.</span>'}</div>
-      ${x.correct && !x.ok ? `<div class="wrsent ok"><span class="tag ok">정답</span>${esc(x.correct)}</div>` : ''}
+      ${x.correct && !x.ok ? `<div class="wrsent ok"><span class="tag ok">정답</span>${esc(x.correct)}</div>` : !x.correct && some ? '<div class="note">이 문제의 정답은 아직 열리지 않았어요.</div>' : ''}
       ${b.x ? `<div class="rvx"><b>해설</b><p>${esc(b.x)}</p></div>` : wrBuildX(w.x, b.n)}</div>`;
   }).join('');
   const fix = V.content.fix || {}, essay = (title, prompt, text, model, xo, f, k) => `<section class="stack"><h3 class="rvmod">${title}</h3><div class="sheet stack">${prompt}</div>
@@ -225,7 +225,7 @@ function wrFixBody(f, id) {
     ${f.t ? box(`fx|${id}|t`, '항목별 평가', `<ul class="wrcrit">${WR_CRIT.map((l, i) => { const r = WR_RATE[(f.t[i] || '').toLowerCase()]; return r ? `<li><span>${l}</span><span class="pill ${r[0]}">${r[1]}</span></li>` : ''; }).join('')}</ul>`) : ''}
     <p class="note" style="margin:0">AI가 한 첨삭이라 틀릴 수 있어요. 문법과 표현은 고칠 곳 3개마다, 논리는 5개마다 0.5점씩 빠져요.</p>`;
 }
-// 라이팅 해설 (해설지가 열렸을 때만 서버가 보낸다): 재배열 한 문항의 해설, 모범 답안의 해석·구성·핵심 표현
+// 라이팅 해설 (재배열은 정답이 보이는 기록에, 모범 답안은 해설지가 열렸을 때만 서버가 보낸다): 재배열 한 문항의 해설, 모범 답안의 해석·구성·핵심 표현
 const wrBuildX = (x, n) => { const t = x && x.build && x.build[n]; return t ? `<div class="rvx"><b>해설</b><p>${esc(t)}</p></div>` : ''; };
 function wrModelX(xo) {
   if (!xo || !xo.ko) return '';
@@ -245,21 +245,22 @@ function wrKeyBody(k) {
 }
 // 스피킹 다시 보기: 따라 말하기는 문장(답지)과 내 녹음, 인터뷰는 질문·예시 답안과 내 녹음.
 // urls: { 'l-1': 녹음 주소, ... } (아직 받지 않았으면 null — 그때는 녹음 자리를 비워 둔다)
+// V.only: 그 문항만, 한국어로 (오답 노트)
 // 따라 말하기 한 문장이 틀렸는지: 녹음이 없거나, 음성 인식으로 맞춰 본 일치율이 80% 아래 (서버 lnrWrong_와 같다)
 const spLnrWrong = y => y.kind === 'sl' && (!y.ok || (y.m != null && y.m < 80));
 function spReviewBody(V, urls) {
   const c = V.content && V.content.sp; if (!c || !c.lnr) return '';
   // 학생 화면은 실제 시험처럼 영어로, 관리자 화면은 한국어로
-  const en = RV_MINE === '내 답', by = rowMap(V.r.rows), mine = en ? 'My recording' : '학생 녹음', model = en ? 'Sample answer' : '예시 답안';
+  const en = RV_MINE === '내 답' && !V.only, by = rowMap(V.r.rows), mine = en ? 'My recording' : V.only ? '내 녹음' : '학생 녹음', pick = xs => xs.filter(x => !V.only || V.only === (xs === c.lnr.items ? 'l-' : 'i-') + x.n), model = en ? 'Sample answer' : '예시 답안';
   const rec = k => (!urls ? '' : urls[k] ? `<div class="sprec"><span class="tag">${mine}</span><audio controls preload="metadata" src="${urls[k]}"></audio></div>`
     : `<div class="sprec"><span class="tag">${mine}</span><span class="note">${en ? 'No recording.' : '녹음이 없어요.'}</span></div>`);
-  const lnr = c.lnr.items.map(x => { const k = 'l-' + x.n; V.seen && V.seen.add(k); const r = by[k];
+  const lnr = pick(c.lnr.items).map(x => { const k = 'l-' + x.n; V.seen && V.seen.add(k); const r = by[k];
     return `<div class="sheet rvq"><div class="rvqh"><span class="num">${x.n}.</span><span>${x.script ? esc(x.script) : `<span class="note">${en ? 'The sentence will appear when your teacher shows the answers.' : '정답 공개가 꺼져 있어 문장은 보이지 않아요.'}</span>`}${x.src ? ` <span class="note">(${esc(x.src)})</span>` : ''}</span></div>${r ? rec(k) + spHeardLine(r, en) : ''}</div>`; }).join('');
-  const iv = c.iv.items.map(x => { const k = 'i-' + x.n; V.seen && V.seen.add(k); const r = by[k];
+  const iv = pick(c.iv.items).map(x => { const k = 'i-' + x.n; V.seen && V.seen.add(k); const r = by[k];
     return `<div class="sheet rvq"><div class="rvqh"><span class="num">${x.n}.</span><span>${esc(x.script)}</span></div>${r ? rec(k) : ''}
       ${x.model ? `<div class="wrbox model"><div class="eyebrow">${model}</div><p>${esc(x.model)}</p></div>` : ''}</div>`; }).join('');
   // 한 섹션만 푼 기록(secs)은 그 섹션만
-  const on = s => !V.r || !V.r.secs || V.r.secs.includes(s);
+  const on = s => (V.only ? V.only[0] === s[0] : !V.r || !V.r.secs || V.r.secs.includes(s));
   return (on('lnr') ? `<section class="stack"><h3 class="rvmod">Listen and Repeat</h3><p class="note" style="margin:0">${esc(c.lnr.situation)}</p>${lnr}</section>` : '')
     + (on('iv') ? `<section class="stack"><h3 class="rvmod">Take an Interview</h3><p class="note" style="margin:0">${esc(c.iv.situation)}</p>${iv}</section>` : '');
 }

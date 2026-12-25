@@ -36,11 +36,11 @@ function viewFullList() {
       <div class="stack" style="gap:8px"><button class="btn primary" data-act="fullNew" data-id="h${t.nos.slice(0, 2).join('_')}">리딩·리스닝만</button>${t.nos.length === 4 ? `<button class="btn primary" data-act="fullNew" data-id="f${t.nos.join('_')}">네 과목 전체</button>` : ''}</div></article>`).join('')}</section>` : `<div class="banner">지금은 풀 수 있는 풀 모의고사가 없어요. 선생님께 문의하세요.</div>`}
     ${done.length ? `<section class="sheet stack"><h2 style="font-size:18px">다 푼 풀 모의고사</h2><ul class="drlist">${done.map(f => row(f, sc[f.id] ? fullTotal(sc[f.id]) : '제출 끝', '점수·오답 노트')).join('')}</ul></section>` : ''}`;
 }
-// 다 푼 시험의 오답 노트: 부분마다 틀린 문제 수와 단추. 스피킹은 틀린 문제가 없어 다시 보기만
+// 다 푼 시험의 오답 노트: 부분마다 틀린 문제 수와 단추. 스피킹은 늘 (인터뷰는 틀린 문제를 세지 않는다)
 function fullNotes(f, parts) {
   return `<section class="sheet stack" style="max-width:640px"><h2 style="font-size:18px">오답 노트</h2><ul class="drlist">${parts.map(([k, l]) => {
-    const a = fullRec(f.id, k), shut = !a || a.hidden, n = shut || k === 'sp' ? 0 : a.total - a.score;
-    return `<li><div><b>${l}</b><div class="note">${shut ? '이 회차는 지금 닫혀 있어요' : k === 'sp' ? '내 녹음과 예시 답안' : (k === 'wr' ? '재배열 ' : '') + (n ? `틀린 문제 ${n}개` : '틀린 문제가 없어요')}</div></div>${shut ? '' : n ? `<div>${k === 'wr' ? `<button class="btn small" data-act="review" data-id="${esc(a.id)}" data-back="full">내 글과 첨삭</button> ` : ''}<button class="btn small primary" data-act="fullNote" data-id="${esc(a.id)}">오답 노트</button></div>` : `<button class="btn small" data-act="review" data-id="${esc(a.id)}" data-back="full">다시 보기</button>`}</li>`; }).join('')}</ul></section>`;
+    const a = fullRec(f.id, k), shut = !a || a.hidden, n = shut ? 0 : k === 'sp' ? 1 : a.total - a.score || (k === 'wr' && 1);
+    return `<li><div><b>${l}</b><div class="note">${shut ? '이 회차는 지금 닫혀 있어요' : k === 'sp' ? '내 녹음과 예시 답안' : k === 'wr' ? `재배열 ${a.total > a.score ? `틀린 문제 ${a.total - a.score}개` : '모두 맞음'}, 이메일·토론 첨삭` : n ? `틀린 문제 ${n}개` : '틀린 문제가 없어요'}</div></div>${shut ? '' : n ? `<div>${k === 'wr' || k === 'sp' ? `<button class="btn small" data-act="review" data-id="${esc(a.id)}" data-back="full">${k === 'wr' ? '내 글과 첨삭' : '다시 보기'}</button> ` : ''}<button class="btn small primary" data-act="fullNote" data-id="${esc(a.id)}">오답 노트</button></div>` : `<button class="btn small" data-act="review" data-id="${esc(a.id)}" data-back="full">다시 보기</button>`}</li>`; }).join('')}</ul></section>`;
 }
 // 기록을 열고 바로 틀린 문제의 오답 노트로. 할 수 없으면(정답 공개가 꺼짐) 다시 보기 화면에 까닭이 나온다
 async function fullNote(id) {

@@ -7,7 +7,7 @@
 <title>NEW TOEFL 모의고사</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
-<link rel="stylesheet" href="style.css?v=40">
+<link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
 <div id="app"></div>
@@ -15,15 +15,15 @@
 <script src="https://yeibin0813.github.io/dictation/classes.js"></script>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=41"></script>
+<script src="review.js?v=42"></script>
 <script src="listening.js?v=6"></script>
 <script src="wrong.js?v=35"></script>
 <script src="writing.js?v=6"></script>
 <script src="voc.js?v=3"></script>
 <script src="speaking.js?v=31"></script>
 <script src="draft.js?v=2"></script>
-<script src="full.js?v=4"></script>
-<script src="note.js?v=11"></script>
+<script src="full.js?v=5"></script>
+<script src="note.js?v=12"></script>
 <script>
 const LS = 'toefl-rq2';
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(LS + k)); } catch (e) { return null; } };
@@ -553,7 +553,7 @@ function viewResult() {
 }
 
 /* ---------- 다시 보기 ---------- */
-// 기록 하나를 서버에서 받아 문제와 함께 보여 준다. 문제는 지금 열린 회차만, 정답은 정답 공개가 켜져 있을 때만 온다.
+// 기록 하나를 서버에서 받아 문제와 함께 보여 준다. 문제는 지금 열린 회차만, 정답은 정답 공개가 켜져 있을 때만 온다 (라이팅은 서버 wrSee_).
 async function openReview(id, back) {
   const cur = S.review = { id, back, status: 'loading', onlyWrong: false };
   S.screen = 'review'; render(); window.scrollTo(0, 0);
@@ -562,9 +562,14 @@ async function openReview(id, back) {
     if (S.review !== cur) return;
     Object.assign(cur, { status: 'ok', r: j.result, showAnswers: j.showAnswers, content: j.content });
     // 스피킹: 내 녹음을 받아 재생 주소로 둔다
-    if (j.result.sp && !j.result.hidden) { if (S.screen === 'review') render(); const g = await api('getRecording', Object.assign(me(), { id })); if (S.review === cur) cur.urls = spRecUrls(g.pack); }
-  } catch (e) { if (S.review !== cur) return; if (cur.status === 'ok') cur.recErr = e.message; else { cur.status = 'err'; cur.err = e.message; } }
+    if (j.result.sp && !j.result.hidden) rvRec(cur);
+  } catch (e) { if (S.review !== cur) return; cur.status = 'err'; cur.err = e.message; }
   if (S.screen === 'review') render();
+}
+// 녹음은 화면을 먼저 보인 뒤에 (그사이 오답 노트로 갔어도 온 대로 보인다)
+async function rvRec(cur) {
+  try { const g = await api('getRecording', Object.assign(me(), { id: cur.id })); if (S.review === cur) cur.urls = spRecUrls(g.pack); } catch (e) { cur.recErr = e.message; }
+  if (S.review === cur && S.screen === 'review') render(); else if (S.review === cur && S.screen === 'note' && N) nRender();
 }
 // 목록에서 열었으면 그 기록 줄로 돌아간다
 function closeReview() {
@@ -590,7 +595,9 @@ function viewReview() {
   const table = rest.length ? `<p class="note" style="margin:0">${V.content ? '문제가 바뀌어서 아래 문항은 표로만 보여 줘요.' : '문제를 불러올 수 없어서 표로만 보여 줘요.'}</p>${reviewTable({ rows: rest }, false, V.showAnswers)}` : '';
   const none = V.onlyWrong && !r.rows.some(x => !x.ok || spLnrWrong(x)) ? `<div class="tablebox"><div class="empty">틀린 문항이 없어요.</div></div>` : '';
   return `<div class="stack">${head}${scoreBlock(r)}
-    ${V.showAnswers ? '' : `<div class="banner">${r.wr ? `이 회차 해설지가 아직 열리지 않아서 정답${r.secs ? '' : '과 모범 답안'}은 보이지 않아요. 맞았는지 틀렸는지만 보여요.` : '선생님이 정답 공개를 꺼 두셔서 맞았는지 틀렸는지만 보여요.'}</div>`}
+    ${V.showAnswers ? '' : `<div class="banner">${r.wr ? `이 ${r.wr.wrong ? '문제들의' : '회차'} 정답은 아직 열리지 않았어요. 맞았는지 틀렸는지만 보여요.` : '선생님이 정답 공개를 꺼 두셔서 맞았는지 틀렸는지만 보여요.'}</div>`}
+    ${r.wr && !r.secs && V.content && V.showAnswers && !V.content.wr.email.model ? '<div class="banner">이메일·토론 모범 답안은 이 회차 해설지가 열리면 보여요.</div>' : ''}
+    ${r.wr && V.content && (!V.content.fix || GR.busy.has(r.id) || (S.pred && S.pred.recs && S.pred.recs[r.id])) ? viewGrade(r) + (gradeOn(r) && !V.content.fix ? '<p class="note" style="margin:0">점수를 받으면 첨삭한 문장으로 이메일·토론 오답 노트도 할 수 있어요.</p>' : '') : ''}
     ${r.cut ? `<div class="banner">지금 닫혀 있는 회차의 ${r.cut}문항은 빼고 보여 줘요. 위 점수는 남은 문항만 센 거예요${r.orig ? ` (처음 점수 <span class="num">${r.orig.score}/${r.orig.total}</span>)` : ''}.</div>` : ''}
     <div class="toolbar"><label class="check note"><input type="checkbox" id="rvOnlyWrong"${V.onlyWrong ? ' checked' : ''}> 틀린 문항만 보기</label><span class="spacer"></span>${typeof noteBtn === 'function' ? noteBtn(V) : ''}${back}</div>
     ${none || body + table}
@@ -611,7 +618,9 @@ function render() {
     : S.screen === 'lcpick' && S.lcPick ? viewLcPick() : S.screen === 'review' && S.review ? viewReview() : S.screen === 'wrong' && W ? viewWrong()
     : S.screen === 'wrkey' && S.wrKey ? viewWrKey() : S.screen === 'note' && N ? viewNote() : S.screen === 'wb' ? viewWb() : S.screen === 'full' && S.full ? viewFull() : viewHome();
   const modal = viewModal();  // 창이 떠 있으면 뒤 화면은 키보드로도 못 건드린다
+  const au = S.screen === 'note' && document.querySelector('.sprec audio');  // 오답 노트에서 듣던 내 녹음은 이유를 골라 다시 그려도 끊기지 않게 그 재생기를 그대로 둔다
   app.innerHTML = topBar() + `<main class="wrap"${modal ? ' inert' : ''}>${view}</main>` + modal;
+  const au2 = au && document.querySelector('.sprec audio'); if (au2 && au2.src === au.src) au2.replaceWith(au);
   spAfterRender();
   document.body.classList.toggle('exam-on', S.screen === 'exam' && !!S.exam);
   document.body.classList.toggle('review-on', (S.screen === 'review' && !!S.review) || (S.screen === 'wrong' && !!W) || (S.screen === 'wrkey' && !!S.wrKey) || (S.screen === 'note' && !!N) || S.screen === 'wb');
