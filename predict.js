@@ -139,6 +139,7 @@ const fullNos = id => id.slice(1).split('-')[0].split('_'), fullNo = id => fullN
 // 그 시험의 채점: 선생님이 적은 것이 먼저, 빈 칸은 AI 채점(wr·sp: 그 시험에서 낸 기록의 { a, b })
 const gradesFor = (g, wr, sp) => ({ E: (g && g.E) || (wr && wr.a), D: (g && g.D) || (wr && wr.b), I: (g && g.I) || (sp && sp.a), N: (g && g.N) || (sp && sp.b) });
 // 풀 모의고사 하나의 6.0 만점 점수 { R, L, S, W, T }: 채점이 안 된 과목과 총점은 null. 리딩·리스닝이 다 없으면 null
+// 그 시험만 보면(runs를 그 시험 것만 넣으면) 실제 시험과 0.5점 안이 100번 중 81번, 전에 푼 것과 학원 점수까지 보면 93번이라 다 넣은 것을 보여 준다
 // runs: 그 학생 기록 전부 (full: 풀 모의고사 ID), g: 채점 { E 이메일, D 토론, I 인터뷰, N 따라 말하기 }. 전에 풀어 본 회차여도 이 시험에서 낸 답으로 센다
 function fullScore(id, runs, scores = [], g = {}) {
   const [r, l, w] = fullNos(id), key = r => (r.lc ? r.lc.id : r.wr ? 'W' + r.wr.id : r.testId), own = runs.filter(r => r.full === id), mine = new Set(own.map(key));
@@ -147,11 +148,6 @@ function fullScore(id, runs, scores = [], g = {}) {
   const { x, at } = seen(ms, ms.filter(m => ['R' + r, 'Lnew-' + l, 'W' + w].includes(m.set)), scores); withBuild(x, ms, at);
   const out = { R: R.score, L: L.score, S: taskScore('S', g.I, g.N, x), W: taskScore('W', g.E, g.D, x) };
   return Object.assign(out, { T: out.S && out.W ? total4(out) : null });
-}
-// 모의고사 점수: 그 시험에서 푼 것만으로 (난이도는 넣고, 전에 푼 것과 학원 점수는 빼고) 낸 { R, L, S, W, T }와, 그것까지 다 넣은 실제 시험 예상 real
-function mockScore(id, runs, scores = [], g = {}) {
-  const v = fullScore(id, runs.filter(r => r.full === id), [], g);
-  return v && Object.assign(v, { real: fullScore(id, runs, scores, g) });
 }
 // scores: 선생님이 적은 점수 [{ kind: 'mock'(학원 모의고사) | 'real'(실제 시험), date: 'YYYY-MM-DD', R, L, S, W }]
 // { n: 과목별 문항 수, sets: 과목별로 다 푼 회차 수, mock: 쓴 모의고사 수, prev: 쓴 이전 실제 점수, score: { T, R, L, W, S, raw 반올림 전 총점, lo, hi 범위, w 범위 반폭, weak 자료가 적음 } 또는 null(자료 부족), types: 유형별 정답률 (20문제 이상 푼 유형만) }
