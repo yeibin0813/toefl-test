@@ -255,6 +255,8 @@ tr.badrow td { background: var(--bad-soft); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 18px; flex-wrap: wrap; }
 .tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 10px 14px; font-weight: 600; color: var(--muted); margin-bottom: -1px; }
 .tab.on { color: var(--accent); border-bottom-color: var(--accent); }
+#fullBox { scroll-margin-top: 68px; }
+.fwhy { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; font-size: 14px; }
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .form { display: grid; gap: 14px; max-width: 520px; }
 .hint { font-size: 13px; color: var(--muted); margin: 0; }

@@ -7,7 +7,7 @@
 <title>모의고사 관리자</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=41">
+<link rel="stylesheet" href="style.css?v=42">
 </head>
 <body>
 <div id="app"></div>
@@ -264,7 +264,7 @@ function viewPred() {
     ${real.length ? `<div class="tablebox"><table><thead><tr><th>시험 본 날</th><th>반</th><th>이름</th><th>실제 총점</th><th>예상 총점</th><th>차이</th><th>과목별 실제 / 예상 (리딩 · 리스닝 · 라이팅 · 스피킹)</th><th>예상 저장</th></tr></thead><tbody>
       ${real.map(x => { const p = x.pred, d = p && p.T - total4(x); return `<tr style="white-space:nowrap"><td class="num">${esc(x.date)}</td><td>${esc(x.cls)}</td><td style="white-space:nowrap"><b>${esc(x.name)}</b></td><td class="num"><b>${f1(total4(x))}</b></td>${!p ? '<td colspan="4" class="note">시험 전에 저장된 예상이 없어요</td>' : `<td class="num">${f1(p.T)} <span class="note">(${range(p)})</span></td><td class="num${Math.abs(d) >= 1 ? ' mark bad' : ''}">${d > 0 ? '+' : ''}${f1(d)}${inR(x) ? '' : ' <span class="note">범위 밖</span>'}</td><td class="num">${SC.map(([q]) => `${f1(x[q])}/${f1(p[q])}`).join(' · ')}</td><td class="num">${fmtDate(p.at)}</td>`}</tr>`; }).join('')}</tbody></table></div>` : '<div class="tablebox"><div class="empty">아직 적은 실제 시험 점수가 없어요.</div></div>'}</div>`;
 }
-// 풀 모의고사 탭: 학생이 이어서 푼 다섯 부분을 한 줄로. 누르면 이메일·토론·인터뷰·따라 말하기를 6.0 만점으로 채점한다
+// 풀 모의고사 탭: 학생이 이어서 푼 다섯 부분을 한 줄로. 누르면 부분마다 학생이 푼 것을 보고, 이메일·토론·인터뷰·따라 말하기를 6.0 만점으로 채점한다
 const FULL = [[0, '리딩 M1'], [1, '리딩 M2'], ['lc', '리스닝'], ['wr', '라이팅'], ['sp', '스피킹']], FG = [['E', '이메일'], ['D', '토론'], ['I', '인터뷰'], ['N', '따라 말하기']];
 function fullRuns() {
   const by = new Map();
@@ -278,24 +278,50 @@ const low = s => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase(), same
 function viewFull() {
   if (!S.results || !S.fulls) return `<div class="empty">${S.busy.results || S.busy.scores ? '불러오는 중…' : '불러오지 못했어요. 새로고침을 눌러 주세요.'}</div>`;
   const sc = v => (v ? f1(v) : '<span class="note">–</span>'), list = fullRuns().map(f => { const g = gradeOf(f), ai = gradesFor(null, autoOf(f.done.wr), autoOf(f.done.sp)), left = partsFor(f).filter(([p]) => !f.done[p]);
-    return Object.assign(f, { g, ai, left, half: fullLen(f.id) === 3, n: FG.filter(([k]) => g[k]).length, m: FG.filter(([k]) => g[k] || ai[k]).length, v: (left.length ? null : fullScore(f.id, S.results.filter(a => sameStu(a, f)), scoresOf(f.name), gradesFor(g, autoOf(f.done.wr), autoOf(f.done.sp)))) || {} }); }), sel = list.find(f => f.k === S.fullSel);
+    return Object.assign(f, { g, ai, left, half: fullLen(f.id) === 3, n: FG.filter(([k]) => g[k]).length, m: FG.filter(([k]) => g[k] || ai[k]).length, v: (left.length || !Object.values(f.done).every(a => sameStu(a, f)) ? null : fullScore(f.id, S.results.filter(a => sameStu(a, f)), scoresOf(f.name), gradesFor(g, autoOf(f.done.wr), autoOf(f.done.sp)))) || {} }); }), sel = list.find(f => f.k === S.fullSel);
   return `<div class="stack">${filterBar()}
     <div class="tablebox">${list.length ? `<table><thead><tr><th>시작</th><th>반</th><th>이름</th><th>번호</th><th>푼 부분</th><th>리딩</th><th>리스닝</th><th>라이팅</th><th>스피킹</th><th>총점</th><th>채점</th></tr></thead><tbody>
       ${list.map(f => `<tr class="click${f === sel ? ' sel' : ''}" data-act="fullSel" data-k="${esc(f.k)}" tabindex="0" style="white-space:nowrap"><td class="num">${fmtDate(f.at)}</td><td>${esc(f.cls)}</td><td><b>${esc(f.name)}</b></td><td class="num">${f.no}${f.half ? ' <span class="note">리딩·리스닝</span>' : ''}</td><td>${f.left.length ? `${partsFor(f).length - f.left.length}/${partsFor(f).length} <span class="note">남은 것: ${f.left.map(x => x[1]).join(', ')}</span>` : '다 풀었어요'}</td>
           ${['R', 'L', 'W', 'S'].map(k => `<td class="num">${sc(f.v[k])}</td>`).join('')}<td class="num"><b>${sc(f.v.T)}</b></td><td>${f.half ? '' : f.n === 4 ? '선생님' : f.m === 4 ? (f.n ? 'AI + 선생님' : 'AI') : f.left.length && !f.m ? '' : `<span class="pill p-mid">${f.m}/4</span>`}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">이 조건에 맞는 풀 모의고사가 없어요. 학생 화면의 「풀 모의고사」 탭에서 푼 시험이 여기에 나와요.</div>`}</div>
-    ${sel && !sel.half ? fullGrade(sel, sel.g) : ''}
-    <p class="hint">라이팅과 스피킹은 학생이 다 내면 AI가 먼저 채점해요. 이름을 누르면 글과 녹음을 보고 점수를 고칠 수 있고, 고친 점수가 먼저예요. 점수는 모두 6.0 만점이고, 고른 부분을 다 풀어야 나와요. 학원 학생들의 실제 시험과 견줘 만든 예상이고 ETS가 공개한 환산표는 아니에요. 실제 시험 85번으로 재 보니 총점은 100번 중 93번(학원 점수가 없으면 88번) 0.5점 안이었어요. 다만 그때 라이팅·스피킹 채점은 어셔의 AI가 했어요. 여기 AI나 선생님 채점이 그보다 후하거나 짜면 그만큼 달라져요. 실제 라이팅이 3.5 이하인 학생은 평균 1점쯤 높게 나왔으니, 라이팅이 약한 학생은 글을 직접 읽고 판단해 주세요.</p></div>`;
+    ${sel ? fullGrade(sel, sel.g) : ''}
+    <p class="hint">라이팅과 스피킹은 학생이 다 내면 AI가 먼저 채점해요. 이름을 누르면 리딩·리스닝에서 고른 답과 정답·해설, 라이팅 글, 스피킹 녹음을 볼 수 있어요. 라이팅·스피킹 점수는 거기서 고칠 수 있고, 고친 점수가 먼저예요. 점수는 모두 6.0 만점이고, 고른 부분을 다 풀어야 나와요. 학원 학생들의 실제 시험과 견줘 만든 예상이고 ETS가 공개한 환산표는 아니에요. 실제 시험 85번으로 재 보니 총점은 100번 중 93번(학원 점수가 없으면 88번) 0.5점 안이었어요. 다만 그때 라이팅·스피킹 채점은 어셔의 AI가 했어요. 여기 AI나 선생님 채점이 그보다 후하거나 짜면 그만큼 달라져요. 실제 라이팅이 3.5 이하인 학생은 평균 1점쯤 높게 나왔으니, 라이팅이 약한 학생은 글을 직접 읽고 판단해 주세요.</p></div>`;
+}
+// 점수를 준 근거: 이 시험에서 한 것, 그리고 같은 식에 이 시험만 → 전에 푼 것까지 → 학원·실제 점수까지(화면의 점수) 차례로 넣은 값 (앞과 같으면 적지 않는다)
+function fullWhy(f) {
+  const runs = S.results.filter(a => sameStu(a, f)), ai = gradesFor(null, autoOf(f.done.wr), autoOf(f.done.sp)), gr = gradesFor(f.g, autoOf(f.done.wr), autoOf(f.done.sp)), scored = !!f.v.R;
+  const [own, past] = scored ? [fullScore(f.id, runs.filter(a => a.full === f.id), [], gr), fullScore(f.id, runs, [], gr)] : [];
+  const rows = (kind, ...ps) => ps.flatMap(p => (f.done[p] && f.done[p].rows) || []).filter(x => !kind || x.kind === kind), avg = xs => xs.reduce((n, v) => n + v, 0) / xs.length, two = v => v.toFixed(2).replace(/0$/, ''), okOf = xs => `<b class="num">${xs.filter(x => x.ok).length}/${xs.length}</b>`;
+  // 학원·실제 점수는 과목마다 그 과목을 낸 때까지 나온 것만 들어간다 (predict.js setScores, fullScore의 at과 같게)
+  const upto = (...ps) => (scored ? known(scoresOf(f.name), Math.max(...ps.map(p => f.done[p].finishedAt)), {}) : { mock: [], prev: null }), rl = upto(0, 1), ll = upto('lc'), ws = f.half ? ll : upto(0, 1, 'lc', 'wr'), used = { R: rl, L: ll, W: ws, S: ws, T: { mock: [rl, ll, ws].flatMap(u => u.mock), prev: rl.prev || ll.prev || ws.prev } };
+  const named = u => [u.mock.length && '학원 모의고사', u.prev && '지난 실제 시험'].filter(Boolean).join('·');
+  const steps = k => (scored && f.v[k] ? `<li>${[['이 시험만 보면', own[k]], ['전에 푼 것도 보면', past[k]], [`${named(used[k])} 점수도 보면`, f.v[k]]].filter(([, v], i, a) => !i || v !== a[i - 1][1]).map(([l, v]) => `${l} <b class="num">${f1(v)}</b>`).join(' → ')}</li>` : '');
+  const did = (xs, names) => names.map(([k, l]) => { const t = xs.filter(x => (x.kind === 'l' ? x.type : x.kind) === k); return t.length ? `<li>${l} ${okOf(t)} <span class="note">${Math.round(t.filter(x => x.ok).length / t.length * 100)}% · 실제 5.5점 이상 학생 평균 ${PRED.ref[k][3]}%</span></li>` : ''; }).join('');
+  const task = (k, l, p, how = '') => `<li>${l} <b class="num">${gr[k] ? two(gr[k]) : '–'}</b> <span class="note">${gr[k] ? (f.g[k] ? `선생님 채점${ai[k] ? ` (AI는 ${two(ai[k])})` : ''}` : 'AI 채점') + how : f.done[p] ? '채점 전' : '아직 안 냈어요'}</span></li>`;
+  const say = p => (autoOf(f.done[p]) ? `<li class="note" style="white-space:pre-line"><b>AI가 채점한 까닭</b>\n${esc(autoOf(f.done[p]).why)}</li>` : ''), mix = k => (f.v[k] ? '<li class="note">이 시험의 리딩·리스닝·재배열 결과도 같이 넣어 계산해서, 위 채점보다 높거나 낮을 수 있어요.</li>' : '');
+  // 따라 말하기: 서버 lnrScore_와 같은 기준 (녹음이 없으면 0, 발음 60 아래면 1점씩 뺀다)
+  const sl = rows('sl', 'sp').filter(x => !x.ok || x.m != null), none = sl.filter(x => !x.ok).length, low = sl.filter(x => x.ok && x.m >= 35 && x.pa && x.pa.a != null && x.pa.a < 60).length, build = rows('b', 'wr');
+  const lnr = sl.length ? ` · 문장을 평균 ${Math.round(avg(sl.map(x => (x.ok ? x.m : 0))))}% 똑같이 말함${none ? ` (녹음 안 한 ${none}문장은 0%)` : ''}${low ? ` · 발음이 낮아 1점씩 빠진 문장 ${low}개` : ''}` : '';
+  const seenBy = u => (u.mock.length ? `학원 모의고사 ${u.mock.length}회 평균 ${SC.map(([k, l]) => `${l} ${f1(avg(u.mock.map(x => x[k])))} (${f1(PRED.mean[7 + COLS.indexOf(k)])})`).join(' · ')}` : '') + (u.mock.length && u.prev ? ', ' : '') + (u.prev ? `지난 실제 시험 ${md(u.prev.date)} ${SC.map(([k, l]) => `${l} ${f1(u.prev[k])}`).join(' · ')}` : '');
+  const by = [['리딩', rl], ['리스닝', ll], ...(f.v.W || f.v.S ? [['라이팅·스피킹', ws]] : [])].map(([l, u]) => [l, seenBy(u)]), same = by.every(([, t]) => t === by[0][1]), note = t => `<p class="note" style="margin:0">${t}</p>`;
+  const [r, l] = fullNos(f.id), noB = [[`리딩 ${r}`, 'R', r], [`리스닝 ${l}`, 'L', 'new-' + l]].map(([n, x, id]) => { const m = [0, 1].filter(i => !(`${id}-${i}` in PRED.b[x])); return m.length && n + (m.length < 2 ? ` M${m[0] + 1}` : ''); }).filter(Boolean);
+  const part = (k, l, body) => `<div class="part"><div class="lbl">${l}</div><div class="val">${f.v[k] ? f1(f.v[k]) : '–'}</div><ul class="fwhy">${body}${steps(k)}</ul></div>`;
+  return `<div class="stack" style="gap:10px">${part('R', '리딩', did(rows('', 0, 1), [['w', '빈칸'], ['r', '문제']]))}${part('L', '리스닝', did(rows('', 'lc'), Object.entries(LC_TYPE)))}
+    ${f.half ? '' : part('W', '라이팅', task('E', '이메일', 'wr') + task('D', '토론', 'wr') + (build.length ? `<li>재배열 ${okOf(build)}</li>` : '') + say('wr') + mix('W')) + part('S', '스피킹', task('I', '인터뷰', 'sp') + task('N', '따라 말하기', 'sp', f.g.N ? '' : lnr) + say('sp') + mix('S'))
+      + part('T', '총점', f.v.T ? `<li>네 과목 평균(${two(avg(SC.map(([k]) => f.v[k])))})을 0.5 단위로 맞춘 값</li>` : '<li class="note">네 과목 점수가 다 있어야 나와요</li>')}
+    ${!scored ? (f.left.length ? '' : note('답안이 덜 저장됐거나 부분마다 반이 달라서 점수를 낼 수 없어요.'))
+      : by.filter(([, t], i) => t && (!same || !i)).map(([l, t]) => note(`${same ? '점수' : l + ' 점수'}에 같이 넣은 것: ${t}`)).join('') + (by.some(([, t]) => t.includes('학원 모의고사')) ? note('괄호는 실제 시험도 본 학생들의 학원 모의고사 평균이에요. 과목마다 네 과목 학원 점수를 모두 넣어 계산해요. 그래서 한 과목을 잘해도 다른 과목이 낮으면 점수가 내려갈 수 있어요.') : '')
+        + (noB.length ? note(`${noB.join(' · ')}: 푼 학생이 적어서 난이도를 아직 몰라요. 보통 난이도로 보고 계산했어요.`) : '')}</div>`;
 }
 function fullGrade(f, g) {
   const fg = S.fg[f.k] = S.fg[f.k] || Object.fromEntries(FG.map(([x]) => [x, g[x] ? f1(g[x]) : '']));  // 고르던 값은 화면이 다시 그려지거나 다른 학생을 눌러도 남게 시험마다 S.fg에
   const rec = S.fullRec && Object.values(f.done).find(a => a.id === S.fullRec), show = (p, l) => (f.done[p] ? `<button class="btn small" data-act="fullRec" data-id="${esc(f.done[p].id)}" aria-pressed="${S.fullRec === f.done[p].id}">${l}</button>` : '');
-  return `<section class="sheet stack" id="fullBox"><div class="qhead" style="margin:0"><h2 style="font-size:18px">${esc(f.name)} · 풀 모의고사 ${f.no} 채점</h2></div>
-    <div class="stats">${[['R', '리딩'], ['L', '리스닝'], ['W', '라이팅'], ['S', '스피킹'], ['T', '총점']].map(([k, l]) => `<div class="part"><div class="lbl">${l}</div><div class="val">${f.v[k] ? f1(f.v[k]) : '–'}</div></div>`).join('')}</div>
-    <form id="fgForm"><fieldset class="toolbar" style="gap:6px;border:0;padding:0;margin:0;min-width:0"${S.busy.fg ? ' disabled' : ''}>
+  return `<section class="sheet stack" id="fullBox"><div class="qhead" style="margin:0"><h2 style="font-size:18px">${esc(f.name)} · 풀 모의고사 ${f.no}</h2></div>
+    ${fullWhy(f)}
+    ${f.half ? '' : `<form id="fgForm"><fieldset class="toolbar" style="gap:6px;border:0;padding:0;margin:0;min-width:0"${S.busy.fg ? ' disabled' : ''}>
       ${FG.map(([x, l]) => `<select data-fg="${x}" id="fg-${x}" aria-label="${l} 점수"><option value="">${l}${f.ai[x] ? ` (AI ${f1(f.ai[x])})` : ''}</option>${Array.from({ length: 11 }, (_, i) => f1(6 - i / 2)).map(n => `<option value="${n}"${fg[x] === n ? ' selected' : ''}>${l} ${n}</option>`).join('')}</select>`).join('')}
       <button class="btn small primary" type="submit">${S.busy.fg ? '저장 중…' : '채점 저장'}</button></fieldset></form>
-    <div class="toolbar">${show('wr', '라이팅 글 보기')}${show('sp', '스피킹 녹음 듣기')}<span class="note">인터뷰는 네 답을 통틀어 한 점수, 따라 말하기는 일곱 문장을 통틀어 한 점수예요. 비워 둔 칸은 AI 점수를 써요. 저장하면 학생 화면의 점수도 바뀌어요.</span></div>
-    ${['wr', 'sp'].map(p => autoOf(f.done[p])).filter(Boolean).map(x => `<div class="note" style="white-space:pre-line">${esc(x.why)}</div>`).join('')}
+    <span class="note">인터뷰는 네 답을 통틀어 한 점수, 따라 말하기는 일곱 문장을 통틀어 한 점수예요. 비워 둔 칸은 AI 점수를 써요. 저장하면 학생 화면의 점수도 바뀌어요.</span>`}
+    <div class="toolbar"><b>학생이 푼 것</b>${partsFor(f).map(([p, l]) => show(p, p === 'wr' ? '라이팅 글' : p === 'sp' ? '스피킹 녹음' : `${l} ${f.done[p] && `${f.done[p].score}/${f.done[p].total}`}`)).join('')}</div>
     ${rec ? detail(rec) : ''}</section>`;
 }
 const predCell = c => (!c ? '<span class="note" title="자료 부족">–</span>' : c.weak ? `<span class="note" title="자료가 적어요 (${range(c)})">${f1(c.T)}?</span>` : `<b title="${range(c)}">${f1(c.T)}</b>`);
@@ -903,7 +929,7 @@ document.addEventListener('click', ev => {
     });
   }
   else if (act === 'fullSel') { S.fullSel = S.fullSel === b.dataset.k ? null : b.dataset.k; S.fullRec = null; render(); const x = document.getElementById('fullBox'); if (x) x.scrollIntoView({ block: 'nearest' }); }
-  else if (act === 'fullRec') { S.fullRec = S.fullRec === b.dataset.id ? null : b.dataset.id; S.onlyWrong = false; render(); loadRecord(S.fullRec); }
+  else if (act === 'fullRec') { S.fullRec = S.fullRec === b.dataset.id ? null : b.dataset.id; S.onlyWrong = false; S.rvMode = 'screen'; render(); loadRecord(S.fullRec); if (!S.rv[S.sel]) loadRecord(S.sel); }  // 「표」에서는 글과 녹음이 안 보인다. 다른 탭에서 표로 열어 둔 기록(S.sel)도 이제 화면으로 보이니 함께 불러온다
   else if (act === 'usherNow') loadUsher(true);
   else if (act === 'usOk' || act === 'usNo') { const { n, u } = b.dataset, no = act === 'usNo'; run('usOk', async () => { await call('okUsher', { name: n, uid: u, no }); S.usher.ask = (S.usher.ask || []).filter(x => x.name !== n || x.uid !== u);
     flash('ok', no ? `${n} 학생이 적은 아이디를 지웠어요.` : `${n} 학생을 이었어요. 점수를 가져오고 있어요. 1분쯤 걸려요.`); if (!no) loadUsher(true); }); }
@@ -953,7 +979,7 @@ document.addEventListener('click', ev => {
     navigator.clipboard.writeText(csv).then(() => flash('ok', `${list.length}줄을 복사했어요. 엑셀이나 시트에 붙여 넣으세요.`), () => flash('bad', '복사하지 못했어요. 구글 시트의 결과 탭을 직접 열어 주세요.'));
   }
 });
-document.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-act="sel"], tr[data-act="stu"], tr[data-act="day"], tr[data-act="noteRec"]')) { ev.preventDefault(); ev.target.click(); } });
+document.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-act="sel"], tr[data-act="stu"], tr[data-act="day"], tr[data-act="noteRec"], tr[data-act="fullSel"]')) { ev.preventDefault(); ev.target.click(); } });
 document.addEventListener('change', ev => {
   const el = ev.target;
   if (el.dataset.fg) S.fg[S.fullSel][el.dataset.fg] = el.value;
