@@ -159,11 +159,22 @@ async function gradeRec(id, sp) {
   if (GR.busy.has(id)) return;
   const who = me(), same = () => (S.entered || S.screen !== 'home') && who.name === me().name && who.cls === me().cls;
   GR.busy.add(id); delete GR.err[id]; gradeDraw();
-  try { const j = await api('gradeRec', Object.assign(who, { id }, sp ? { wav: await spIvWavs(id) } : {}));
+  try { const wav = sp ? { wav: await spIvWavs(id) } : {}, j = await api('gradeRec', { ...who, id, ...wav }).catch(gradeWait);
     if (j.fix) [S.result, S.review].forEach(V => { if (V && V.r && V.r.id === id && V.content) V.content.fix = j.fix; });  // 열어 둔 라이팅 화면에 첨삭을 붙인다
   } catch (e) { GR.err[id] = e.message; }
   if (!GR.err[id] && same()) await loadPred();
   GR.busy.delete(id); if (same()) gradeDraw();
+  // 아이폰은 60초가 넘는 요청을 끊지만 서버는 끝까지 채점한다. 끊겼으면 10초마다 점수가 생겼는지 묻고, 생긴 뒤에 첨삭을 받는다 (끝나기 전에 gradeRec을 다시 부르면 채점을 두 번 한다)
+  async function gradeWait(e) {
+    if (!/^서버(에 연결| 응답)/.test(e.message)) throw e;
+    for (let n = 0; n < 12; n++) {
+      await new Promise(r => setTimeout(r, 10000));
+      const p = await api('myPred', who).catch(() => null);
+      if (p && p.recs[id]) return sp ? {} : api('gradeRec', { ...who, id }).catch(() => ({}));
+      if (p) e = new Error('채점 결과를 받지 못했어요. 다시 눌러 주세요.');
+    }
+    throw e;
+  }
 }
 // 결과 화면은 채점 칸만 바꾼다 (듣고 있던 녹음이 끊기지 않게)
 function gradeDraw() {

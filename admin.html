@@ -103,10 +103,21 @@ async function loadPred() { await Promise.all([loadResults(), loadScores()]); sa
 // 1분쯤 걸리므로 run()을 쓰지 않는다: 그사이 다른 탭에서 적던 설정·점수가 다시 그려져 지워지지 않게 「예상 점수」 탭에서만 새로 그린다
 async function loadUsher(now) {
   if (S.busy.usher) return;
-  const show = () => { if (S.tab === 'pred') render(); };
+  const show = () => { if (S.tab === 'pred') render(); }, t0 = Date.now(); let out, cut = 0, same = 0;
+  if (S.usher && S.usher.err) S.usher = null;  // 다시 가져오는 동안 지난 오류를 보이지 않게
   S.busy.usher = true; show();
-  try { const j = await call('syncUsher', { now: !!now }); S.usher = j.usher; if (j.scores) { S.scores = j.scores; S.places = j.places || []; savePreds(); } } catch (e) { S.usher = { on: true, err: e.message }; }
-  delete S.busy.usher; show();
+  // 아이폰은 60초가 넘는 요청을 끊지만 서버는 끝까지 가져온다(61초, 2026-12-26 확인). 끊겼거나 화면을 열 때 이미 가져오는 중이면 5초마다 끝났는지 물어 결과를 받는다
+  for (let n = 0; n < 40; n++) {
+    if (n) await new Promise(r => setTimeout(r, 5000));
+    try {
+      const j = await call('syncUsher', { now: !!now && !n }); if (j.usher.busy) { out = j.usher; if (now && !n) break; continue; }
+      if (now && cut && !(j.usher.at > t0 - 6e4)) { if (same++) break; continue; }  // 두 번 물어도 누르기 전 결과면 요청이 서버에 가지 못한 것: 끊긴 오류를 그대로 보인다 (한 번은 막 끝나는 순간과 엇갈렸을 수 있다. 1분은 기기 시계 차이)
+      const old = S.scores, k = j.scores ? j : n ? await call('listScores') : null; out = j.usher;
+      if (k) { if (k === j || S.scores === old) S.scores = k.scores; S.places = k.places || []; savePreds(); }  // 목록을 받는 사이에 적은 점수는 덮지 않는다
+      break;
+    } catch (e) { out = { on: true, err: e.message }; if (!/^서버(에 연결| 응답)/.test(e.message) || ++cut > 3) break; }
+  }
+  S.usher = out; delete S.busy.usher; show();
 }
 function usherLine() {
   const u = S.usher; if (!u) return S.busy.usher ? '<div class="banner">어셔 점수를 확인하고 있어요. 1분쯤 걸려요…</div>' : '';
