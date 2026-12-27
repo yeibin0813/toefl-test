@@ -429,8 +429,8 @@ const API = {
     return { results: out.filter((a, i) => i < 300 || a.full), drafts };  // 풀 모의고사는 어디까지 풀었는지 알아야 해서 오래돼도 넣는다
   },
 
-  // 내 세트별 예상 점수: 두 모듈을 다 푼 리딩·리스닝 세트마다 6.0 만점 점수 (setScores). 선생님이 보는 전체 예상과 다르고, 적어 둔 학원 점수는 계산에만 쓰고 내보내지 않는다
-  // 지금 닫힌 회차는 점수만 감춘다 (myResults처럼). 계산에는 넣는다: 빼면 회차를 닫을 때마다 다른 세트 점수가 바뀌고 선생님 화면과 달라진다
+  // 내 세트별 점수: 두 모듈을 다 푼 리딩·리스닝 세트마다 6.0 만점 점수 (setScores). 학생에게는 그 세트·그 시험에서 푼 것만으로 낸 점수를 준다. 학원 점수와 전에 푼 것까지 본 예상은 관리자 화면에만 있다 (여기서는 학원 점수를 읽지도 않는다)
+  // 지금 닫힌 회차는 점수를 감춘다 (myResults처럼)
   // fulls: 다 낸 풀 모의고사마다 점수 (fullScore). 다 내기 전에는 그 시험에서 푼 것의 점수도 감춘다
   // recs: AI가 채점한 라이팅·스피킹 기록마다 { score, a, b, why } (essayScore, 풀 모의고사에서 낸 것은 그 시험의 점수)
   myPred(r) {
@@ -457,13 +457,12 @@ const API = {
       try { d = JSON.parse(c[12]); } catch (e) {}
       if (d) runs.push({ finishedAt: x.at, testId: x.f.testId, lc: x.f.lc, wr: x.f.wr, full: x.full, secs: d.secs, rows: d.rows });
     }));
-    const sc = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH.score), nk = nameKey_(who.name);
-    const scores = sc ? scoreRows_(sc).filter(x => x.key === nk) : [], graded = ids.length ? fullRows_(sheet_(SH.full)).filter(x => x.key === nk) : [];
+    const nk = nameKey_(who.name), graded = ids.length ? fullRows_(sheet_(SH.full)).filter(x => x.key === nk) : [];
     const ai = (id, p) => auto.find(x => parts[id].has(p) && x.id === parts[id].get(p).id);
-    ids.filter(id => !shut.has(id)).forEach(id => { const v = fullScore(id, runs, scores, gradesFor(graded.find(x => x.id === id), ai(id, 'wr'), ai(id, 'sp'))); if (v) fulls[id] = v; });
-    auto.forEach(x => { const f = info[x.id], k = x.kind === 'wr' ? 'W' : 'S', g = gradesFor(f.full && graded.find(y => y.id === f.full), k === 'W' && x, k === 'S' && x), [a, b] = k === 'W' ? [g.E, g.D] : [g.I, g.N], own = f.full && fullScore(f.full, runs, scores, g);  // 풀 모의고사에서 낸 것은 그 시험의 점수와 같게
-      const s = f.open && (!f.full || ids.includes(f.full)) && ((own && own[k]) || essayScore(k, a, b, f.at, runs, scores)); if (s) recs[x.id] = { score: s, a, b, why: x.why }; });
-    const out = setScores(runs, scores);
+    ids.filter(id => !shut.has(id)).forEach(id => { const v = fullScore(id, runs, null, gradesFor(graded.find(x => x.id === id), ai(id, 'wr'), ai(id, 'sp'))); if (v) fulls[id] = v; });
+    auto.forEach(x => { const f = info[x.id], k = x.kind === 'wr' ? 'W' : 'S', g = gradesFor(f.full && graded.find(y => y.id === f.full), k === 'W' && x, k === 'S' && x), [a, b] = k === 'W' ? [g.E, g.D] : [g.I, g.N], own = f.full && fullScore(f.full, runs, null, g);  // 풀 모의고사에서 낸 것은 그 시험의 점수와 같게
+      const s = f.open && (!f.full || ids.includes(f.full)) && ((own && own[k]) || essayScore(k, a, b, f.at, runs.filter(y => y.finishedAt === f.at))); if (s) recs[x.id] = { score: s, a, b, why: x.why }; });
+    const out = setScores(runs, null);
     Object.keys(out).forEach(k => { const v = out[k]; if (shut.has(k[0] === 'R' ? +k.slice(1) : k.slice(1)) || (v.full && ids.indexOf(v.full) < 0)) delete out[k]; else delete v.full; });
     return { sets: out, fulls, recs };
   },
@@ -3032,7 +3031,7 @@ function json_(obj) {
 // 예상 점수: 최근 60일에 이 사이트에서 푼 모의고사와, 선생님이 적은 학원 모의고사·실제 점수로 다음 실제 TOEFL 점수(과목마다 1.0–6.0)를 예상한다. 관리자 페이지와 서버(Code.gs 끝에 이 파일을 그대로 붙여 둔다)가 같이 쓴다. 고치면 두 곳을 함께 고친다 (predict_check.js가 같은지 본다).
 // 실제 시험 206번(학생 160여 명)의 평균과 공분산으로 만든 식이다: 아는 칸만 놓고 모르는 네 과목을 채운다. 표에는 학생 정보가 없다.
 const PRED = {
-  v: 4,  // 식을 바꾸면 올린다 (저장한 예상과 실제 점수를 견줄 때 어느 식인지 알게)
+  v: 5,  // 식을 바꾸면 올린다 (저장한 예상과 실제 점수를 견줄 때 어느 식인지 알게)
   // 모듈 난이도 (클수록 어렵다): 어셔 기록 7,449줄과 이 사이트 기록 154줄을 한 자에 놓고 구했다. 없는 모듈은 b0 (Module 1, 2의 평균)
   b: {
     R: {"1-0":-0.47,"1-1":0.15,"2-0":-0.19,"2-1":-0.83,"3-0":-0.35,"3-1":-0.24,"4-0":-0.71,"4-1":-0.33,"5-0":-0.4,"5-1":-0.16,"6-0":-0.04,"6-1":-0.57,"7-0":-0.42,"7-1":-0.13,"8-0":-0.71,"8-1":-0.46,"9-0":-0.23,"9-1":-0.57,"10-0":-0.63,"10-1":-0.6,"12-0":-0.47,"16-0":-0.6,"16-1":0.22,"20-1":-0.54,"26-0":-0.84,"26-1":-0.84,"27-0":-0.56,"27-1":0.04,"28-0":-0.46,"28-1":0.43,"29-0":-0.67,"29-1":-0.44,"30-0":-0.66,"30-1":-0.72,"31-0":-1.02,"31-1":-0.31,"32-0":-1.01,"32-1":-0.93,"33-0":-1.06,"33-1":-0.68,"34-0":-0.6,"34-1":-0.65,"37-0":-0.61,"37-1":0.5,"38-0":-0.89,"38-1":-0.52,"39-0":-0.7,"39-1":0.07,"40-0":-0.54,"40-1":-0.73,"41-0":-0.59,"41-1":-0.73,"42-0":-0.54,"42-1":0.32,"43-0":-0.45,"43-1":-0.11,"44-0":-0.62,"44-1":-0.53,"45-0":-0.74,"45-1":-0.32,"46-0":-1.13,"46-1":-1.07,"48-0":-0.35,"49-0":-0.74,"49-1":-0.28,"50-0":-0.56,"50-1":-0.43,"51-0":-0.44,"51-1":-0.15},
@@ -3042,15 +3041,16 @@ const PRED = {
   // b에 없는 세트의 난이도: now(푼 학생들로 measure가 잰 값. 서버가 저장해 두고 넣는다) → est(문제를 읽고 어림한 값) → b0. 난이도를 아는 모듈을 가려 놓고 재 보니 어림은 Module 2에서만 b0보다 나았다 (오차 0.40 → 0.35)
   now: { R: {}, L: {}, n: {} },
   est: { R: {"54-1":-0.3,"55-1":-0.21,"56-1":-0.37}, L: {"new-40-1":-0.34,"new-41-1":-0.05,"new-42-1":0.1} },
-  // measure에 쓰는 분산: tau 세트마다 난이도가 다른 정도, day 학생이 그날 그 세트에서 따로 흔들리는 정도
-  tau: { R: .057, L: .04 }, day: { R: .21, L: .036 },
+  // measure에 쓰는 분산: tau 처음 값이 틀리는 정도(크게 틀린 시험도 푼 학생들을 따라가게 어셔 책 사이의 차이보다 넉넉히), day 학생이 그날 그 세트에서 따로 흔들리는 정도
+  tau: { R: .12, L: .1 }, day: { R: .21, L: .036 },
   mu: {"R":0.184,"L":0.514,"W":0.108},
   // 적게 풀수록 학원 평균(m) 쪽으로 당긴다: k문제를 풀면 절반만 믿는다. t2 학생마다 실력이 다른 정도(분산), nm 식을 만든 학생들이 푼 문제 수의 가운데값
   m: { R: .8, L: .52, W: .41 }, k: { R: 100, L: 50, W: 40 }, t2: { R: 0.259, L: 0.277, W: 0.378 }, nm: { R: 459, L: 226, W: 130 },
-  // 세트마다 보여 주는 점수 = a + b × 큰 식의 과목 점수: 가운데로만 몰리지 않게 넓힌다. 어셔 학생이 세트를 풀고 60일 안에 실제 시험을 본 짝(리딩 609, 리스닝 394)으로 그 학생을 빼고 재서 정했다.
-  // 0.5점 안: 이 세트만 보면 리딩 72 · 리스닝 69, 전에 푼 세트까지 76 · 74, 학원 점수까지 79 · 74 (100번 중)
-  set: { R: [-3.827, 1.874], L: [-2.656, 1.533] },
-  // 풀 모의고사에서 푼 리딩·리스닝은 반올림하기 전에 이만큼 뺀다. 아래 실제 시험 85번에서 총점이 높게 나와서다: 평균 차이 0.29 → 0.26, 실제 총점이 4.0 이하인 33번의 치우침 +0.36 → +0.24. 평소 세트는 치우치지 않아서 빼지 않는다
+  // 어셔 학생이 세트를 풀고 60일 안에 실제 시험을 본 짝(리딩 609, 리스닝 394)으로 그 학생을 빼고 재서 정한 두 식. 가운데로만 몰리지 않게 넓힌다
+  // one 이 세트만 보는 점수(학생에게 보인다) = a + b × 그 과목 실력: 0.5점 안이 리딩 73 · 리스닝 71, 1.0점 안이 92 · 94 (100번 중)
+  // set 전에 푼 세트와 학원 점수까지 보는 예상(선생님만) = a + b × 큰 식의 과목 점수: 0.5점 안이 79 · 76
+  one: { R: [3.024, 2.353], L: [3.596, 1.744] }, set: { R: [-3.827, 1.874], L: [-2.656, 1.533] },
+  // 풀 모의고사에서 푼 리딩·리스닝은 반올림하기 전에 이만큼 뺀다. 아래 실제 시험 85번에서 총점이 높게 나와서다: 평균 차이 0.29 → 0.26, 실제 총점이 4.0 이하인 33번의 치우침 +0.36 → +0.24. 이 시험만 보는 점수는 0.5점 안이 88 → 91번, 치우침 +0.56 → +0.50. 평소 세트는 치우치지 않아서 빼지 않는다
   cut: .15,
   // 칸 순서: 실제 점수 R L S W, 실력 R L 재배열, 모의고사 R L S W, 이전 실제 점수 R L S W. cov는 아래 삼각형
   mean: [4.728,4.834,4.229,4.434,.805,.509,.406,5.022,4.914,3.695,3.795,4.513,4.551,3.941,3.748],
@@ -3109,16 +3109,17 @@ function condition(x, P = PRED) {
 const dayMs = d => Date.parse(d + 'T00:00:00+09:00'), total4 = s => half((s.R + s.L + s.S + s.W) / 4), COLS = ['R', 'L', 'S', 'W'];
 // 학원 평균 쪽으로 당긴 실력 (n: 문제 수)
 const pull = (s, ms, n) => PRED.m[s] + (ability(ms, PRED.mu[s]) - PRED.m[s]) * n / (n + PRED.k[s]);
-// 난이도를 모르는 세트(PRED.b에 없는 것)를 푼 학생들로 잰다: 앞뒤 90일에 푼 다른 세트의 실력으로 예상한 것보다 덜 맞았으면 그만큼 어렵다. 적게 풀었을수록 처음 값(est, 없으면 b0) 쪽에 머문다
+// 난이도를 모르는 세트(PRED.b에 없는 것)를 끝까지 푼 학생 모두로 잰다: 앞뒤 90일에 푼 다른 세트의 실력으로(없으면 학원 평균으로 보고 덜 믿는다) 예상한 것보다 덜 맞았으면 그만큼 어렵다. 적게 풀었을수록 처음 값(est, 없으면 b0) 쪽에 머문다
 // people: 학생마다 그 학생의 기록 전부. 낸 값 { R: { '54-0': … }, L, n: { 'R54': 난이도를 잰 학생 수 } }을 PRED.now에 넣어 쓴다
-// 어셔 세트에서 난이도를 가리고 재 보니 난이도 오차가 8명이면 리딩 0.51 → 0.28, 리스닝 0.21 → 0.13이었다 (6.0 만점 점수로 0.30 → 0.16점, 0.10 → 0.06점)
+// 실제 시험 85번에서 난이도를 가리고 12명으로 재 보니 (모의고사 점수가 0.5점 안인 비율): 처음 값이 맞으면 91번 그대로, 리딩·리스닝이 둘 다 0.5만큼 더 쉬우면 80 → 88번 (전에는 다른 세트도 푼 학생만 셌다). 본인 기록은 넣으나 빼나 같아서 넣는다
+// shortcut: 다른 세트를 안 푼 학생을 모두 평균으로 본다. 한 반만 푼 시험은 그 반이 약하면 어렵게, 잘하면 쉽게 잡힌다 (12명의 평균 실력이 0.5~0.8 다르면 난이도가 0.2~0.5 어긋나고, 리딩·리스닝 점수의 30~70%가 0.5점 움직인다). 다른 반도 풀면 줄어든다
 function measure(people) {
   const by = {}, out = { R: {}, L: {}, n: {} };
   people.forEach(runs => {
     const all = predMods(runs, Date.now(), Infinity).filter(m => m.x !== 'W').map(m => ({ ...m, b: PRED.b[m.x][m.key] ?? PRED.est[m.x][m.key] ?? base(m.x, m.rows[0].mi) }));
     new Set(all.map(m => m.set)).forEach(k => {
       const own = all.filter(m => m.set === k && !(m.key in PRED.b[m.x])); if (!own.length) return;
-      const x = own[0].x, ms = all.filter(m => m.x === x && m.set !== k && Math.abs(m.at - own[0].at) <= 90 * DAY), n = ms.reduce((a, m) => a + m.n, 0); if (!n) return;  // 견줄 다른 세트가 없으면 못한 것인지 어려운 것인지 알 수 없다
+      const x = own[0].x, ms = all.filter(m => m.x === x && m.set !== k && Math.abs(m.at - own[0].at) <= 90 * DAY), n = ms.reduce((a, m) => a + m.n, 0);
       const t = PRED.mu[x] + pull(x, ms, n);
       let e = 0, v = 0; own.forEach(m => { const p = sig(t - m.b); e += m.n * p - m.ok; v += m.n * p * (1 - p); });
       const w = 1 / (1 / v + PRED.t2[x] * PRED.k[x] / (n + PRED.k[x]) + PRED.day[x]), s = by[k] = by[k] || { x, w: 0, d: 0, n: 0, own };
@@ -3134,22 +3135,24 @@ function known(scores, at, x) {
   COLS.forEach((c, i) => { if (mock.length) x[7 + i] = mock.reduce((s, m) => s + m[c], 0) / mock.length; if (prev) x[11 + i] = prev[c]; });
   return { mock, prev };
 }
-// 세트(own: 그 모듈들)를 다 푼 때의 칸 x: 이 세트를 가장 크게 보고, 그 전 90일에 푼 다른 세트는 반만(30일마다 다시 반), 그때까지 나온 학원 점수도 넣는다. 나중에 푼 것은 안 봐서 점수가 뒤에 바뀌지 않는다 (다른 세트는 두 모듈을 다 그 전에 푼 것만)
+// 세트(own: 그 모듈들)를 다 푼 때의 칸 x (more: 함께 본 다른 세트 수. 같은 풀 모의고사의 다른 과목은 빼고 센다): 이 세트를 가장 크게 보고, 그 전 90일에 푼 다른 세트는 반만(30일마다 다시 반), 그때까지 나온 학원 점수도 넣는다. 나중에 푼 것은 안 봐서 점수가 뒤에 바뀌지 않는다 (다른 세트는 두 모듈을 다 그 전에 푼 것만)
 function seen(all, own, scores, at = Math.max(...own.map(m => m.at))) {
-  const x = {}, more = new Set();
+  const x = {}, more = new Set(), full = own.length ? own[0].full : '';
   ['R', 'L'].forEach((t, i) => {
-    const ms = all.filter(m => m.x === t && (own.includes(m) || (m.at > at - 90 * DAY && all.every(o => o.set !== m.set || o.at <= at)))).map(m => { const w = own.includes(m) ? 1 : .5 ** (1 + (at - m.at) / DAY / 30); if (w < 1) more.add(m.set); return { b: m.b, ok: m.ok * w, n: m.n * w }; });
+    const ms = all.filter(m => m.x === t && (own.includes(m) || (m.at > at - 90 * DAY && all.every(o => o.set !== m.set || o.at <= at)))).map(m => { const w = own.includes(m) ? 1 : .5 ** (1 + (at - m.at) / DAY / 30); if (w < 1 && !(full && m.full === full)) more.add(m.set); return { b: m.b, ok: m.ok * w, n: m.n * w }; });
     if (ms.length) x[4 + i] = pull(t, ms, ms.reduce((a, m) => a + m.n, 0));
   });
   const e = known(scores, at, x);
   return { x, at, more: more.size, known: !!(e.mock.length || e.prev) };
 }
-// 두 모듈을 다 푼 세트마다 그 과목 점수: { 'R45': { score, ok, n, more 함께 본 다른 세트 수, known 학원 점수도 봤나, full 풀 모의고사에서 푼 세트면 그 ID }, 'Lnew-9': … }
+// 두 모듈을 다 푼 세트마다 그 과목 점수: { 'R45': { score, ok, n, full 풀 모의고사에서 푼 세트면 그 ID }, 'Lnew-9': … }
+// scores가 null이면 그 세트에서 푼 것만 본다: 학생에게는 이 점수만 보인다. 아니면 전에 푼 세트와 학원 점수까지 본 예상(선생님만)이고, 더 볼 것이 없으면 둘이 같다
 function setScores(runs, scores = [], full = '') {
   const all = predMods(runs, Date.now(), Infinity, full).filter(m => m.x !== 'W'), out = {};
   new Set(all.map(m => m.set)).forEach(k => {
-    const own = all.filter(m => m.set === k), s = own[0].x, e = seen(all, own, scores), [a, b] = PRED.set[s], sum = f => own[0][f] + own[1][f], mock = own[0].full || own[1].full;
-    out[k] = { score: half(empty(a - (mock ? PRED.cut : 0) + b * condition(e.x).p[s === 'R' ? 0 : 1], sum('ok') / sum('n') / .28)), ok: sum('ok'), n: sum('n'), more: e.more, known: e.known, full: mock };
+    const own = all.filter(m => m.set === k), s = own[0].x, sum = f => own[0][f] + own[1][f], mock = own[0].full || own[1].full, e = scores && seen(all, own, scores);
+    const [[a, b], v] = e && (e.more || e.known) ? [PRED.set[s], condition(e.x).p[s === 'R' ? 0 : 1]] : [PRED.one[s], pull(s, own, sum('n'))];
+    out[k] = { score: half(empty(a - (mock ? PRED.cut : 0) + b * v, sum('ok') / sum('n') / .28)), ok: sum('ok'), n: sum('n'), full: mock };
   });
   return out;
 }
@@ -3165,20 +3168,20 @@ function taskScore(s, a, b, x) {
   const [i, j, lam] = s === 'W' ? [15, 3, PRED.lam] : [17, 2, 0], M = PRED.full.mean;
   return half(empty((1 - lam) * condition({ ...x, [i]: a, [i + 1]: b }, PRED.full).p[j] + lam * (M[j] + (a + b - M[i] - M[i + 1]) / 2), ((a + b) / 2 - 1) / 2));
 }
-// 평소에 통째로 푼 라이팅·스피킹 한 회차(at에 냄)의 점수. 그때까지 푼 다른 과목과 학원 점수도 함께 본다
+// 평소에 통째로 푼 라이팅·스피킹 한 회차(at에 냄)의 점수. runs에 그 기록만 넣으면 그 회차만 본 점수(학생에게 보인다), 다 넣으면 그때까지 푼 다른 과목과 학원 점수까지 본 예상(선생님만)
 function essayScore(s, a, b, at, runs, scores = []) { const ms = predMods(runs, Date.now(), Infinity); return taskScore(s, a, b, withBuild(seen(ms, [], scores, at).x, ms, at)); }
 // 풀 모의고사 ID에는 과목마다 푸는 회차가 들어 있다: 'f리딩_리스닝_라이팅_스피킹-…'은 네 과목(다섯 부분), 'h리딩_리스닝-…'은 두 과목(세 부분). 이름은 리딩 번호로 부른다
 const fullNos = id => id.slice(1).split('-')[0].split('_'), fullNo = id => fullNos(id)[0], fullLen = id => (id[0] === 'h' ? 3 : 5);
 // 그 시험의 채점: 선생님이 적은 것이 먼저, 빈 칸은 AI 채점(wr·sp: 그 시험에서 낸 기록의 { a, b })
 const gradesFor = (g, wr, sp) => ({ E: (g && g.E) || (wr && wr.a), D: (g && g.D) || (wr && wr.b), I: (g && g.I) || (sp && sp.a), N: (g && g.N) || (sp && sp.b) });
 // 풀 모의고사 하나의 6.0 만점 점수 { R, L, S, W, T }: 채점이 안 된 과목과 총점은 null. 리딩·리스닝이 다 없으면 null
-// 그 시험만 보면(runs를 그 시험 것만 넣으면) 실제 시험과 0.5점 안이 100번 중 85번, 전에 푼 것과 학원 점수까지 보면 93번이라 다 넣은 것을 보여 준다
+// scores가 null이면 그 시험에서 푼 것만으로 낸 「모의고사 점수」: 학생에게는 이것만 보인다 (실제 총점과 0.5점 안이 100번 중 91번). 아니면 전에 푼 것과 학원·실제 점수까지 본 「예상 점수」: 선생님만 본다 (93번)
 // runs: 그 학생 기록 전부 (full: 풀 모의고사 ID), g: 채점 { E 이메일, D 토론, I 인터뷰, N 따라 말하기 }. 전에 풀어 본 회차여도 이 시험에서 낸 답으로 센다
 function fullScore(id, runs, scores = [], g = {}) {
   const [r, l, w] = fullNos(id), key = r => (r.lc ? r.lc.id : r.wr ? 'W' + r.wr.id : r.testId), own = runs.filter(r => r.full === id), mine = new Set(own.map(key));
-  const all = [...own, ...runs.filter(r => r.full !== id && !mine.has(key(r)))], ms = predMods(all, Date.now(), Infinity, id), sets = setScores(all, scores, id), R = sets['R' + r], L = sets['Lnew-' + l];
+  const all = scores ? [...own, ...runs.filter(r => r.full !== id && !mine.has(key(r)))] : own, ms = predMods(all, Date.now(), Infinity, id), sets = setScores(all, scores, id), R = sets['R' + r], L = sets['Lnew-' + l];
   if (!R || !L) return null;
-  const { x, at } = seen(ms, ms.filter(m => ['R' + r, 'Lnew-' + l, 'W' + w].includes(m.set)), scores); withBuild(x, ms, at);
+  const { x, at } = seen(ms, ms.filter(m => ['R' + r, 'Lnew-' + l, 'W' + w].includes(m.set)), scores || []); withBuild(x, ms, at);
   const out = { R: R.score, L: L.score, S: taskScore('S', g.I, g.N, x), W: taskScore('W', g.E, g.D, x) };
   return Object.assign(out, { T: out.S && out.W ? total4(out) : null });
 }
