@@ -22,7 +22,7 @@
 <script src="voc.js?v=3"></script>
 <script src="speaking.js?v=31"></script>
 <script src="draft.js?v=2"></script>
-<script src="full.js?v=7"></script>
+<script src="full.js?v=8"></script>
 <script src="note.js?v=12"></script>
 <script>
 const LS = 'toefl-rq2';
@@ -143,7 +143,7 @@ async function loadMine() {
   } catch (e) { if (S.mine !== cur) return; cur.status = 'err'; cur.err = e.message; }
   if (shows()) render();
 }
-// 세트별 예상 점수: 리딩·리스닝 한 세트(Module 1, 2)를 다 풀면 서버가 그 세트의 6.0 만점 점수를 낸다. S.pred: { status, sets: { 'R45': { score, ok, n, more, known }, 'Lnew-9': … }, fulls: { 풀 모의고사 ID: { R, L, S, W, T } }, recs: { 라이팅·스피킹 기록 ID: { score, a, b, why } } }
+// 세트별 점수: 리딩·리스닝 한 세트(Module 1, 2)를 다 풀면 서버가 그 세트에서 푼 것만으로 6.0 만점 점수를 낸다 (학원 점수까지 본 예상은 관리자 화면에만 있다). S.pred: { status, sets: { 'R45': { score, ok, n }, 'Lnew-9': … }, fulls: { 풀 모의고사 ID: { R, L, S, W, T } }, recs: { 라이팅·스피킹 기록 ID: { score, a, b, why } } }
 async function loadPred() {
   const { sets = {}, fulls = {}, recs = {} } = S.pred || {}, cur = S.pred = { status: 'loading', sets, fulls, recs }, was = JSON.stringify([sets, fulls, recs]);
   if (S.screen === 'full') render();
@@ -186,31 +186,31 @@ const GRADE_TASK = { wr: ['이메일', '토론'], sp: ['인터뷰', '따라 말�
 function viewGrade(r) {
   if (!gradeOn(r)) return '';
   const p = r.wr ? 'wr' : 'sp', v = S.pred && S.pred.recs && S.pred.recs[r.id], e = GR.err[r.id], btn = l => `<button class="btn small" data-act="gradeRec" data-id="${esc(r.id)}">${l}</button>`;
-  return `<div class="banner stack" id="gradeBox"><div><b>${esc((r.wr || r.sp).title)} 예상 점수</b> <span class="note">${r.wr ? '라이팅' : '스피킹'} · 6.0 만점</span></div>
+  return `<div class="banner stack" id="gradeBox"><div><b>${esc((r.wr || r.sp).title)} 점수</b> <span class="note">${r.wr ? '라이팅' : '스피킹'} · 6.0 만점</span></div>
     ${v ? `<div class="score"><div class="big">${v.score.toFixed(1)}<small>/6.0</small></div></div>
     <div>${GRADE_TASK[p].map((l, i) => `${l} <b class="num">${[v.a, v.b][i].toFixed(1)}</b>`).join(' · ')}</div><div class="note" style="white-space:pre-line">${esc(v.why)}</div>
-    <div class="note">${r.wr ? '학원 AI 첨삭과 같은 방식으로 매겼어요. 고칠 곳은 아래 글에서 볼 수 있어요. 예상이라' : 'AI가 ETS 채점 기준으로 매긴 예상이라'} 실제 시험이나 선생님 채점과 다를 수 있어요. ${r.wr ? '재배열과 ' : ''}그동안 푼 다른 과목도 함께 봤어요.</div>`
+    <div class="note">${r.wr ? '학원 AI 첨삭과 같은 방식으로 매겼어요. 고칠 곳은 아래 글에서 볼 수 있어요.' : 'AI가 ETS 채점 기준으로 매겼어요.'}${r.full ? ' 이 시험의 리딩·리스닝·재배열 결과도 함께 봤어요.' : r.wr ? ' 재배열도 함께 봤어요.' : ''} 실제 시험이나 선생님 채점과 다를 수 있어요.</div>`
     : GR.busy.has(r.id) ? `<div class="note">AI가 채점하고 있어요. 1분쯤 걸려요. 다른 화면으로 가도 돼요.</div>` : e ? `<div class="note">${esc(e)} ${btn('다시 채점하기')}</div>` : `<div>${btn('점수 받기')}</div>`}</div>`;
 }
 // 회차 카드: 평소에 (풀 모의고사 말고) 가장 최근에 통째로 푼 기록의 점수, 아직 없으면 받기 단추
 function gradeTag(xs) {
   const a = (xs || []).find(x => !x.full && gradeOn(x)), v = a && S.pred && S.pred.recs && S.pred.recs[a.id]; if (!a || !S.pred || (!v && S.pred.status !== 'ok')) return '';
-  return v ? ` · 예상 점수 <b class="num">${v.score.toFixed(1)}</b>` : GR.busy.has(a.id) ? ' · 채점하는 중…' : ` <button class="btn small" data-act="gradeRec" data-id="${esc(a.id)}">${GR.err[a.id] ? '다시 채점하기' : '점수 받기'}</button>${GR.err[a.id] ? `<div class="note">${esc(GR.err[a.id])}</div>` : ''}`;
+  return v ? ` · 점수 <b class="num">${v.score.toFixed(1)}</b>/6.0` : GR.busy.has(a.id) ? ' · 채점하는 중…' : ` <button class="btn small" data-act="gradeRec" data-id="${esc(a.id)}">${GR.err[a.id] ? '다시 채점하기' : '점수 받기'}</button>${GR.err[a.id] ? `<div class="note">${esc(GR.err[a.id])}</div>` : ''}`;
 }
-// 예상 점수가 나오는 세트의 이름표 (모아 풀기·일부만 풀기·TPO·유형 연습은 '')
+// 6.0 만점 점수가 나오는 세트의 이름표 (모아 풀기·일부만 풀기·TPO·유형 연습은 '')
 const predKey = a => (a.practice || a.secs || a.hidden ? '' : a.lc ? (/^new-/.test(a.lc.id) ? 'L' + a.lc.id : '') : a.testId && !isTpo(a.testId) ? 'R' + a.testId : '');
-// 회차 카드: 최근 기록(best) 뒤에 예상 점수를 붙인다
-const predTag = (k, best) => { const c = S.pred && S.pred.sets[k]; return !c ? best : (best && best !== '아직 안 풀었어요' ? best + ' · ' : '') + `예상 점수 <b class="num">${c.score.toFixed(1)}</b>`; };
+// 회차 카드: 최근 기록(best) 뒤에 6.0 만점 점수를 붙인다
+const predTag = (k, best) => { const c = S.pred && S.pred.sets[k]; return !c ? best : (best && best !== '아직 안 풀었어요' ? best + ' · ' : '') + `점수 <b class="num">${c.score.toFixed(1)}</b>/6.0`; };
 function viewPred(r) {
   const k = predKey(r), p = S.pred, c = p && p.sets[k]; if (!k || !p) return '';
   const sub = r.lc ? '리스닝' : '리딩';
-  return `<div class="banner stack"><div><b>${r.lc ? esc(r.lc.title) : 'TEST ' + esc(r.testId)} 예상 점수</b> <span class="note">${sub} · 6.0 만점</span></div>
+  return `<div class="banner stack"><div><b>${r.lc ? esc(r.lc.title) : 'TEST ' + esc(r.testId)} 점수</b> <span class="note">${sub} · 6.0 만점</span></div>
     ${c ? `<div class="score"><div class="big">${c.score.toFixed(1)}<small>/6.0</small></div></div>
-    <div class="note">이 세트에서 ${c.n}문제 중 ${c.ok}개를 맞혔어요. 이 세트를 가장 크게 보고${c.more || c.known ? `, ${[c.more ? `전에 푼 ${c.more}세트` : '', c.known ? '학원에서 본 시험 점수' : ''].filter(Boolean).join('와 ')}도 함께 봤어요` : ' 냈어요. 세트를 더 풀수록 정확해져요'}. 모듈마다 70% 이상 답한 첫 기록만 세서, 그 뒤에 다시 풀어도 바뀌지 않아요.</div>
-    <div class="note">예상이라 실제 시험과 다를 수 있어요. 학원 학생들이 세트를 풀고 나서 본 실제 ${sub} 점수와 견줘 보니, 10번 중 7번쯤 0.5점 안이었고 9번은 1.0점 안이었어요.</div>`
+    <div class="note">이 세트에서 ${c.n}문제 중 ${c.ok}개를 맞혔어요. 이 세트에서 푼 것과 문제 난이도로 낸 점수예요. 모듈마다 70% 이상 답한 첫 기록만 세서, 그 뒤에 다시 풀어도 바뀌지 않아요.</div>
+    <div class="note">실제 시험 점수와는 다를 수 있어요. 학원 학생들이 세트를 풀고 나서 본 실제 ${sub} 점수와 견줘 보니, 10번 중 7번쯤 0.5점 안이었고 9번은 1.0점 안이었어요.</div>`
     : p.status === 'loading' ? '<div class="note">계산하고 있어요…</div>'
-    : p.status === 'err' ? '<div class="note">예상 점수를 불러오지 못했어요. <button class="btn small" data-act="predRetry">다시 불러오기</button></div>'
-    : '<div>이 세트를 Module 1, 2까지 다 풀면 예상 점수가 나와요.</div><div class="note">모듈마다 문제의 70% 이상 답을 적어야 해요. 많이 비운 모듈은 다시 풀면 돼요.' + (r.lc ? ' 섹션을 골라 푼 기록은 세지 않으니, 섹션을 모두 고르고 풀어 주세요.' : '') + '</div>'}</div>`;
+    : p.status === 'err' ? '<div class="note">점수를 불러오지 못했어요. <button class="btn small" data-act="predRetry">다시 불러오기</button></div>'
+    : '<div>이 세트를 Module 1, 2까지 다 풀면 6.0 만점 점수가 나와요.</div><div class="note">모듈마다 문제의 70% 이상 답을 적어야 해요. 많이 비운 모듈은 다시 풀면 돼요.' + (r.lc ? ' 섹션을 골라 푼 기록은 세지 않으니, 섹션을 모두 고르고 풀어 주세요.' : '') + '</div>'}</div>`;
 }
 // 기록 목록 (아직 못 받았으면 null)
 const mineList = () => (S.mine && S.mine.status === 'ok' ? S.mine.list : null);
