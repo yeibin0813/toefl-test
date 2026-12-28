@@ -3,7 +3,7 @@
    2) 그 문장을 해석하고 채점받는다 (틀리면 묶기와 주어·동사). 모르는 단어는 눌러서 단어장에 넣는다
    3) 해설의 근거 문장을 보여 준다. 고른 문장과 다르면 그 문장도 해석한다
    4) 틀린 이유를 고르고 해설을 본 뒤 다음 문제로
-   라이팅 재배열과 리스닝 문항은 문제·정답·해설을 보고 바로 틀린 이유만 (it.b: 다시 보기의 재배열 문항, it.l: 리스닝. 음원과 스크립트는 다시 보기와 같은 것)
+   라이팅 재배열과 리스닝 문항은 문제·정답·해설을 보고 바로 틀린 이유만 (it.b: 다시 보기의 재배열 문항, it.l: 리스닝. 음원과 스크립트는 다시 보기와 같은 것. 풀 모의고사 리스닝은 지문 딕테이션도)
    이메일·토론은 첨삭에서 고칠 곳이 있는 문장마다 (it.e: 서버 wrNotes_가 나눈 문장, it.x가 그것) 다시 쓰고('fix') 채점받은 뒤 틀린 이유. 스피킹(it.sp)은 문장·예시 답안과 내 녹음을 비교하고 틀린 이유
    해석 단계부터는 지문의 다른 문장도 눌러 따로 해석·채점받고(N.more), 그 문장의 모르는 단어도 단어장에 넣는다. 문제·선지도 같은 칸에서 (문장 번호 대신 'q' 'c0'~'c3' 'i')
    해석 단계부터는 「질문하기」로 이 문제에서 궁금한 것을 묻는다 (Claude가 지문·문제·해설을 보고 답한다)
@@ -22,7 +22,7 @@ const nKey = w => String(w).toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, '');
 const nToks = t => String(t).split(/(\s+|[—–/]+)/);
 // 다시 그리되, 해석 칸에 쓰던 자리(커서)는 그대로 (늦게 온 응답이 쓰던 글 앞으로 커서를 옮기지 않게)
 function nRender() {
-  const t = document.activeElement, sel = t && ['nTr', 'nTrX', 'nAsk', 'nMemo', 'nOwn', 'wbKoIn'].includes(t.id) ? [t.selectionStart, t.selectionEnd] : null;
+  const t = document.activeElement, sel = t && (['nTr', 'nTrX', 'nAsk', 'nMemo', 'nOwn', 'wbKoIn'].includes(t.id) || t.classList.contains('ndin')) ? [t.selectionStart, t.selectionEnd] : null;
   render();
   const u = sel && document.getElementById(t.id); if (u) u.setSelectionRange(sel[0], sel[1]);
 }
@@ -88,7 +88,7 @@ async function noteStart(all, skip) {  // skip: 이 번호 앞(틀린 문제)으
   const V = S.review; if (!V || !V.r || !V.content) return;
   const items = nItemsOf(V, all);
   if (!items.length) return;
-  N = { id: V.r.id, all: !!all, items, i: 0, saved: 0, status: 'loading', err: '', mk: {}, keys: {}, grade: false, reasons: [], reasonsW: [], reasonsB: [], reasonsL: [], reasonsE: [], reasonsS: [], reasonsI: [], reasonsOk: [], done: {}, fin: new Set(), past: [], visit: 0 };
+  N = { id: V.r.id, all: !!all, items, i: 0, saved: 0, status: 'loading', err: '', mk: {}, keys: {}, grade: false, reasons: [], reasonsW: [], reasonsB: [], reasonsL: [], reasonsE: [], reasonsS: [], reasonsI: [], reasonsOk: [], done: {}, fin: new Set(), past: [], visit: 0, dict: [], dt: {} };
   nReset(); S.screen = 'note'; render(); window.scrollTo(0, 0);
   if (!(history.state && history.state.nb)) history.pushState({ nb: 1 }, '');  // 휴대폰 뒤로 가기가 사이트를 나가지 않고 다시 보기로 오게
   freshCheck();
@@ -105,8 +105,9 @@ async function noteStart(all, skip) {  // skip: 이 번호 앞(틀린 문제)으
     let fin = new Set(), last = -1, prev = null;
     (j.done || []).forEach(k => { if (!(k in at) || k === prev) return; if (fin.has(k) || last === items.length - 1) fin = new Set(); fin.add(k); last = at[k]; prev = k; });
     const all = last === items.length - 1;
-    Object.assign(N, { status: 'ok', mk: j.mk || {}, keys: j.keys || {}, grade: !!j.grade, reasons: j.reasons || [], reasonsW: j.reasonsW || [], reasonsB: j.reasonsB || [], reasonsL: j.reasonsL || [], reasonsE: j.reasonsE || [], reasonsS: j.reasonsS || [], reasonsI: j.reasonsI || [], reasonsOk: j.reasonsOk || [], past: j.past || [], fin, saved: fin.size, i: all ? last : Math.max(last + 1, skip || 0), from: last + 1 });
+    Object.assign(N, { status: 'ok', mk: j.mk || {}, keys: j.keys || {}, grade: !!j.grade, reasons: j.reasons || [], reasonsW: j.reasonsW || [], reasonsB: j.reasonsB || [], reasonsL: j.reasonsL || [], reasonsE: j.reasonsE || [], reasonsS: j.reasonsS || [], reasonsI: j.reasonsI || [], reasonsOk: j.reasonsOk || [], dict: j.dict || [], past: j.past || [], fin, saved: fin.size, i: all ? last : Math.max(last + 1, skip || 0), from: last + 1 });
     // 이 기기에 남은, 저장하기 전에 쓰던 것 (뒤로 가기·새로 고침·창이 다시 열려도). 그 뒤로 다른 데서 저장한 게 있으면 서버 쪽 이어 하기대로
+    N.dt = nDictBack((nDrafts(':ndt')[N.id] || {}).dt);
     if (!nRestore(nDraftFor(N.id, N.past))) { nReset(); if (all) N.step = 'end'; }  // 빈칸 문항은 묶기 문장으로 나눈 뒤에야 칸이 든 문장을 안다
   } catch (e) { if (N !== cur) return; N.status = 'err'; N.err = e.message; }
   if (S.screen === 'note') { render(); if (N.status === 'ok' && nItem().w) nTop(); }  // 빈칸부터면 좁은 화면에서 카드로
@@ -115,7 +116,7 @@ async function noteStart(all, skip) {  // skip: 이 번호 앞(틀린 문제)으
 function nReset() {
   if (nItem()) RV_OPEN.delete('np|' + N.id + '|' + nItem().x.k);  // 「지난번에 남긴 것」은 문제를 시작할 때마다 접어 둔다 (전에 펼쳐 두었어도 고르는 단계에서 근거가 보이지 않게)
   const it = nItem(), w = !!(it && it.w && N.status === 'ok'), cur = w ? nBlank(it).si : null, d = w ? N.done[nDoneKey(it, cur)] : null;
-  Object.assign(N, { step: w ? 'tr1' : it && it.e ? 'fix' : it && nPlain(it) ? 'why' : 'pick', pick: null, cur, todo: [], again: !!d, tr: d ? d.tr : it && it.e ? it.x.s : '', g: d ? d.g : null, gErr: false, why: new Set(), own: '', ownOn: false, memo: '', ask: '', askBusy: false, askMsg: '', busy: '', msg: '', unk: new Set(), more: null, moreBy: {}, mine: [], visit: N.visit + 1 });
+  Object.assign(N, { step: w ? 'tr1' : it && it.e ? 'fix' : it && nPlain(it) ? 'why' : 'pick', pick: null, cur, todo: [], again: !!d, tr: d ? d.tr : it && it.e ? it.x.s : '', g: d ? d.g : null, gErr: false, why: new Set(), own: '', ownOn: false, memo: '', ask: '', askBusy: false, askMsg: '', busy: '', msg: '', unk: new Set(), more: null, moreBy: {}, mine: [], visit: N.visit + 1, dk: null, dsh: null });
 }
 const nItem = () => N.items[N.i];
 const nDoneKey = (it, si) => (typeof si === 'string' ? it.x.k : it.x.k.replace(/-\d+$/, '') + '-' + it.ws) + '|' + si;  // 지문(모듈·첫 칸이나 첫 문항)과 문장, 문제·선지는 그 문항. 이 노트에서 해석한 결과를 기억한다
@@ -264,13 +265,14 @@ function viewNote() {
   if (N.step === 'end') {
     const ok = !N.all && S.review && nItemsOf(S.review, true).length > N.items.length;  // 틀린 문제만 했고 맞은 문제가 있으면 「맞은 문제도 하기」
     return `<div class="sheet stack" style="max-width:560px"><h2>오답 노트를 다 했어요</h2><p class="note" style="margin:0">${N.all || N.items.some(it => it.e || it.sp) ? '' : '틀린 '}${N.items.length}문제 중 ${N.saved}문제를 저장했어요.${nPlain(N.items[0]) ? '' : ' 표시한 단어는 단어장에 있어요.'}</p>
-    ${N.past.length ? `<p class="note" style="margin:0">처음부터 다시 하면 문제마다 「지난번에 남긴 것」에서 전에 ${nPlain(N.items[0]) ? '남긴' : '쓴 해석과'} 이유를 볼 수 있어요.</p>` : ''}
+    ${N.past.length ? `<p class="note" style="margin:0">처음부터 다시 하면 문제마다 「지난번에 남긴 것」에서 전에 ${nPlain(N.items[0]) ? '남긴' : '쓴 해석과'} 이유를 볼 수 있어요.</p>` : ''}${nDictLeft()}
     <div class="toolbar">${ok ? '<button class="btn primary" data-act="nAll">맞은 문제도 하기</button>' : ''}${nPlain(N.items[0]) ? '' : `<button class="btn${ok ? '' : ' primary'}" data-act="wbOpen">단어장 보기</button>`}<button class="btn" data-act="nFirst">처음부터 다시 하기</button>${back}</div></div>`;
   }
+  if (N.dk) return viewDict();
   const it = nItem(), x = it.x, q = it.q, sents = nSents(it), ev = N.step === 'pick' || N.step === 'tr1' ? [] : nEvidence(it), bk = it.w ? nBlank(it) : null;
   const L = x.correct || '';
   const head = `<div class="qhead"><h2>오답 노트 <span class="num">${N.i + 1}/${N.items.length}</span>${x.ok ? ' <span class="pill p-good">맞은 문제</span>' : ''}</h2><span class="spacer"></span><button class="link" id="nSkip" data-act="nSkip">${N.i + 1 < N.items.length ? '이 문제 건너뛰기' : '끝내기'}</button>${N.from ? `<button class="link" data-act="nFirst"${N.i ? '' : ' disabled'}>처음부터</button>` : ''}${back}</div>`;
-  if (nPlain(it)) return `<div class="stack" style="max-width:760px">${head}${it.b ? nBuildCard(it) : it.l ? nListenCard(it) : it.e ? nFixCard(it) : nSpeakCard(it)}${nPast(it)}<div class="stack nstep">${nStep(it, sents, ev)}</div>${nAsk(it)}</div>`;
+  if (nPlain(it)) return `<div class="stack" style="max-width:760px">${head}${it.b ? nBuildCard(it) : it.l ? nListenCard(it) : it.e ? nFixCard(it) : nSpeakCard(it)}${nDictBar(it)}${nDictLeft(nDictKey(it))}${nPast(it)}<div class="stack nstep">${nStep(it, sents, ev)}</div>${nAsk(it)}</div>`;
   const card = it.w ? nBlankCard(x) : rvChoice(q.n, q.insert ? '다음 문장이 들어갈 가장 알맞은 위치를 고르세요.' : q.q, q.insert ? LET.map(L => `위치 ■ ${L}`) : q.c, x, q.insert ? `<div class="insert-sent">${esc(q.insert)}</div>` : '', null);
   // 지문: 문장마다 누를 수 있다 (고르는 단계에서만). 고른 문장은 파랑, 근거는 초록. 문단은 <p>, 문단 안의 줄(목록·표)은 <br>
   const marks = nInsMarks(it, sents), mk = i => marks[i] ? marks[i].join(' ') : '';
@@ -327,7 +329,7 @@ async function nAskGo() {
 function nPast(it) {
   const rows = N.past.filter(p => p.k === it.x.k && p.v !== N.visit); if (!rows.length) return '';
   const sk = 'np|' + N.id + '|' + it.x.k;
-  const line = p => p.step === '질문' ? nQA(p, true) : p.save
+  const line = p => p.step === '질문' ? nQA(p, true) : p.step === '딕테이션' ? `<div><span class="note">${fmtDate(p.t)} · 딕테이션</span><p style="margin:2px 0 0">${esc(p.sent)} · ${esc(p.fb)}${p.tr ? `<br><span class="note">놓친 단어: ${esc(p.tr)}</span>` : ''}</p></div>` : p.save
     ? `<div><span class="note">${fmtDate(p.t)} · ${nWhyL(it)}${p.step === nKind(it) ? '' : ` · ${esc(p.step)}`}</span><p style="margin:2px 0 0"><b>${esc(p.why)}</b>${p.memo ? ` · 메모: ${esc(p.memo)}` : ''}</p></div>`
     : `<div class="stack" style="gap:4px"><span class="note">${fmtDate(p.t)} · ${esc(p.step)}${it.e ? '' : ' 해석'}</span><p style="margin:0">${esc(p.sent)}</p><p style="margin:0">→ ${esc(p.tr)}</p>${NV[p.verdict] ? `<div class="banner ${NV[p.verdict][1]}"><b>${NV[p.verdict][0]}</b>${p.fb ? ` ${esc(p.fb)}` : ''}</div>` : ''}</div>`;
   return `<details class="rvscript" data-sk="${esc(sk)}"${RV_OPEN.has(sk) ? ' open' : ''}><summary>지난번에 남긴 것 <span class="note">${rows.length}개 · 마지막 ${fmtDate(rows[rows.length - 1].t)}</span></summary>
@@ -517,6 +519,135 @@ const nCanSave = () => !!(nItem().x.ok || N.why.size || nOwnText());  // 맞은 
 // 서버에 남은 것을 이 노트의 past에도 덧붙인다 (처음부터 다시 할 때 「지난번에 남긴 것」에 보이게). v: 그때 문제를 시작한 차례
 function nLog(it, v, row) { N.past.push(Object.assign({ t: Date.now(), k: it.x.k, save: false, v }, row)); }
 
+/* ---------- 딕테이션 채점 ----------
+   딕테이션 사이트 서버와 같은 규칙 (dev/dict_check.js가 견준다): 대소문자·문장 부호는 보지 않고, 숫자는 글자로 써도 맞다. 빈칸 안에서는 순서대로 맞은 단어만 센다 */
+const DT_NUM = { mister: 'mr', thirty: '30', forty: '40', fifty: '50', sixty: '60', seventy: '70', eighty: '80', ninety: '90' };
+'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ').forEach((w, i) => { DT_NUM[w] = String(i); });
+const dtNorm = s => s.toLowerCase().replace(/[’‘`]/g, "'").replace(/one hundred|a hundred/g, '100').replace(/[—–-]/g, ' ').replace(/[^a-z0-9'\s]/g, '').split(/\s+/)
+  .map(w => w.replace(/^'+|'+$/g, '')).filter(w => w && w !== 'dollars' && w !== 'dollar').map(w => DT_NUM[w] || w);
+// 정답 단어 a마다, 쓴 단어 b와 순서대로 맞았는지 (가장 많이 맞게)
+function dtHits(a, b) {
+  const n = a.length, m = b.length, d = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0)), hit = new Array(n).fill(false);
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) d[i][j] = a[i] === b[j] ? d[i + 1][j + 1] + 1 : Math.max(d[i + 1][j], d[i][j + 1]);
+  for (let i = 0, j = 0; i < n && j < m;) { if (a[i] === b[j]) { hit[i] = true; i++; j++; } else if (d[i + 1][j] >= d[i][j + 1]) i++; else j++; }
+  return hit;
+}
+// 문장 q.t를 글자 { x }와 빈칸 { b }으로 나눈다 (q.b: 빈칸 글자들, 나오는 순서)
+function dtPieces(q) {
+  const out = []; let at = 0;
+  q.b.forEach(b => { const k = q.t.indexOf(b, at); if (k < 0) return; if (k > at) out.push({ x: q.t.slice(at, k) }); out.push({ b }); at = k + b.length; });
+  if (at < q.t.length) out.push({ x: q.t.slice(at) });
+  return out;
+}
+// v: 빈칸마다 쓴 글. h 맞은 단어 수, t 빈칸 단어 수, miss 놓친 단어, bl 빈칸마다 [단어, 맞았나]
+function dtGrade(q, v) {
+  const out = { h: 0, t: 0, miss: [], bl: [] };
+  dtPieces(q).filter(p => p.b).forEach((p, j) => {
+    const ws = p.b.split(/\s+/).filter(Boolean), tok = [], own = [];
+    ws.forEach((w, k) => dtNorm(w).forEach(t => { tok.push(t); own.push(k); }));
+    const hit = dtHits(tok, dtNorm(String(v[j] || ''))), bad = new Set(own.filter((k, i) => !hit[i]));
+    out.h += hit.filter(Boolean).length; out.t += tok.length; out.bl.push(ws.map((w, k) => [w, !bad.has(k)]));
+    bad.forEach(k => out.miss.push(ws[k].replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '')));
+  });
+  return out;
+}
+
+/* ---------- 딕테이션 화면 ----------
+   풀 모의고사 리스닝 오답 노트에서, 그 문항의 지문을 한 문장씩 듣고 빈칸을 채운다 (안 해도 된다). 문장과 음성은 서버 noteDict가 지문 하나씩 준다.
+   N.dict: 딕테이션이 있는 모듈, N.dt: 지문("모듈:첫 문항")마다 { i 확인한 문장 수, n 문장 수, h·t 맞은·전체 단어, ms 놓친 단어, sv 저장한 문장 수, v 쓰던 칸 }, N.dk: 지금 하는 지문, N.dsh: 방금 확인한 문장 */
+const DT = { key: '', items: null, err: '', au: null, at: -1, url: '', tap: 0 };
+// 「확인」과 「다음 문장」은 같은 자리에 있다. 연달아 두 번 눌러 빈칸인 채로 확인되지 않게, 0.4초 안에 또 누른 것은 버린다
+const dtTwice = () => { const t = Date.now(), q = t - DT.tap < 400; if (!q) DT.tap = t; return q; };
+function nDictKey(it) {
+  if (!it.l || !N.dict.includes(it.x.mi)) return '';
+  const m = S.review.content.test.modules[it.x.mi], p = m && m.items.find(y => y.questions.some(q => String(q.n) === String(it.x.n)));
+  return p ? it.x.mi + ':' + p.from : '';
+}
+const nDictSum = d => `빈칸 단어 ${d.t}개 중 ${d.h}개 맞았어요 (${Math.round(100 * d.h / d.t)}%)`;
+const nDictSaved = d => (d.busy ? '<p class="note" style="margin:0">저장하는 중…</p>' : d.sv >= d.i ? '<p class="note" style="margin:0">저장했어요. 선생님도 볼 수 있어요.</p>'
+  : `${d.err ? `<div class="banner bad">${esc(d.err)}</div>` : ''}<div><button class="btn primary" data-act="nDictS">${d.err ? '다시 저장하기' : '저장하기'}</button></div>`);
+// 오답 노트 문항 아래의 딕테이션 칸
+function nDictBar(it) {
+  const pk = nDictKey(it); if (!pk) return '';
+  const d = N.dt[pk], on = d && d.i, one = it.x.type === 'response';
+  return `<div class="sheet stack"><div class="eyebrow">딕테이션 <span class="note" style="text-transform:none;letter-spacing:0">· ${one ? '이 문장을' : '이 지문을 한 문장씩'} 듣고 빈칸을 채워요. 안 해도 돼요</span></div>
+    ${on ? `<p style="margin:0">${d.n}문장 중 ${d.i}문장 · ${nDictSum(d)}</p>${nDictSaved(d)}` : ''}
+    <div><button class="btn" id="nDictB" data-act="nDict"${N.busy ? ' disabled' : ''}>${!on ? '딕테이션 하기' : d.i < d.n ? '이어서 하기' : '처음부터 다시 하기'}</button></div></div>`;
+}
+// 저장하지 못한 딕테이션 (저장이 끊긴 채 다른 문제로 넘어갔거나 하다가 창이 닫혔다): 어느 문제에서든, 끝 화면에서도 다시 저장하게. but: 지금 보이는 칸의 지문
+const nDictLeft = but => Object.entries(N.dt).filter(([pk, d]) => pk !== but && !d.busy && d.sv < d.i)
+  .map(([pk, d]) => `<div class="banner bad stack"><div>딕테이션 결과가 아직 저장되지 않았어요 (${d.n}문장 중 ${d.i}문장).${d.err ? ' ' + esc(d.err) : ''}</div><div><button class="btn" data-act="nDictS" data-pk="${esc(pk)}">다시 저장하기</button></div></div>`).join('');
+function viewDict() {
+  const d = N.dt[N.dk], sh = N.dsh, k = sh ? sh.k : d.i, q = DT.items && DT.items[k], fin = d.n && d.i >= d.n;
+  const head = `<div class="qhead"><h2>딕테이션${d.n ? ` <span class="num">${k + 1}/${d.n}</span>` : ''}</h2><span class="spacer"></span><button class="btn" data-act="nDictX">${fin ? '오답 노트로' : '그만하기'}</button></div>`;
+  if (!q) return `<div class="stack" style="max-width:760px">${head}<div class="sheet stack">${DT.err ? `<div class="banner bad">${esc(DT.err)}</div><div><button class="btn primary" data-act="nDict">다시 시도</button></div>` : '문장과 음성을 불러오는 중…'}</div></div>`;
+  let j = 0;
+  const line = dtPieces(q).map(p => { if (p.x) return esc(p.x); const n = j++;
+    return sh ? sh.g.bl[n].map(([w, ok]) => `<mark class="${ok ? 'nbw' : 'nfx'}">${esc(w)}</mark>`).join(' ')
+      : `<input type="text" class="ndin" id="nd-${n}" data-nd="${n}" value="${esc(d.v[n] || '')}" size="${Math.max(6, p.b.length + 2)}" aria-label="빈칸 ${n + 1}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="${n + 1 < q.b.length ? 'next' : 'done'}">`; }).join('');
+  const res = !sh ? '' : sh.g.h === sh.g.t ? '<p class="wqres ngood">맞았어요</p>' : `<p class="wqres">단어 ${sh.g.t}개 중 ${sh.g.h}개 맞았어요 <span class="note">· 내가 쓴 것: ${q.b.map((b, n) => esc((sh.v[n] || '').trim()) || '(빈칸)').join(' / ')}</span></p>`;
+  return `<div class="stack" style="max-width:760px">${head}<div class="sheet stack"><p class="nsent ndline">${line}</p>${res}
+      <div class="toolbar"><button class="btn" id="ndPlay" data-act="nDictP">▶ ${sh ? '다시 듣기' : '듣기'}</button><span class="spacer"></span>${!sh ? '<button class="btn primary" id="ndMain" data-act="nDictOk">확인</button>' : fin ? '' : '<button class="btn primary" id="ndMain" data-act="nDictN">다음 문장</button>'}</div></div>
+    ${fin ? `<div class="sheet stack"><h3 id="ndEnd" tabindex="-1">다 했어요</h3><p style="margin:0">${nDictSum(d)}</p>${d.ms.length ? `<p class="note" style="margin:0">놓친 단어: ${esc(d.ms.join(', '))}</p>` : ''}${nDictSaved(d)}<div><button class="btn${d.sv >= d.i ? ' primary' : ''}" data-act="nDictX">오답 노트로 돌아가기</button></div></div>`
+      : `<p class="note" id="ndMsg" style="margin:0">${sh || d.i ? `지금까지 ${d.t ? nDictSum(d) : ''}` : '몇 번이든 다시 들을 수 있어요. 대문자와 문장 부호는 보지 않아요.'}</p>`}</div>`;
+}
+async function nDictGo() {
+  const it = nItem(), pk = nDictKey(it); if (!pk || N.busy) return;  // 틀린 이유를 저장하는 중이면 끝나고 다음 문제로 넘어간다
+  const cur = N, key = N.id + '|' + pk, fresh = n => ({ k: it.x.k, i: 0, n, h: 0, t: 0, ms: [], sv: 0, v: [] });
+  if (!N.dt[pk] || (N.dt[pk].n && N.dt[pk].i >= N.dt[pk].n)) N.dt[pk] = fresh(0);
+  N.dk = pk; N.dsh = null; DT.at = -1; DT.err = ''; if (DT.key !== key) { DT.key = key; DT.items = null; }
+  render(); window.scrollTo(0, 0);
+  if (!DT.items) {
+    try { const j = await api('noteDict', Object.assign(me(), { id: N.id, k: it.x.k })); if (DT.key !== key) return; DT.items = j.items; } catch (e) { if (DT.key !== key) return; DT.err = e.message; }
+  }
+  if (N !== cur || N.dk !== pk) return;
+  if (DT.items && N.dt[pk].n !== DT.items.length) N.dt[pk] = fresh(DT.items.length);  // 처음이거나, 하던 사이에 문장이 바뀌었다
+  if (S.screen === 'note') { nRender(); const b = document.getElementById('ndPlay'); if (b) b.focus({ preventScroll: true }); }
+}
+// 지금 문장을 처음부터 들려준다. 누른 자리에서 바로 부른다 (아이폰은 누른 뒤에만 소리가 난다)
+function nDictPlay() {
+  const k = N.dsh ? N.dsh.k : N.dt[N.dk].i, q = DT.items && DT.items[k]; if (!q) return;
+  const au = DT.au || (DT.au = new Audio());
+  if (DT.at !== k) { if (DT.url) URL.revokeObjectURL(DT.url); DT.url = URL.createObjectURL(new Blob([b64bytes(q.a)], { type: 'audio/mp4' })); au.src = DT.url; DT.at = k; }
+  au.currentTime = 0; au.play().catch(() => {});
+  const el = [...document.querySelectorAll('.ndin')].find(x => !x.value); if (el) el.focus({ preventScroll: true });  // 들으면서 바로 쓰게
+}
+function nDictCheck() {
+  const d = N.dt[N.dk], q = DT.items && DT.items[d.i]; if (!q || N.dsh || dtTwice()) return;
+  const ko = d.v.findIndex(x => /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(x || ''));
+  if (ko >= 0) { const m = document.getElementById('ndMsg'); m.textContent = '영어 알파벳으로 써 주세요 (한/영 키)'; m.className = 'nbad'; nSay(m.textContent); document.getElementById('nd-' + ko).focus({ preventScroll: true }); return; }
+  const g = dtGrade(q, d.v);
+  N.dsh = { k: d.i, g, v: d.v }; d.h += g.h; d.t += g.t; d.ms = d.ms.concat(g.miss); d.i++; d.v = [];
+  if (d.i >= d.n) nDictSave(); else render();
+  nSay(g.h === g.t ? '맞았어요' : `단어 ${g.t}개 중 ${g.h}개 맞았어요. ${q.t}`);
+  const b = document.getElementById('ndMain') || document.getElementById('ndEnd'); if (b) b.focus({ preventScroll: true });
+}
+async function nDictSave(pk = N.dk || nDictKey(nItem())) {
+  const cur = N, d = N.dt[pk], v0 = N.visit, at = d.i, who = me(); if (d.sv >= at) return;
+  if (d.busy) return nRender();  // 그만하기로 저장하는 중에 끝까지 했다: 그 저장이 끝나면 아래에서 마저 저장한다
+  d.busy = true; d.err = ''; nRender();
+  try {
+    await api('noteDictSave', Object.assign({}, who, { id: cur.id, k: d.k, done: at, all: d.n, hit: d.h, total: d.t, miss: d.ms.join(', '), period: S.period }));
+    d.sv = at;
+    const n = N && N.id === cur.id ? N : cur, e = n.dt[pk], it = cur.items.find(x => x.x.k === d.k);
+    if (e && e.i >= at && e.sv < at) e.sv = at;  // 그사이 노트를 닫았다 다시 열었다: 같은 줄을 또 저장하지 않게
+    if (nWho(who)) nDictKeep(n);
+    if (N === cur && it) nLog(it, v0, { step: '딕테이션', sent: `${d.n}문장 중 ${at}문장`, tr: d.ms.join(', '), fb: `빈칸 단어 ${d.t}개 중 ${d.h}개 맞음` });
+  } catch (e) { d.err = e.message; }
+  d.busy = false; if (N !== cur) return;
+  if (!d.err && N.dt[pk] === d && d.i >= d.n && d.sv < d.i) nDictSave(pk);
+  else if (S.screen === 'note') nRender();
+}
+// 그만하기: 한 데까지 저장하고 오답 노트로. 이어서 할 수 있다
+function nDictX() {
+  const d = N.dt[N.dk]; N.dk = null; N.dsh = null; render();
+  if (d.i > d.sv) nDictSave();
+  const b = document.getElementById('nDictB'); if (b) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); }
+}
+// 딕테이션은 오답 노트에 쓰던 것(':nd')과 따로 둔다: 오답 노트를 끝내도 하던 지문과 저장하지 못한 결과가 남게
+function nDictKeep(n) { const all = nDrafts(':ndt'), dt = nDictBack(n.dt); if (Object.keys(dt).length) { all[n.id] = { name: S.name, cls: S.cls, at: Date.now(), dt }; lsSet(':ndt', all); } }
+const nDictBack = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, d]) => d && [d.i, d.n, d.h, d.t, d.sv].every(Number.isInteger) && Array.isArray(d.ms) && Array.isArray(d.v)).map(([k, d]) => [k, { k: String(d.k || ''), i: d.i, n: d.n, h: d.h, t: d.t, sv: d.sv, ms: d.ms.map(String), v: Array.from(d.v, x => (x == null ? '' : String(x))) }]));
+
 /* ---------- 이 기기에 남기기 ----------
    저장하기 전에 쓰던 것(문제 위치, 단계, 고른 문장, 해석, 틀린 이유, 메모, 이 노트에서 해석한 것)을 기록마다 localStorage(':nd')에 둔다.
    화면을 그릴 때마다·글자를 칠 때마다 쓴다. 다시 열면(뒤로 가기·새로 고침·휴대폰이 창을 다시 불러와도) 그대로. 같은 반·이름일 때만, 일주일까지.
@@ -529,15 +660,17 @@ const nOpenSet = v => { try { v ? sessionStorage.setItem(LS + ':no', JSON.string
 const nHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return String(h); };
 const nSentSig = it => nHash(nSents(it).map(x => x.text).join('\n'));  // 그사이 묶기를 바꿔 문장 나눔이 달라졌으면 남은 것을 쓰지 않는다
 // 지금 학생의 일주일 안 것만 (다른 학생 것·오래된 것은 쓸 때 지운다)
-function nDrafts() {
-  const all = lsGet(':nd'), out = {};
+function nDrafts(key = ':nd') {
+  const all = lsGet(key), out = {};
   if (all && typeof all === 'object') Object.keys(all).forEach(id => { const d = all[id]; if (d && typeof d === 'object' && nWho(d) && Date.now() - (d.at || 0) < 7 * 864e5) out[id] = d; });
   return out;
 }
 function nStore() {
+  if (DT.au && !(S.screen === 'note' && N && N.dk)) DT.au.pause();  // 딕테이션 화면에서 나가면 소리도 멈춘다
   if (!N || N.status !== 'ok') return;  // 여는 중에는 남은 것을 덮지 않는다
   try {  // 화면 그리기(render)마다 부르니 여기서 난 오류가 화면을 막지 않게
     nOpenSet(S.screen === 'note' || S.screen === 'wb' ? { id: N.id, all: N.all, name: S.name, cls: S.cls } : null);
+    nDictKeep(N);
     const all = nDrafts(), k = nItem().x.k;
     if (N.step === 'end') { if (!all[N.id] || N.items.some(it => it.x.k === all[N.id].k)) delete all[N.id]; }  // 틀린 문제만 연 끝 화면: 맞은 문제에서 쓰던 것은 남긴다
     else all[N.id] = { name: S.name, cls: S.cls, at: Date.now(), k, sh: nSentSig(nItem()), step: N.step, pick: N.pick, cur: N.cur, todo: N.todo,
@@ -587,6 +720,7 @@ window.addEventListener('popstate', () => {
   if (N_POP) { N_POP = false; if (S.screen === 'note' && N) history.pushState({ nb: 1 }, ''); else if (S.screen === 'wb' && WB.mode) history.pushState({ wq: 1 }, ''); return; }  // 그사이 오답 노트·외우기·시험을 또 열었으면 닫지 않고 기록을 다시 쌓는다
   if (S.screen === 'wb' && WB.mode) { WB.mode = null; WB.Q = null; render(); window.scrollTo(0, 0); }  // 외우기·시험: 뒤로 가면 단어장 목록으로
   else if (S.screen === 'wb' && wbCanBack() && !(history.state && history.state.wq)) { S.screen = 'note'; render(); history.pushState({ nb: 1 }, ''); }  // 오답 노트에서 연 단어장: 뒤로 가면 오답 노트로
+  else if (S.screen === 'note' && N && N.dk) { nDictX(); history.pushState({ nb: 1 }, ''); }  // 딕테이션: 뒤로 가면 오답 노트로
   else if (S.screen === 'note' && N) nLeave(true);
 });
 // 새로 고친 뒤: 이 탭에서 오답 노트를 보던 중이었거나 새 버전으로 새로 고쳤으면(':boot') 입장하고 그 화면을 다시 연다.
@@ -604,7 +738,7 @@ async function nBoot() {
 // 새로 고쳤는데도 같은 차이가 남으면(캐시) 다시 하지 않는다 (':fresh'). 한 번 확인하면 1분은 쉰다
 let FRESH_AT = 0;
 const nSig = scripts => nHash([...scripts].map(x => x.getAttribute('src') || x.textContent).join('\n'));
-const freshOk = () => S.entered && !S.exam && !S.modal && ['home', 'review', 'note', 'wb'].includes(S.screen) && !(N && (N.busy || N.more || N.askBusy)) && !WB.mode && !(WB.edit && S.screen === 'wb');
+const freshOk = () => S.entered && !S.exam && !S.modal && ['home', 'review', 'note', 'wb'].includes(S.screen) && !(N && (N.busy || N.more || N.askBusy || N.dk)) && !WB.mode && !(WB.edit && S.screen === 'wb');
 async function freshCheck() {
   if (!freshOk() || Date.now() - FRESH_AT < 60e3) return;
   FRESH_AT = Date.now();
@@ -805,6 +939,13 @@ document.addEventListener('click', ev => {
   else if (act === 'nNext') nNext(ev.detail === 0);  // detail 0: 키보드(Enter·Space)로 누름
   else if (act === 'nWord') nWord(nSi(b.dataset.si), +b.dataset.wi);
   else if (act === 'nAsk' && !N.askBusy) nAskGo();
+  else if (act === 'nDict') nDictGo();
+  else if (act === 'nDictS') nDictSave(b.dataset.pk);
+  else if (/^nDict/.test(act) && !N.dk) return;
+  else if (act === 'nDictP') nDictPlay();
+  else if (act === 'nDictOk') nDictCheck();
+  else if (act === 'nDictN') { if (dtTwice()) return; N.dsh = null; render(); window.scrollTo(0, 0); nDictPlay(); }
+  else if (act === 'nDictX') nDictX();
   else if (act === 'nWhy' && !N.busy) { const w = nReasons()[+b.dataset.i]; N.memo = (document.getElementById('nMemo') || {}).value || N.memo; N.why[N.why.has(w) ? 'delete' : 'add'](w); render(); }
   else if (act === 'nOwn' && !N.busy) { N.memo = (document.getElementById('nMemo') || {}).value || N.memo; N.ownOn = !N.ownOn; render(); const el = N.ownOn && document.getElementById('nOwn'); if (el) el.focus(); }
   else if (act === 'nSave') nSave();
@@ -844,12 +985,14 @@ document.addEventListener('keydown', ev => {
   const t = ev.target;
   if ((ev.key === 'Enter' || ev.key === ' ') && t.matches && t.matches('span[role="button"]')) { ev.preventDefault(); t.click(); }
   else if (ev.key === 'Enter' && t.id === 'wqIn' && !ev.isComposing) { ev.preventDefault(); wbCheck(true); }  // 시험: Enter로 확인 (한글 입력 조합 중의 Enter는 빼고)
+  else if (ev.key === 'Enter' && t.classList && t.classList.contains('ndin') && !ev.isComposing) { ev.preventDefault(); const nx = document.getElementById('nd-' + (+t.dataset.nd + 1)); if (nx) nx.focus(); else nDictCheck(); }  // 딕테이션: 다음 빈칸으로, 마지막 칸이면 확인
 });
 document.addEventListener('change', ev => { if (ev.target.id === 'wbHide') { WB.hide = ev.target.checked; WB.shown.clear(); render(); } });
 document.addEventListener('input', ev => {
   if (ev.target.id === 'wqIn' && WB.Q) { WB.Q.typed = ev.target.value; return; }
   if (ev.target.id === 'wbKoIn' && WB.edit) { WB.edit.v = ev.target.value; return; }
-  if (ev.target.id === 'nTr' && N) N.tr = ev.target.value; else if (ev.target.id === 'nTrX' && N && N.more) N.more.tr = ev.target.value; else if (ev.target.id === 'nMemo' && N) N.memo = ev.target.value;
+  if (ev.target.classList.contains('ndin') && N && N.dk) N.dt[N.dk].v[+ev.target.dataset.nd] = ev.target.value;
+  else if (ev.target.id === 'nTr' && N) N.tr = ev.target.value; else if (ev.target.id === 'nTrX' && N && N.more) N.more.tr = ev.target.value; else if (ev.target.id === 'nMemo' && N) N.memo = ev.target.value;
   else if (ev.target.id === 'nAsk' && N) N.ask = ev.target.value;
   else if (ev.target.id === 'nOwn' && N) { N.own = ev.target.value; const m = document.getElementById('nMain'); if (m && N.step === 'why' && !N.busy) m.disabled = !nCanSave(); }  // 저장 단추만 켜고 끈다 (다시 그리면 치던 칸이 바뀐다)
   else return;

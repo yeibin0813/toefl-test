@@ -398,5 +398,8 @@ mark.nbw, .nw.nbw { background: var(--ok-soft); color: inherit; font-weight: 600
 .wbbig { font-family: var(--font-read); font-size: 26px; }
 .wbmean { font-size: 18px; font-weight: 600; margin: 0; }
 .wqsent { margin: 0; font-size: 16px; }
+/* 오답 노트 딕테이션: 문장 속 빈칸 */
+.ndline { line-height: 2.5; }
+input.ndin { padding: 4px 8px; }
 .wqblank { font-family: var(--font-num); font-weight: 700; letter-spacing: .15em; color: var(--accent); }
 .wqres { margin: 0; }

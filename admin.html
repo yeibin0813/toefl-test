@@ -7,7 +7,7 @@
 <title>모의고사 관리자</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=43">
+<link rel="stylesheet" href="style.css?v=44">
 </head>
 <body>
 <div id="app"></div>
@@ -483,6 +483,7 @@ const NOTE_V = { ok: ['정확', 'p-good'], close: ['거의', 'p-mid'], wrong: ['
 const NOTE_SAVED = ['빈칸', '근거 맞게 고름', '근거 다르게 고름', '근거 표시 없음', '재배열', '리스닝', '이메일', '토론', '따라 말하기', '인터뷰'];  // 틀린 이유를 저장한 줄의 단계 (나머지는 해석 채점 줄)
 const NOTE_PLAIN = ['빈칸', '재배열', '리스닝', '이메일', '토론', '따라 말하기', '인터뷰'];  // 문항 종류 말고는 더 알려 주지 않는 단계 (화면에 따로 쓰지 않는다)
 const NOTE_ASK = '질문';  // 질문하기 줄의 단계 (문장 칸에 질문, 피드백 칸에 AI 답)
+const NOTE_DICT = '딕테이션';  // 딕테이션 줄의 단계 (문장 칸에 한 문장 수, 내 해석 칸에 놓친 단어, 피드백 칸에 맞은 단어 수)
 const NOTE_FIX = '고쳐 쓴 문장';  // 이메일·토론에서 첨삭받은 문장을 다시 쓰고 채점받은 줄 (다른 채점 줄은 해석)
 // 표에 쓰는 짧은 이름 (서버 NOTE_REASONS와 그 아래 목록들과 같은 글. 없는 글은 그대로)
 const NOTE_SHORT = { '단어 뜻을 몰랐어요': '단어 뜻', '문장 구조를 잘못 읽었어요': '문장 구조', '근거 문장을 못 찾았어요': '근거 못 찾음', '선택지를 잘못 이해했어요': '선택지 오해', '두 개 중에 헷갈렸어요': '둘 중 헷갈림',
@@ -499,6 +500,7 @@ const notePill = t => `<span class="pill" style="font-family:inherit;color:var(-
 async function loadNotes() { await run('notes', async () => { S.notes = (await call('listNotes')).notes; }); }
 // 맞은 문제로 한 오답 노트인지: 스피킹의 ok는 녹음이 있다는 뜻이라 문장을 맞게 말했는지로 (서버 noteRec_와 같게)
 const noteOk = x => (x.kind === 'sl' ? !spLnrWrong(x) : x.kind !== 'si' && !!x.ok), noteEssay = k => /^(email|disc)-/.test(k);
+const noteGraded = n => !NOTE_SAVED.includes(n.step) && n.step !== NOTE_ASK && n.step !== NOTE_DICT;  // AI가 채점한 줄 (해석·고쳐 쓴 문장)
 function noteGroups() {
   const recs = new Map(S.results.map(a => [a.id, a])), by = new Map();
   S.notes.forEach(n => { const a = recs.get(n.id); if (!a) return; if (!by.has(n.id)) by.set(n.id, { id: n.id, a, rows: [], last: 0 }); const g = by.get(n.id); g.rows.push(n); g.last = Math.max(g.last, n.at); });
@@ -507,7 +509,7 @@ function noteGroups() {
     g.rows.forEach(n => { if (NOTE_SAVED.includes(n.step) && !(saves.has(n.k) && saves.get(n.k).at > n.at)) saves.set(n.k, n); });
     saves.forEach((n, k) => { if (okK.has(k)) return; const w = noteWhy(n.why); w.list.concat(w.own ? [NOTE_OWN_L] : []).forEach(x => { whys[x] = (whys[x] || 0) + 1; }); });
     const okSaved = [...saves.keys()].filter(k => okK.has(k)).length;
-    return Object.assign(g, { r: Object.assign({}, g.a, { finishedAt: g.last }), saves, whys, okK, okSaved, saved: saves.size - okSaved, grades: g.rows.filter(n => !NOTE_SAVED.includes(n.step) && n.step !== NOTE_ASK), asks: g.rows.filter(n => n.step === NOTE_ASK),
+    return Object.assign(g, { r: Object.assign({}, g.a, { finishedAt: g.last }), saves, whys, okK, okSaved, saved: saves.size - okSaved, grades: g.rows.filter(noteGraded), dicts: g.rows.filter(n => n.step === NOTE_DICT), asks: g.rows.filter(n => n.step === NOTE_ASK),
       wrong: g.a.rows && ![...saves.keys()].some(noteEssay) ? g.a.rows.filter(x => ['r', 'w', 'b', 'l', 'sl', 'si'].includes(x.kind) && !noteOk(x)).length : null }); });  // 첨삭 문장은 기록 줄에 없어서 모두 몇 개인지 모른다
 }
 // 문항 이름: 재배열은 모듈이 없어 「(회차) 번호번」 (rowLabel은 M1-번호로 쓴다)
@@ -545,11 +547,11 @@ function viewNotes() {
       ${list.map(g => `<tr class="click${S.noteOpen === g.id ? ' sel' : ''}" data-act="noteRec" data-id="${esc(g.id)}" tabindex="0">${S.cls ? '' : `<td style="white-space:nowrap">${g.r.cls ? esc(g.r.cls) : '<span class="note">반 없음</span>'}</td>`}
         <td style="white-space:nowrap"><b>${esc(g.r.name || '이름 없음')}</b></td><td>${g.a.full ? '<span class="note">풀 모의고사</span> ' : ''}${esc(testLabel(g.a))}</td><td>${g.a.wr && !g.a.secs && !g.a.wr.wrong ? '전체' : modLabel(g.a)}</td>
         <td class="num">${g.saved}${g.wrong != null ? ` / ${g.wrong}` : ''}${g.okSaved ? ` <span class="note">· 맞은 문제 ${g.okSaved}</span>` : ''}</td><td>${noteTop(g.whys)}</td>
-        <td>${g.grades.length ? `<span class="num">${g.grades.length}회</span> ${Object.keys(NOTE_V).map(v => [v, g.grades.filter(n => n.verdict === v).length]).filter(([, c]) => c).map(([v, c]) => `<span class="pill ${NOTE_V[v][1]}">${NOTE_V[v][0]} ${c}</span>`).join(' ')}` : '<span class="note">–</span>'}${g.asks.length ? ` <span class="note">· 질문 ${g.asks.length}</span>` : ''}</td>
+        <td>${g.grades.length ? `<span class="num">${g.grades.length}회</span> ${Object.keys(NOTE_V).map(v => [v, g.grades.filter(n => n.verdict === v).length]).filter(([, c]) => c).map(([v, c]) => `<span class="pill ${NOTE_V[v][1]}">${NOTE_V[v][0]} ${c}</span>`).join(' ')}` : '<span class="note">–</span>'}${g.asks.length ? ` <span class="note">· 질문 ${g.asks.length}</span>` : ''}${g.dicts.length ? ` <span class="note">· 딕테이션 ${new Set(g.dicts.map(n => n.k)).size}문항</span>` : ''}</td>
         <td class="num">${fmtDate(g.last)}</td></tr>
         ${S.noteOpen === g.id ? `<tr class="inside"><td colspan="${cols}">${noteDetail(g)}</td></tr>` : ''}`).join('')}
     </tbody></table></div>
-    <p class="hint">학생이 오답 노트에서 해석이나 고쳐 쓴 문장을 채점받거나 「저장하고 다음 문제」를 누를 때마다 쌓여요. 위 막대는 지금 고른 조건에서 문항마다 마지막으로 저장한 틀린 이유예요 (한 문항에 여러 개 고를 수 있어서 %를 더하면 100이 넘을 수 있어요). 줄을 누르면 문항마다 틀린 이유와 메모가 한 줄로 나오고, 「자세히」를 누르면 학생이 쓴 해석과 채점 결과, 학생이 한 질문과 AI 답이 나와요. 「저장한 문항」은 틀린 이유를 저장한 문항 수 / 그 기록에서 오답 노트를 할 문항 수(틀린 문항과 인터뷰)예요 (이메일·토론을 한 기록은 저장한 수만 보여요). 학생이 맞은 문제로 한 오답 노트는 「맞은 문제」로 따로 세고, 위 막대에서도 「맞은 문제 · 헷갈린 점」으로 따로 보여요. 채점은 리딩 해석(문제·선지 포함)과, 이메일·토론에서 첨삭받은 문장을 고쳐 쓴 것에 있어요. 날짜는 마지막으로 남긴 날로 걸러요. 새로 남긴 것은 새로고침을 누르면 보여요.</p>`}</div>`;
+    <p class="hint">학생이 오답 노트에서 해석이나 고쳐 쓴 문장을 채점받거나 「저장하고 다음 문제」를 누를 때마다 쌓여요. 위 막대는 지금 고른 조건에서 문항마다 마지막으로 저장한 틀린 이유예요 (한 문항에 여러 개 고를 수 있어서 %를 더하면 100이 넘을 수 있어요). 줄을 누르면 문항마다 틀린 이유와 메모가 한 줄로 나오고, 「자세히」를 누르면 학생이 쓴 해석과 채점 결과, 학생이 한 질문과 AI 답, 딕테이션에서 놓친 단어가 나와요. 「저장한 문항」은 틀린 이유를 저장한 문항 수 / 그 기록에서 오답 노트를 할 문항 수(틀린 문항과 인터뷰)예요 (이메일·토론을 한 기록은 저장한 수만 보여요). 학생이 맞은 문제로 한 오답 노트는 「맞은 문제」로 따로 세고, 위 막대에서도 「맞은 문제 · 헷갈린 점」으로 따로 보여요. 채점은 리딩 해석(문제·선지 포함)과, 이메일·토론에서 첨삭받은 문장을 고쳐 쓴 것에 있어요. 날짜는 마지막으로 남긴 날로 걸러요. 새로 남긴 것은 새로고침을 누르면 보여요.</p>`}</div>`;
 }
 // 기록 하나의 오답 노트: 시험 문항 순서로, 문항마다 마지막 틀린 이유·메모를 한 줄로. 「자세히」를 누르면 남긴 것 전부를 시간 순서로 (S.noteK: 펼친 「기록 ID|문항」)
 function noteDetail(g) {
@@ -562,16 +564,17 @@ function noteDetail(g) {
     if (x.kind === 'sl' || x.kind === 'si') return `<b>${esc(noteLabel(x))}</b>${g.okK.has(k) ? ' <span class="pill p-good">맞은 문제</span>' : ''} <span class="note">${kindLabel(x)} · ${!x.ok ? '녹음 없음' : x.m == null ? '녹음함' : `인식된 말 ${x.heard ? `“${esc(x.heard)}”` : '(못 들음)'} · 일치 ${x.m}%`}</span>`;
     return `<b>${esc(noteLabel(x))}</b>${x.ok ? ' <span class="pill p-good">맞은 문제</span>' : ''} <span class="note">${kindLabel(x)} · 학생 답 ${x.given ? esc(x.gw || x.given) : '(빈칸)'}${x.correct == null ? '' : ` · 정답 ${x.kind === 'w' ? esc(x.correct) + (x.full ? ` (${esc(x.full)})` : '') : esc(x.cw || x.correct)}`}</span>`; };
   const line = n => (n.step === NOTE_ASK ? `<span class="note">${fmtDate(n.at)} · 질문</span><br><b>Q.</b> ${esc(n.sent)}<br><span style="white-space:pre-line">→ ${esc(n.fb)}</span>`
+    : n.step === NOTE_DICT ? `<span class="note">${fmtDate(n.at)} · 딕테이션</span><br>${esc(n.sent)} · ${esc(n.fb)}${n.tr ? `<br><span class="note">놓친 단어</span> ${esc(n.tr)}` : ''}`
     : NOTE_SAVED.includes(n.step)
     ? `<span class="note">${fmtDate(n.at)} · 저장${NOTE_PLAIN.includes(n.step) ? '' : ' · ' + esc(n.step)}</span><br>${g.okK.has(n.k) ? '헷갈린 점' : n.step === '인터뷰' ? '아쉬운 점' : '틀린 이유'}: ${n.why ? esc(n.why) : '<span class="note">고르지 않음</span>'}${n.memo ? `<br>메모: ${esc(n.memo)}` : ''}${n.sent && !NOTE_PLAIN.includes(n.step) ? `<br><span class="note">고른 문장</span> ${esc(n.sent)}` : ''}`
     : `<span class="note">${fmtDate(n.at)} · ${esc(n.step)}${n.step === NOTE_FIX ? '' : ' 해석'}</span><br>${n.step === NOTE_FIX ? '' : esc(n.sent) + '<br>'}→ ${esc(n.tr)}<br>${NOTE_V[n.verdict] ? `<span class="pill ${NOTE_V[n.verdict][1]}">${NOTE_V[n.verdict][0]}</span> ` : ''}${esc(n.fb)}`);
   const brief = k => {
-    const s = g.saves.get(k), w = s ? noteWhy(s.why) : null, mine = g.rows.filter(n => n.k === k), gr = mine.filter(n => !NOTE_SAVED.includes(n.step) && n.step !== NOTE_ASK), nq = mine.filter(n => n.step === NOTE_ASK).length, ns = mine.length - gr.length - nq, key = g.id + '|' + k, open = S.noteK.has(key);
+    const s = g.saves.get(k), w = s ? noteWhy(s.why) : null, mine = g.rows.filter(n => n.k === k), gr = mine.filter(noteGraded), nq = mine.filter(n => n.step === NOTE_ASK).length, dt = mine.filter(n => n.step === NOTE_DICT).sort((p, q) => q.at - p.at), ns = mine.length - gr.length - nq - dt.length, key = g.id + '|' + k, open = S.noteK.has(key);
     const vs = Object.keys(NOTE_V).map(v => [v, gr.filter(n => n.verdict === v).length]).filter(([, c]) => c).map(([v, c]) => `<span class="pill ${NOTE_V[v][1]}">${NOTE_V[v][0]} ${c}</span>`).join(' ');
     return `<div style="margin-top:6px">${!s ? `<span class="note">${g.okK.has(k) ? '헷갈린 점은' : xs[k] && xs[k].kind === 'si' ? '아쉬운 점은' : '틀린 이유는'} 아직 저장하지 않았어요</span>`
         : w.list.length || w.own ? w.list.map(notePill).join(' ') + (w.own ? ` ${notePill(NOTE_OWN_L)} <span style="overflow-wrap:anywhere">${esc(w.own)}</span>` : '') : '<span class="note">이유를 고르지 않았어요</span>'}
       ${s && s.memo ? `<div style="margin-top:4px;overflow-wrap:anywhere">메모: ${esc(s.memo)}</div>` : ''}</div>
-      <div class="note" style="margin-top:4px">${[s && !NOTE_PLAIN.includes(s.step) ? esc(s.step) : '', gr.length ? `${gr[0].step === NOTE_FIX ? '고쳐 쓰기' : '해석'} ${gr.length}번 ${vs}` : '', nq ? `질문 ${nq}개` : '', ns > 1 ? `저장 ${ns}번` : '', s ? fmtDate(s.at) : ''].filter(Boolean).join(' · ')}
+      <div class="note" style="margin-top:4px">${[s && !NOTE_PLAIN.includes(s.step) ? esc(s.step) : '', gr.length ? `${gr[0].step === NOTE_FIX ? '고쳐 쓰기' : '해석'} ${gr.length}번 ${vs}` : '', nq ? `질문 ${nq}개` : '', dt.length ? `딕테이션 ${esc(dt[0].sent)} · ${esc(dt[0].fb)}` : '', ns > 1 ? `저장 ${ns}번` : '', s ? fmtDate(s.at) : ''].filter(Boolean).join(' · ')}
         <button class="btn small" id="nk-${esc(key)}" data-act="noteK" data-k="${esc(key)}" aria-expanded="${open}" style="margin-left:6px">${open ? '접기' : '자세히'}</button></div>
       ${open ? mine.slice().sort((p, q) => p.at - q.at).map(n => `<div style="margin-top:8px;padding-left:10px;border-left:2px solid var(--line)">${line(n)}</div>`).join('') : ''}`;
   };
@@ -753,12 +756,13 @@ function viewLcTests() {
 }
 // 음원 올리기: 내려받은 "토플 리스닝 음원" 폴더의 파일(<id>_m<k>.json)을 서버를 거쳐 드라이브 같은 이름 폴더에 넣는다.
 // S.auFiles: 고른 음원 파일들, S.auAll: 이미 있는 것도 다시 올릴지, S.au: { total, done, failed, running, t0 }
-const AU_NAME = /^((new|tpo)-\d+_m[12]|sp-\d+)\.json$/;  // 리스닝 모듈 음원, 스피킹 회차 묶음
+const AU_NAME = /^((dt-)?(new|tpo)-\d+_m[12]|sp-\d+)\.json$/;  // 리스닝 모듈 음원(dt-: 그 모듈의 딕테이션), 스피킹 회차 묶음
 function audioThere() {
   const a = S.lcAudio, there = new Set(); if (!a || !a.folder || !S.lc) return there;
   const miss = new Set(a.missing || []);
   S.lc.forEach(t => t.modules.forEach((m, mi) => { if (!miss.has(t.title + ' M' + (mi + 1))) there.add(t.id + '_m' + (mi + 1) + '.json'); }));
   (S.sp || []).forEach(t => { if (t.pack) there.add('sp-' + t.id + '.json'); });
+  (a.dict || []).forEach(x => there.add(x));
   return there;
 }
 function audioTodo() { const there = audioThere(); return (S.auFiles || []).filter(f => S.auAll || !there.has(f.name)); }
