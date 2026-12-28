@@ -91,7 +91,7 @@ async function noteStart(all, skip) {  // skip: 이 번호 앞(틀린 문제)으
   N = { id: V.r.id, all: !!all, items, i: 0, saved: 0, status: 'loading', err: '', mk: {}, keys: {}, grade: false, reasons: [], reasonsW: [], reasonsB: [], reasonsL: [], reasonsE: [], reasonsS: [], reasonsI: [], reasonsOk: [], done: {}, fin: new Set(), past: [], visit: 0, dict: [], dt: {} };
   nReset(); S.screen = 'note'; render(); window.scrollTo(0, 0);
   if (!(history.state && history.state.nb)) history.pushState({ nb: 1 }, '');  // 휴대폰 뒤로 가기가 사이트를 나가지 않고 다시 보기로 오게
-  freshCheck();
+  freshCheck(); glLoad();
   const cur = N;
   try {
     const j = await api('noteOpen', Object.assign(me(), { id: N.id, all: N.all }));  // 아래 블록의 all(끝까지 했나)과 이름이 겹쳐 N.all로
@@ -209,7 +209,19 @@ function nSentenceCard(it, si) {
 function nGloss(words, w) {
   const k = nKey(w); if (!k) return null;
   // 한 단어 뜻이 먼저, 없으면 그 단어가 든 어구 (the·of 같은 짧은 말은 어구에 붙이지 않는다)
-  return words.find(g => nKey(g.w) === k) || (k.length > 3 && words.find(g => String(g.w).toLowerCase().split(/\s+/).map(nKey).includes(k))) || null;
+  return words.find(g => nKey(g.w) === k) || (k.length > 3 && words.find(g => String(g.w).toLowerCase().split(/\s+/).map(nKey).includes(k))) || glOf(k);
+}
+// 묶기에 없는 단어(쉬운 단어, 문제·선지, 묶기가 없는 회차)의 뜻 사전: gloss.json { 단어: '기본형|뜻' }. 새 문제를 넣으면 dev/gloss_need.js로 빠진 단어를 채운다.
+// 오답 노트·단어장을 열 때 한 번 받는다. 못 받거나 4초가 넘으면 뜻 없이 그대로 쓴다. (스크립트로 넣으면 freshCheck가 새 버전으로 알고 새로 고친다)
+let GL = null, GL_P = null;
+const glLoad = () => {
+  GL_P = GL_P || fetch('gloss.json?v=1').then(r => (r.ok ? r.json() : Promise.reject())).then(j => { GL = j; }).catch(() => { GL_P = null; });
+  return Promise.race([GL_P, new Promise(ok => setTimeout(ok, 4000))]);
+};
+function glOf(w) {
+  const k = nKey(w).replace(/’/g, "'"), at = [k, k.replace(/'s$/, '')].find(x => GL && Object.prototype.hasOwnProperty.call(GL, x));
+  if (!at) return null;
+  const [base, ko] = GL[at].split('|'); return { base, ko };
 }
 // 빈칸 문항 카드: 내 답과 정답 (칸 앞에 주어진 글자도 붙여서)
 function nBlankCard(x) {
@@ -506,8 +518,10 @@ async function nWord(si, wi) {
   const it = nItem(), s = nSentOf(it, si), w = nToks(s.text)[wi], key = si + ':' + wi;
   if (N.unk.has(key)) { N.unk.delete(key); return nRender(); }
   N.unk.add(key); nRender();
-  const g = nGloss(s.words || [], w), base = g && WB_BASE.test(g.base) ? g.base : nKey(w), cur = N;
-  try { await api('wbAdd', Object.assign(me(), { id: N.id, k: it.x.k, w: w.replace(/^[^A-Za-z]+|[^A-Za-z'’]+$/g, ''), base, ko: g ? g.ko : '', sent: s.text, src: nSrc(it) })); }
+  const cur = N, who = me(), src = nSrc(it); let g = nGloss(s.words || [], w);  // 사전을 기다리는 사이 처음으로 나가 학생이 바뀌어도 누른 학생의 것으로
+  if (!g && !GL) { await glLoad(); g = nGloss(s.words || [], w); if (g && nSame(cur, it)) nRender(); }
+  const base = g && WB_BASE.test(g.base) ? g.base : nKey(w);
+  try { await api('wbAdd', Object.assign(who, { id: cur.id, k: it.x.k, w: w.replace(/^[^A-Za-z]+|[^A-Za-z'’]+$/g, ''), base, ko: g ? g.ko : '', sent: s.text, src })); }
   catch (e) { if (!nSame(cur, it)) return; N.unk.delete(key); (N.more && N.more.si === si ? N.more : N).msg = e.message; nRender(); nSay(e.message); }
 }
 const nSrc = it => (isTpo(it.x.t) ? tpoName(it.x.t) : `TEST ${it.x.t != null ? it.x.t : (S.review && S.review.r.testId || '')}`) + ` ${it.w ? '빈칸 ' : ''}${it.x.n}번`;
@@ -753,13 +767,14 @@ async function freshCheck() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') freshCheck(); });
 
 /* ---------- 단어장 ---------- */
+const wbFill = list => list.map(x => (x.ko ? x : Object.assign(x, { ko: (glOf(x.base) || { ko: '' }).ko })));  // 뜻 없이 들어간 단어(예전 것도)는 사전 뜻으로
 const wbCanBack = () => !!(N && N.status === 'ok' && S.review);  // 하던 오답 노트로 돌아갈 수 있나
 // mode('card' | 'quiz')를 주면 목록을 받은 뒤 바로 외우기·시험을 시작한다
 async function wbOpen(mode) {
   if (mode) WB.only = false;  // 「단어」 탭의 단추는 늘 전체 단어로 (전에 별표만 보던 것이 남아 있지 않게)
   S.screen = 'wb'; WB.list = null; WB.edit = null; WB.err = ''; WB.mode = null; WB.Q = null; WB.shown.clear(); render(); window.scrollTo(0, 0);  // 앞 학생의 목록이 잠깐이라도 보이지 않게 비우고 받는다
   const v = ++WB.v; WB.gone.clear();
-  try { const j = await api('wbList', me()); if (v !== WB.v) return; WB.list = j.words || []; } catch (e) { if (v !== WB.v) return; WB.err = e.message; }
+  try { const [j] = await Promise.all([api('wbList', me()), glLoad()]); if (v !== WB.v) return; WB.list = wbFill(j.words || []); } catch (e) { if (v !== WB.v) return; WB.err = e.message; }
   if (S.screen !== 'wb') return;
   if (mode && !WB.err) wbGo(mode); else render();
 }
@@ -823,7 +838,7 @@ async function wbKoSave() {
   try {
     const j = await api('wbKo', Object.assign(me(), { base: e.base, ko: e.v }));
     if (WB.edit !== e) return;  // 처음으로·반 바꾸기·새로 열기
-    (WB.list || []).filter(x => x.base === e.base).forEach(x => { x.ko = j.ko; x.own = j.own; }); WB.edit = null;
+    (WB.list || []).filter(x => x.base === e.base).forEach(x => { x.ko = j.ko; x.own = j.own; }); wbFill(WB.list || []); WB.edit = null;
   } catch (err) { if (WB.edit !== e) return; e.busy = false; e.msg = err.message; }
   if (S.screen !== 'wb' || WB.mode) return;
   render(); nSay(WB.edit ? e.msg : '뜻을 고쳤어요');
@@ -962,7 +977,7 @@ document.addEventListener('click', ev => {
   else if (act === 'wbDrop') {
     const base = b.dataset.base, v = ++WB.v; WB.err = ''; WB.gone.add(base);
     WB.list = (WB.list || []).filter(x => x.base !== base); render();
-    api('wbDrop', Object.assign(me(), { base })).then(j => { if (v === WB.v && S.screen === 'wb' && !WB.mode) { WB.list = j.words.filter(x => !WB.gone.has(x.base)); if (!WB.edit) render(); } },  // 외우기·시험 중이면 그대로 (지운 단어는 이미 뺐다)
+    api('wbDrop', Object.assign(me(), { base })).then(j => { if (v === WB.v && S.screen === 'wb' && !WB.mode) { WB.list = wbFill(j.words.filter(x => !WB.gone.has(x.base))); if (!WB.edit) render(); } },  // 외우기·시험 중이면 그대로 (지운 단어는 이미 뺐다)
       e => { WB.gone.delete(base); if (v === WB.v && S.screen === 'wb') { WB.err = e.message + ' 단어장을 다시 열어 확인해 주세요.'; if (!WB.mode) nRender(); } });
   }
   else if (!WB.Q) return;
