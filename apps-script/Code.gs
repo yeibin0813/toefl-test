@@ -535,7 +535,7 @@ const API = {
   // 오답 노트 시작: 이 기록의 문항(맞은 것도)마다 지문 키와, 그 지문의 묶기 데이터(있으면). 문제·해설은 다시 보기(myResult)에서 이미 받았다
   noteOpen(r) {
     const n = noteRec_(r), keys = {}, sets = {}, want = n.rows.filter(x => r.all || !x.ok);  // 묶기는 이번에 할 문항의 지문만 (틀린 문제만 하면 맞은 문제만 있는 지문은 읽지 않는다)
-    if (n.plain) { const past = notePast_(r.id, new Set(n.rows.map(x => x.k))); return { keys, mk: {}, grade: !!claudeKey_(), reasonsB: NOTE_REASONS_B, reasonsL: NOTE_REASONS_L, reasonsE: NOTE_REASONS_E, reasonsS: NOTE_REASONS_S, reasonsI: NOTE_REASONS_I, reasonsOk: NOTE_REASONS_OK, done: past.filter(p => p.save).map(p => p.k), past }; }  // 리딩이 아니면 해석·묶기 없이
+    if (n.plain) { const past = notePast_(r.id, new Set(n.rows.map(x => x.k))); return { keys, mk: {}, grade: !!claudeKey_(), reasonsB: NOTE_REASONS_B, reasonsL: NOTE_REASONS_L, reasonsE: NOTE_REASONS_E, reasonsS: NOTE_REASONS_S, reasonsI: NOTE_REASONS_I, reasonsOk: NOTE_REASONS_OK, dict: n.rec.lc && n.rec.full ? [0, 1].filter(mi => dictHas_(n.rec.lc.id, mi)) : [], done: past.filter(p => p.save).map(p => p.k), past }; }  // 리딩이 아니면 해석·묶기 없이. dict: 딕테이션 묶음이 있는 모듈 (풀 모의고사 기록만)
     const tests = testsById_(want.map(n.tid));
     want.forEach(x => { const s = noteSet_(tests, x, n.rec); if (s) { keys[x.k] = s.key; sets[s.key] = s.set; } });
     const mk = mkLoad_(Object.keys(sets)), out = {};
@@ -587,6 +587,26 @@ const API = {
     withLock_(() => {
       const sh = sheet_(SH.note); if (sh.getLastRow() > NOTE_ROWS) throw new Error('오답 노트 칸이 가득 찼어요. 선생님께 알려 주세요.');
       sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, x.kind === 'e' ? WR_NAME[x.k.split('-')[0]] : NOTE_KIND[x.kind] || (r.hit === true ? '근거 맞게 고름' : r.hit === false ? '근거 다르게 고름' : '근거 표시 없음'), x.kind === 'e' ? txt_(clip_(x.s, 800)) : clip_(x.kind === 'b' ? x.given : n.plain ? '' : r.pick, 800), '', '', '', why.concat(own ? [NOTE_OWN + own] : []).join(', '), txt_(clip_(r.memo, 300))]);
+    });
+    return {};
+  },
+  // 딕테이션: 이 기록의 리스닝 문항이 든 지문을 한 문장씩 [{ t 문장, b 빈칸들, a 음성 base64 }]
+  noteDict(r) {
+    const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || '') && y.kind === 'l'); if (!x) throw new Error('리스닝 오답 노트의 문항에서만 딕테이션을 할 수 있어요.');
+    const t = lcById_([n.tid(x)])[n.tid(x)], it = t && t.modules[x.mi].items.find(i => i.questions.some(q => String(q.n) === String(x.n)));
+    const items = it && (JSON.parse(lcFile_(dictName_(t.id, x.mi)).getBlob().getDataAsString()).clips || {})[lcClip_(it)];
+    if (!items) throw new Error('이 지문은 딕테이션이 없어요.');
+    return { items };
+  },
+  // 딕테이션 결과 한 줄. 대본이 오답 노트에 이미 보여서 채점은 학생 화면이 하고, 여기서는 받은 수를 적기만 한다. miss: 놓친 단어
+  noteDictSave(r) {
+    const n = noteRec_(r), x = n.rows.find(y => y.k === String(r.k || '') && y.kind === 'l'); if (!x) throw new Error('리스닝 오답 노트의 문항에서만 딕테이션을 할 수 있어요.');
+    const num = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v)) || 0)), all = num(r.all, 200), done = num(r.done, all), total = num(r.total, 2000), hit = num(r.hit, total);
+    if (!done || !total) throw new Error('아직 확인한 문장이 없어요.');
+    noteQuota_('ns', n.me, NOTE_SAVE_PER, 0, '오답 노트를 너무 많이 저장했어요. 몇 시간 뒤에 다시 해 주세요.');
+    withLock_(() => {
+      const sh = sheet_(SH.note); if (sh.getLastRow() > NOTE_ROWS) throw new Error('오답 노트 칸이 가득 찼어요. 선생님께 알려 주세요.');
+      sh.appendRow([new Date(), clip_(r.name, 60), clip_(r.period, 40), clip_(r.cls, 60), String(r.id), "'" + x.k, '딕테이션', `${all}문장 중 ${done}문장`, txt_(clip_(r.miss, 800)), '', `빈칸 단어 ${total}개 중 ${hit}개 맞음`, '', '']);
     });
     return {};
   },
@@ -934,11 +954,11 @@ const API = {
     });
     return { added, updated, explained, tests: allLc_().map(lcSummary_), ex: lcxCounts_() };
   },
-  // 음원 묶음 하나(<id>_m<k>.json)를 드라이브 "토플 리스닝 음원" 폴더에 저장한다. 같은 이름이 있으면 휴지통으로 보내고 새로 만든다.
+  // 음원 묶음 하나(<id>_m<k>.json, 딕테이션은 dt-<id>_m<k>.json)를 드라이브 "토플 리스닝 음원" 폴더에 저장한다. 같은 이름이 있으면 휴지통으로 보내고 새로 만든다.
   saveAudio(r) {
     checkPw_(r.pw);
     const name = String(r.name || '');
-    if (!/^((new|tpo)-\d+_m[12]|sp-\d+)\.json$/.test(name)) throw new Error('음원 파일 이름이 잘못됐어요: ' + name);
+    if (!/^((dt-)?(new|tpo)-\d+_m[12]|sp-\d+)\.json$/.test(name)) throw new Error('음원 파일 이름이 잘못됐어요: ' + name);
     const folder = lcFolder_(true), old = folder.searchFiles(ownedQ_(name));
     while (old.hasNext()) old.next().setTrashed(true);
     const f = folder.createFile(name, String(r.data || ''), 'application/json');
@@ -2170,7 +2190,7 @@ function lcAudioStatus_(tests) {
   const folders = lcFolders_();
   const names = folders.length ? lcNames_(lcFolder_(false)) : new Set(), missing = [];
   tests.forEach(t => t.modules.forEach((m, mi) => { if (!names.has(t.id + '_m' + (mi + 1) + '.json')) missing.push(t.title + ' M' + (mi + 1)); }));
-  return { folder: folders.length > 0, files: names.size, dup: Math.max(0, folders.length - 1), missing };
+  return { folder: folders.length > 0, files: [...names].filter(x => !x.startsWith('dt-')).length, dict: [...names].filter(x => x.startsWith('dt-')), dup: Math.max(0, folders.length - 1), missing };
 }
 // 채점할 모듈 번호들: mi가 null이면 모든 모듈 (Module 1 + 2 이어 풀기)
 function lcMods_(t, mi) {
@@ -2452,6 +2472,11 @@ function notePast_(id, keys) {
   // 선생님이 시트를 정렬해 두었을 수도 있어서 줄 순서 대신 시각으로 (같은 시각이면 줄 순서 그대로)
   return out.sort((a, b) => a.t - b.t);
 }
+// 딕테이션 묶음 파일 { clips: { 음원 이름: [{ t, b, a }] } }. 이름은 그 모듈의 음원 파일과 같고 앞에 dt-
+const dictName_ = (id, mi) => 'dt-' + id + '_m' + (mi + 1) + '.json', dictHas_ = (id, mi) => {  // 오답 노트를 열 때마다 드라이브를 찾지 않게, 있는지 없는지('-')를 lcFile_과 같은 칸에 기억한다 (saveAudio가 새로 쓴다)
+  const cache = CacheService.getScriptCache(), key = 'lcf:' + dictName_(id, mi), hit = cache.get(key); if (hit) return hit !== '-';
+  try { return !!lcFile_(dictName_(id, mi)); } catch (e) { if (/없어요/.test(e.message)) cache.put(key, '-', 1800); return false; }
+};
 // 틀린 문항이 든 지문과 그 지문 키 ("회차-모듈-첫 문항 번호"). 빈칸은 "회차-모듈-첫 빈칸 번호"이고, passage는 정답을 채운 글
 function noteSet_(tests, x, rec) {
   const t = tests[x.t != null ? x.t : rec.testId], m = t && t.modules[x.mi];
