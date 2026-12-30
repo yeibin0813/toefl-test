@@ -18,6 +18,32 @@ const SP_SEC = { lnr: 'Listen and Repeat', iv: 'Take an Interview' };
 // 리딩 문제 유형 (서버 rqType_·RQ_NAME과 같은 키·이름)
 const RQ = [['main', '주제·목적'], ['detail', '세부 내용'], ['infer', '추론'], ['vocab', '어휘'], ['not', 'NOT·EXCEPT'], ['purpose', '의도·구조'], ['insert', '문장 넣기'], ['sentence', '문장 고르기']];
 const RQ_NAME = Object.fromEntries(RQ);
+// 유형마다 무엇을 묻는지와 공부 팁
+const RQ_TIP = {
+  main: '글 전체가 무엇에 관한 것인지, 왜 쓴 글인지 묻는 문제예요. 첫 문단과 문단마다 첫 문장을 보고 글 전체를 덮는 보기를 고르세요. 한 문단만 다룬 보기나 글보다 넓은 보기는 오답이에요.',
+  detail: '글에 직접 나온 사실을 묻는 문제예요 (According to…). 문제의 핵심 단어를 지문에서 찾아 그 문장을 다시 읽고, 같은 단어보다 같은 뜻을 다른 말로 바꾼 보기를 고르세요.',
+  infer: '글에 직접 쓰여 있지는 않지만 글로 알 수 있는 것을 묻는 문제예요. 근거 문장을 먼저 찾고 거기서 한 걸음만 나아간 보기를 고르세요. 글에 없는 내용을 더한 보기는 오답이에요.',
+  vocab: '지문의 단어와 뜻이 가장 가까운 말을 고르는 문제예요. 보기를 그 문장에 넣어 읽어 보고 뜻이 자연스럽게 통하는지 확인하세요. 모르는 단어는 앞뒤 문장에서 힌트를 찾으세요.',
+  not: '글과 맞지 않거나 글에 나오지 않은 것을 고르는 문제예요. NOT·EXCEPT에 표시해 두고, 보기 넷을 하나씩 지문과 맞춰 보며 맞는 보기를 지워 나가세요.',
+  purpose: '글쓴이가 왜 그 내용을 넣었는지, 그 문단이 어떤 역할을 하는지 묻는 문제예요. 그 문장 바로 앞에서 무엇을 말하고 있었는지 보고, 예시·근거·대조 가운데 무엇인지 고르세요.',
+  insert: '주어진 문장이 들어갈 자리를 고르는 문제예요. 주어진 문장의 this·these·such·however·also 같은 말이 가리키는 내용이 바로 앞 문장에 있는 자리를 찾으세요.',
+  sentence: '지문에서 문제가 말하는 문장을 찾는 문제예요. 문제의 조건(이유·결과·예시 등)을 먼저 정리하고, 그 조건을 그대로 담은 문장을 고르세요.'
+};
+// 리스닝 문제 유형 (서버 lqType_·LQ_NAME과 같은 키)과 공부 팁
+const LQ = [['response', '응답 고르기', '짧은 말을 듣고 가장 자연스러운 대답을 고르는 문제예요. 첫 단어(의문사·조동사)를 꼭 잡고, 들은 단어를 그대로 반복한 보기는 함정일 때가 많아요.'],
+  ['main', '주제·목적', '대화·안내·강의가 전체적으로 무엇에 관한 것인지, 왜 하는지 묻는 문제예요. 처음 20~30초에 주제가 나오니 도입부를 집중해서 듣고, 한 부분만 다룬 보기는 고르지 마세요.'],
+  ['detail', '세부 내용', '들은 내용을 그대로 확인하는 문제예요 (According to…, What does the speaker say about…). 이유·예시·숫자·조언을 짧게 메모하고, 같은 단어보다 같은 뜻을 바꿔 말한 보기를 고르세요.'],
+  ['infer', '추론·예측', '직접 말하지는 않았지만 들은 내용으로 알 수 있는 것, 다음에 할 일을 묻는 문제예요. 근거가 된 말을 떠올리고 거기서 한 걸음만 나아간 보기를 고르세요. 너무 멀리 간 보기는 오답이에요.'],
+  ['purpose', '의도·태도', '화자가 왜 그 말이나 예를 꺼냈는지, 그 말이 무슨 뜻인지, 어떤 태도인지 묻는 문제예요. 예시는 바로 앞에 말한 요점을 뒷받침하려고 나오니 앞뒤 흐름과 말투로 속뜻을 잡으세요.']];
+const LQ_NAME = Object.fromEntries(LQ);
+// 재배열 문장 유형 (서버 bsType_·BS_NAME과 같은 키)과 공부 팁
+const BS = [['embq', '간접 의문문 (질문형)', '"Do you know if…?", "Can you tell me where…?"처럼 질문 안에 또 의문문이 든 문장이에요. 앞은 질문 순서, if·의문사 뒤는 주어 + 동사 순서예요 (where is it ✗ → where it is ✓).'],
+  ['embs', '간접 의문문 (평서형)', '"He wanted to know when…", "I\'m not sure who…"처럼 묻거나 모르는 내용을 전하는 문장이에요. 의문사·if 뒤는 주어 + 동사 순서이고, 앞 동사가 과거(wanted, asked)면 뒤도 과거(was, would)로 맞춰요.'],
+  ['q', '직접 의문문', '"Have you … yet?", "What type of … do you …?" 같은 질문이에요. 의문사(+명사) → 조동사(do·have·will·can) → 주어 → 동사 순서로 놓고, yet·already 같은 부사는 끝 쪽에 두세요.'],
+  ['rel', '관계사절', '"the one that has…", "The book I read…"처럼 명사 뒤에서 that·who·where 절이 꾸며 주는 문장이에요. 꾸밈받는 명사 바로 뒤에 관계사절을 붙이고, 그 절의 동사와 문장 전체의 동사를 구분하세요. that은 빠지기도 해요.'],
+  ['neg', '부정문', 'not, never, no, didn\'t, haven\'t … yet 같은 부정 표현이 든 문장이에요. not은 조동사 바로 뒤(didn\'t have, was not able to), never는 일반동사 앞, yet은 문장 끝에 와요.'],
+  ['basic', '평서문 기본 구조', '위 유형이 아닌 주어 + 동사 + 목적어·보어 문장이에요 (to부정사·수동태·완료 시제 포함). 주어와 동사를 먼저 찾고, 목적어 → 장소 → 시간 순서로 붙이세요.']];
+const BS_NAME = Object.fromEntries(BS);
 // 모아 풀기 (서버 PRAC_NAME과 같다). practice.sec이 없으면 빈칸. 리딩 유형 연습은 "rq-유형" (범위 없음)
 const PRAC_NAME = Object.assign({ words: '빈칸', daily: 'Daily Life', academic: 'Academic', syn: '동의어' }, Object.fromEntries(RQ.map(([k, l]) => ['rq-' + k, '리딩 유형 연습 · ' + l])));
 const isRq = p => /^rq-/.test((p && p.sec) || '');

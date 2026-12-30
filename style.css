@@ -263,7 +263,15 @@ tr.badrow td { background: var(--bad-soft); }
 .form { display: grid; gap: 14px; max-width: 520px; }
 .hint { font-size: 13px; color: var(--muted); margin: 0; }
 @media (prefers-reduced-motion: no-preference) { .opt, .dot, button.ins, .tab { transition: background .12s, border-color .12s, color .12s; } }
-@media print { body { display: none; } }
+.wkscore :is(th, td) { padding-left: 7px; padding-right: 7px; }
+@media print {
+  body:not(.canprint) { display: none; }
+  .canprint { background: none; }
+  .canprint main { padding: 0; }
+  .canprint :is(.bar, .noprint, .tabs, .flash) { display: none; }
+  .canprint :is(.sheet, .banner, .part, tr) { break-inside: avoid; }
+  .canprint h3 { break-after: avoid; }
+}
 .lcexit { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
 .btn.disabled { opacity: .45; pointer-events: none; }
 label.btn { cursor: pointer; }

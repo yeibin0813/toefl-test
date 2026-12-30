@@ -7,15 +7,16 @@
 <title>모의고사 관리자</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=44">
+<link rel="stylesheet" href="style.css?v=45">
 </head>
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script src="review.js?v=42"></script>
+<script src="review.js?v=43"></script>
 <script src="vocxlsx.js"></script>
 <script src="predict.js?v=10"></script>
+<script src="counsel.js?v=1"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ssGet = k => { try { return sessionStorage.getItem('toefl-admin:' + k); } catch (e) { return null; } };
@@ -351,6 +352,7 @@ function fullGrade(f, g) {
 const predCell = c => (!c ? '<span class="note" title="자료 부족">–</span>' : c.weak ? `<span class="note" title="자료가 적어요 (${range(c)})">${f1(c.T)}?</span>` : `<b title="${range(c)}">${f1(c.T)}</b>`);
 function viewStudents() {
   if (!S.results) return noResults();
+  if (S.weak) return viewWeak();
   const list = S.results.filter(inFilter), st = students(list), subs = SUBJ.filter(([k]) => st.some(s => s.sub[k])), cols = (S.cls ? 7 : 8) + (subs.length || 1);
   const avg = acc(list);
   return `<div class="stack">${filterBar()}
@@ -374,7 +376,7 @@ function studentDetail(s) {
   const by = new Map(); s.runs.forEach(a => { const k = dkey(a.finishedAt); if (!by.has(k)) by.set(k, []); by.get(k).push(a); });
   if (S.daysFor !== s.k) { S.days = new Set([...by.keys()].slice(0, 1)); S.daysFor = s.k; }
   const hhmm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  return `${predCard(s)}<div class="tablebox"><table><thead><tr><th>날짜 · 시각</th><th>시험</th><th>모듈</th><th>점수</th><th>소요</th></tr></thead><tbody>
+  return `<div style="margin-bottom:14px;position:sticky;left:10px;width:max-content"><button class="btn primary" data-act="weak" data-k="${esc(s.k)}">상담용 약점 분석 노트</button></div>${predCard(s)}<div class="tablebox"><table><thead><tr><th>날짜 · 시각</th><th>시험</th><th>모듈</th><th>점수</th><th>소요</th></tr></thead><tbody>
     ${[...by].map(([d, rs]) => { const open = S.days.has(d), avg = acc(rs);
       return `<tr class="click day" data-act="day" data-d="${d}" tabindex="0" aria-expanded="${open}"><td colspan="5">${open ? '▾' : '▸'} <b>${dlabel(d)}</b> <span class="note">· ${rs.length}회 · 평균 ${avg == null ? '–' : avg + '%'} · ${hm(rs.reduce((n, a) => n + secsOf(a), 0))}</span></td></tr>
       ${open ? rs.map(a => `<tr class="click${S.sel === a.id ? ' sel' : ''}" data-act="sel" data-id="${esc(a.id)}" tabindex="0"><td class="num">${hhmm(a.finishedAt)}</td><td>${esc(testLabel(a))}</td><td>${modLabel(a)}</td>
@@ -866,6 +868,8 @@ function render() {
   else body = tabs() + (S.msg ? `<div class="banner flash ${S.msg.kind}" style="margin-bottom:14px">${esc(S.msg.text)}</div>` : '') +
     ({ students: viewStudents, homework: viewHomework, hard: viewHard, full: viewFull, pred: viewPred, results: viewResults, notes: viewNotes, settings: viewSettings, tests: viewTests }[S.tab] || viewStudents)();
   app.innerHTML = topBar() + `<main class="wrap">${body}</main>` + viewConfirm();
+  // 문제가 있는 화면은 인쇄하지 못하게 막아 두었고, 상담용 노트만 된다. PDF 파일 이름은 페이지 제목이라 학생 이름으로 바꿔 둔다
+  const wk = document.querySelector('.wknote h2'); document.body.classList.toggle('canprint', !!wk); document.title = wk ? wk.textContent : '모의고사 관리자';
   typed.forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
   if (active) { const el = document.getElementById(active); if (el) el.focus(); }
 }
@@ -900,7 +904,7 @@ document.addEventListener('submit', ev => {
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act;
-  if (act === 'tab') { S.tab = b.dataset.tab; ssSet('tab', S.tab); S.msg = null; render(); if (S.tab === 'notes' && !S.notes) loadNotes(); }
+  if (act === 'tab') { S.tab = b.dataset.tab; S.weak = null; ssSet('tab', S.tab); S.msg = null; render(); if (S.tab === 'notes' && !S.notes) loadNotes(); }
   else if (act === 'noteRec') { S.noteOpen = S.noteOpen === b.dataset.id ? null : b.dataset.id; render(); }
   else if (act === 'noteK') { const k = b.dataset.k; S.noteK[S.noteK.has(k) ? 'delete' : 'add'](k); render(); }
   else if (act === 'noteKAll') { const g = noteGroups().find(x => x.id === b.dataset.id); if (g) { const ks = [...new Set(g.rows.map(n => g.id + '|' + n.k))], all = ks.every(k => S.noteK.has(k)); ks.forEach(k => S.noteK[all ? 'delete' : 'add'](k)); } render(); }
@@ -909,7 +913,7 @@ document.addEventListener('click', ev => {
   else if (act === 'dq') { S.from = b.dataset.from; S.to = b.dataset.to; S.open = S.sel = null; render(); }
   else if (act === 'qclear') { S.q = ''; S.open = S.sel = null; render(); }
   else if (act === 'hwPick') { const k = b.dataset.k, cur = hwSel(); hwSave(cur.includes(k) ? cur.filter(x => x !== k) : cur.concat(k)); render(); }
-  else if (act === 'logout') { S.loggedIn = false; S.pw = ''; ssSet('pw', null); S.results = S.scores = S.places = S.fulls = S.autos = S.notes = S.tests = S.lc = S.wr = S.voc = S.vocPick = S.sp = null; render(); }
+  else if (act === 'logout') { S.loggedIn = false; S.pw = ''; ssSet('pw', null); S.results = S.scores = S.places = S.fulls = S.autos = S.notes = S.tests = S.lc = S.wr = S.voc = S.vocPick = S.sp = S.weak = null; render(); }
   else if (act === 'spUpload') {
     const file = S.spFile;
     if (!file) return flash('bad', '먼저 speaking_tests.json 파일을 골라 주세요.');
@@ -963,7 +967,7 @@ document.addEventListener('click', ev => {
     flash('ok', no ? `${n} 학생이 적은 아이디를 지웠어요.` : `${n} 학생을 이었어요. 점수를 가져오고 있어요. 1분쯤 걸려요.`); if (!no) loadUsher(true); }); }
   else if (act === 'usEdit') { S.usEdit = !S.usEdit; render(); }
   else if (act === 'usOff') run('usSet', async () => { await call('setUsher', { off: true }); document.querySelectorAll('#usForm input').forEach(x => { x.value = ''; }); S.usher = { on: false }; S.usEdit = false; flash('ok', '어셔 연결을 끊었어요. 이미 가져온 점수는 그대로 있어요.'); });
-  else if (act === 'reload') { loadPred(); if (S.tab === 'notes') loadNotes(); }
+  else if (act === 'reload') { S.types = null; loadPred(); if (S.tab === 'notes') loadNotes(); else S.notes = null; }
   else if (act === 'auUpload') uploadAudio();
   else if (act === 'sel') { S.sel = S.sel === b.dataset.id ? null : b.dataset.id; render(); if (S.sel && S.rvMode === 'screen') loadRecord(S.sel); }
   else if (act === 'rvMode') { S.rvMode = b.dataset.k; render(); if (S.rvMode === 'screen') loadRecord(S.sel); }
