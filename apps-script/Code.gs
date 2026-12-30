@@ -1181,6 +1181,17 @@ const API = {
     withLock_(() => { deleteRows_(SH.lc, 0, r.id); deleteRows_(SH.lcx, 0, r.id); });
     return { tests: allLc_().map(lcSummary_), ex: lcxCounts_() };
   },
+  // 관리자 약점 분석 노트에 쓰는 문항 유형. 기록에는 유형이 없고 문제 글로만 가를 수 있어서 서버가 유형 이름만 보낸다 (문제 글은 보내지 않는다)
+  // r 리딩 { 회차: [모듈마다 { 번호: '섹션|유형' }] }, l 리스닝 { 회차 ID: [모듈마다 { 번호: 유형 }] }, b 재배열 { 회차: { 번호: 유형 } }
+  // 리스닝은 같은 문제가 여러 회차에 많이 있다 (4,495개 중 2,383개). 앞에 나온 문제와 글·보기가 같으면 '유형|앞 문제'로 보내서, 다시 만난 문제를 처음 푼 것으로 세지 않게 한다
+  listTypes(r) {
+    checkPw_(r.pw);
+    const by = (qs, f) => qs.reduce((o, q) => { o[q.n] = f(q); return o; }, {}), out = { r: {}, l: {}, b: {} }, seen = {};
+    allTests_().forEach(t => { out.r[t.id] = t.modules.map(m => Object.assign({}, ...m.sets.filter(s => s.type !== 'words').map(s => by(s.questions, q => rcSecOf_(s) + '|' + rqType_(q))))); });
+    allLc_().forEach(t => { out.l[t.id] = t.modules.map((m, mi) => Object.assign({}, ...m.items.map(it => by(it.questions, q => { const sig = String(q.q || '') + '|' + (q.c || []).join('|'), k = [t.id, mi, q.n].join('-'), old = seen[sig]; seen[sig] = old || k; return lqType_(q, it.type) + (old ? '|' + old : ''); })))); });
+    allWr_().forEach(t => { out.b[t.id] = by(t.build, bsType_); });
+    return out;
+  },
   listResults(r) {
     checkPw_(r.pw);
     const sheet = sheet_(SH.results), rows = sheet.getDataRange().getValues();
