@@ -22,7 +22,7 @@
 <script src="voc.js?v=3"></script>
 <script src="speaking.js?v=31"></script>
 <script src="draft.js?v=2"></script>
-<script src="full.js?v=8"></script>
+<script src="full.js?v=9"></script>
 <script src="note.js?v=14"></script>
 <script>
 const LS = 'toefl-rq2';
@@ -403,7 +403,7 @@ function viewHome() {
   const tab = ['rc', 'lc', 'wr', 'sp', 'voc', 'full'].includes(S.tab) ? S.tab : 'rc', lcTab = tab === 'lc';
   return `<div class="home">
     <section class="hero"><h1>${esc(S.name)} 님, 회차를 골라 주세요</h1>
-      <p>${tab === 'full' ? '실제 시험처럼 이어서 풀고 6.0 만점 점수를 받아요. 리딩·리스닝만 볼 수도 있고, 라이팅·스피킹까지 네 과목을 한꺼번에 볼 수도 있어요.' : tab === 'sp' ? 'Listen and Repeat 7문장과 인터뷰 4질문을 풀어요. 삐 소리가 나면 말하고, 녹음은 선생님께 전달돼요. 낸 뒤에는 내 녹음을 다시 들을 수 있어요. 「Listen and Repeat only」나 「Take an Interview only」로 한 섹션만 따로 풀 수도 있어요. 컴퓨터에서 풀면 Listen and Repeat 문장을 맞게 말했는지 자동으로 확인하고, 틀린 문장만 모아 다시 풀 수 있어요. 마이크가 필요해요.' : tab === 'voc' ? '세트를 고르면 한국어 뜻이 나와요. 뜻을 보고 영어 단어와 구문을 쓰면 자동으로 채점되고, 점수가 선생님께 전달돼요.' : tab === 'wr' ? '재배열 10문항(6분 50초), 이메일(7분), 토론(10분)을 차례로 풀어요. 재배열은 자동으로 채점되고, 이메일·토론 글은 선생님께 전달돼요. 「재배열만 풀기」로 재배열(Build a Sentence)만 따로 풀고, 「틀린 문제 다시 풀기」로 틀린 재배열 문항만 모아 풀 수도 있어요.'
+      <p>${tab === 'full' ? '실제 시험처럼 이어서 풀고 6.0 만점 점수를 받아요. 리딩만, 리딩·리스닝만, 라이팅·스피킹까지 네 과목 가운데 골라서 볼 수 있어요.' : tab === 'sp' ? 'Listen and Repeat 7문장과 인터뷰 4질문을 풀어요. 삐 소리가 나면 말하고, 녹음은 선생님께 전달돼요. 낸 뒤에는 내 녹음을 다시 들을 수 있어요. 「Listen and Repeat only」나 「Take an Interview only」로 한 섹션만 따로 풀 수도 있어요. 컴퓨터에서 풀면 Listen and Repeat 문장을 맞게 말했는지 자동으로 확인하고, 틀린 문장만 모아 다시 풀 수 있어요. 마이크가 필요해요.' : tab === 'voc' ? '세트를 고르면 한국어 뜻이 나와요. 뜻을 보고 영어 단어와 구문을 쓰면 자동으로 채점되고, 점수가 선생님께 전달돼요.' : tab === 'wr' ? '재배열 10문항(6분 50초), 이메일(7분), 토론(10분)을 차례로 풀어요. 재배열은 자동으로 채점되고, 이메일·토론 글은 선생님께 전달돼요. 「재배열만 풀기」로 재배열(Build a Sentence)만 따로 풀고, 「틀린 문제 다시 풀기」로 틀린 재배열 문항만 모아 풀 수도 있어요.'
         : lcTab ? '회차를 고른 뒤 Module 1과 Module 2 중 하나를 골라 풀어요. 음원은 한 번만 나오고, 문제는 하나씩 정해진 시간 안에 풀어요. 끝나면 점수가 선생님께 자동으로 전달돼요.'
         : '회차를 고른 뒤 Module 1과 Module 2 중 하나를 골라 풀어요. 「모아 풀기」로 여러 회차의 빈칸 · Daily Life · Academic 지문이나 동의어 문제만 모아 풀 수도 있어요. 빈칸 문제는 빠진 글자만 입력하세요. 끝나면 점수가 선생님께 자동으로 전달돼요.'}</p></section>
     ${S.exam && S.exam.done ? `<div class="banner warn">보내지 못한 답안이 있어요. 다른 시험을 시작하면 그 답안은 사라져요. <button class="btn small" data-act="retry">다시 보내기</button></div>` : ''}

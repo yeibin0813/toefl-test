@@ -140,19 +140,19 @@ function taskScore(s, a, b, x) {
 }
 // 평소에 통째로 푼 라이팅·스피킹 한 회차(at에 냄)의 점수. runs에 그 기록만 넣으면 그 회차만 본 점수(학생에게 보인다), 다 넣으면 그때까지 푼 다른 과목과 학원 점수까지 본 예상(선생님만)
 function essayScore(s, a, b, at, runs, scores = []) { const ms = predMods(runs, Date.now(), Infinity); return taskScore(s, a, b, withBuild(seen(ms, [], scores, at).x, ms, at)); }
-// 풀 모의고사 ID에는 과목마다 푸는 회차가 들어 있다: 'f리딩_리스닝_라이팅_스피킹-…'은 네 과목(다섯 부분), 'h리딩_리스닝-…'은 두 과목(세 부분). 이름은 리딩 번호로 부른다
-const fullNos = id => id.slice(1).split('-')[0].split('_'), fullNo = id => fullNos(id)[0], fullLen = id => (id[0] === 'h' ? 3 : 5);
+// 풀 모의고사 ID에는 과목마다 푸는 회차가 들어 있다: 'f리딩_리스닝_라이팅_스피킹-…'은 네 과목(다섯 부분), 'h리딩_리스닝-…'은 두 과목(세 부분), 'r리딩-…'은 리딩만(두 부분). 이름은 리딩 번호로 부른다
+const fullNos = id => id.slice(1).split('-')[0].split('_'), fullNo = id => fullNos(id)[0], fullLen = id => ({ r: 2, h: 3 }[id[0]] || 5);
 // 그 시험의 채점: 선생님이 적은 것이 먼저, 빈 칸은 AI 채점(wr·sp: 그 시험에서 낸 기록의 { a, b })
 const gradesFor = (g, wr, sp) => ({ E: (g && g.E) || (wr && wr.a), D: (g && g.D) || (wr && wr.b), I: (g && g.I) || (sp && sp.a), N: (g && g.N) || (sp && sp.b) });
-// 풀 모의고사 하나의 6.0 만점 점수 { R, L, S, W, T }: 채점이 안 된 과목과 총점은 null. 리딩·리스닝이 다 없으면 null
+// 풀 모의고사 하나의 6.0 만점 점수 { R, L, S, W, T }: 채점이 안 된 과목, 보지 않은 과목과 총점은 null. 고른 시험의 리딩이나 리스닝이 덜 됐으면 null
 // scores가 null이면 그 시험에서 푼 것만으로 낸 「모의고사 점수」: 학생에게는 이것만 보인다 (실제 총점과 0.5점 안이 100번 중 91번). 아니면 전에 푼 것과 학원·실제 점수까지 본 「예상 점수」: 선생님만 본다 (93번)
 // runs: 그 학생 기록 전부 (full: 풀 모의고사 ID), g: 채점 { E 이메일, D 토론, I 인터뷰, N 따라 말하기 }. 전에 풀어 본 회차여도 이 시험에서 낸 답으로 센다
 function fullScore(id, runs, scores = [], g = {}) {
   const [r, l, w] = fullNos(id), key = r => (r.lc ? r.lc.id : r.wr ? 'W' + r.wr.id : r.testId), own = runs.filter(r => r.full === id), mine = new Set(own.map(key));
   const all = scores ? [...own, ...runs.filter(r => r.full !== id && !mine.has(key(r)))] : own, ms = predMods(all, Date.now(), Infinity, id), sets = setScores(all, scores, id), R = sets['R' + r], L = sets['Lnew-' + l];
-  if (!R || !L) return null;
+  if (!R || (l && !L)) return null;
   const { x, at } = seen(ms, ms.filter(m => ['R' + r, 'Lnew-' + l, 'W' + w].includes(m.set)), scores || []); withBuild(x, ms, at);
-  const out = { R: R.score, L: L.score, S: taskScore('S', g.I, g.N, x), W: taskScore('W', g.E, g.D, x) };
+  const out = { R: R.score, L: L ? L.score : null, S: taskScore('S', g.I, g.N, x), W: taskScore('W', g.E, g.D, x) };
   return Object.assign(out, { T: out.S && out.W ? total4(out) : null });
 }
 // scores: 선생님이 적은 점수 [{ kind: 'mock'(학원 모의고사) | 'real'(실제 시험), date: 'YYYY-MM-DD', R, L, S, W }]
