@@ -16,7 +16,7 @@
 <script src="review.js?v=43"></script>
 <script src="vocxlsx.js"></script>
 <script src="predict.js?v=10"></script>
-<script src="counsel.js?v=1"></script>
+<script src="counsel.js?v=2"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ssGet = k => { try { return sessionStorage.getItem('toefl-admin:' + k); } catch (e) { return null; } };
@@ -913,7 +913,7 @@ document.addEventListener('click', ev => {
   else if (act === 'dq') { S.from = b.dataset.from; S.to = b.dataset.to; S.open = S.sel = null; render(); }
   else if (act === 'qclear') { S.q = ''; S.open = S.sel = null; render(); }
   else if (act === 'hwPick') { const k = b.dataset.k, cur = hwSel(); hwSave(cur.includes(k) ? cur.filter(x => x !== k) : cur.concat(k)); render(); }
-  else if (act === 'logout') { S.loggedIn = false; S.pw = ''; ssSet('pw', null); S.results = S.scores = S.places = S.fulls = S.autos = S.notes = S.tests = S.lc = S.wr = S.voc = S.vocPick = S.sp = S.weak = null; render(); }
+  else if (act === 'logout') { S.loggedIn = false; S.pw = ''; ssSet('pw', null); S.results = S.scores = S.places = S.fulls = S.autos = S.notes = S.tests = S.lc = S.wr = S.voc = S.vocPick = S.sp = S.weak = S.why = null; render(); }
   else if (act === 'spUpload') {
     const file = S.spFile;
     if (!file) return flash('bad', '먼저 speaking_tests.json 파일을 골라 주세요.');
@@ -975,7 +975,7 @@ document.addEventListener('click', ev => {
   else if (act === 'xAdd') { syncX(); S.xRules.push({ cls: S.cls || '' }); render(); }
   else if (act === 'xDel') { syncX(); S.xRules.splice(+b.dataset.i, 1); render(); }
   else if (act === 'delAsk') { const a = S.results.find(x => x.id === b.dataset.id);
-    S.confirm = { title: '기록을 지울까요?', text: `${a.name} · ${testLabel(a)} ${modLabel(a)} · ${a.score}/${a.total} 기록이 시트에서도 지워져요. 되돌릴 수 없어요.`, label: '지우기', fn: () => run('del', async () => { await call('deleteResult', { id: a.id }); S.results = S.results.filter(x => x.id !== a.id); if (S.sel === a.id) S.sel = null; flash('ok', '지웠어요.');
+    S.confirm = { title: '기록을 지울까요?', text: `${a.name} · ${testLabel(a)} ${modLabel(a)} · ${a.score}/${a.total} 기록이 시트에서도 지워져요. 되돌릴 수 없어요.`, label: '지우기', fn: () => run('del', async () => { await call('deleteResult', { id: a.id }); S.why = null; S.results = S.results.filter(x => x.id !== a.id); if (S.sel === a.id) S.sel = null; flash('ok', '지웠어요.');
       if (a.full) { delete S.fg[a.full + '|' + nk(a.name)]; S.fulls = (await call('listScores')).fulls; } }) }; render(); }
   else if (act === 'scDelAsk') { const x = S.scores.find(q => q.id === b.dataset.id); if (!x) return;
     S.confirm = { title: '점수를 지울까요?', text: `${x.name} · ${x.date} ${SC_KIND[x.kind]} 점수가 시트에서도 지워져요. 되돌릴 수 없어요.`, label: '지우기', fn: () => run('score', async () => { S.scores = (await call('deleteScore', { id: x.id })).scores; flash('ok', '지웠어요.'); savePreds(); }) }; render(); }
@@ -984,7 +984,7 @@ document.addEventListener('click', ev => {
     // shortcut: 기록을 한 개씩 지운다 (서버에 한 번에 지우는 요청이 없어서). 기록이 수백 개면 서버에 한꺼번에 지우는 요청을 추가
     S.confirm = { title: `${a0.name.trim()} 학생을 지울까요?`, text: `${who} 학생의 기록 ${ids.length}개와 적어 둔 점수·저장된 예상이 모든 기간에서, 시트에서도 지워져요. 되돌릴 수 없어요.`, label: '학생 지우기', fn: () => run('stuDel', async () => {
       let n = 0;
-      S.scores = (await call('deleteScore', { name: a0.name, cls: a0.cls })).scores; if (S.places) S.places = S.places.filter(x => nk(x.name) !== nk(a0.name) || x.cls !== a0.cls);  // 먼저: 기록을 다 지우면 학생이 목록에서 사라져 다시 누를 수 없다
+      S.scores = (await call('deleteScore', { name: a0.name, cls: a0.cls })).scores; S.why = null; if (S.places) S.places = S.places.filter(x => nk(x.name) !== nk(a0.name) || x.cls !== a0.cls);  // 먼저: 기록을 다 지우면 학생이 목록에서 사라져 다시 누를 수 없다
       for (const id of ids) { S.delN = `${n}/${ids.length}`; render();
         try { await call('deleteResult', { id }); } catch (e) { throw new Error(`${n}개를 지우고 멈췄어요 (${e.message}). 다시 누르면 남은 기록을 지워요.`); }
         n++; S.results = S.results.filter(x => x.id !== id); }
