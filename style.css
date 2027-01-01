@@ -56,6 +56,7 @@ input[type="text"], input[type="password"], input[type="number"], select, textar
 }
 label.field { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
 label.field input, label.field select { width: min(320px, 100%); font-weight: 400; }
+#achNote, #achSay { width: 100%; font-weight: 400; }
 label.check { display: flex; gap: 8px; align-items: center; font-weight: 500; }
 .sheet { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; min-width: 0; }
 .empty { padding: 28px 16px; text-align: center; color: var(--muted); }
@@ -102,6 +103,8 @@ input[type="date"] { font: inherit; padding: 8px 10px; border: 1px solid var(--l
 .strip i.d1 { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .strip i.d2 { background: var(--accent); }
 tr.day td { background: color-mix(in srgb, var(--line) 25%, transparent); }
+tr.day .stick { position: sticky; left: 10px; }
+tr.avg td { color: var(--muted); white-space: nowrap; }
 tr.inside > td { background: var(--bg); padding: 10px; }
 tr.inside .tablebox { border-radius: 10px; }
 .hwc { display: flex; gap: 4px; align-items: center; white-space: nowrap; line-height: 1.8; }

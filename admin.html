@@ -7,7 +7,7 @@
 <title>모의고사 관리자</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=45">
+<link rel="stylesheet" href="style.css?v=46">
 </head>
 <body>
 <div id="app"></div>
@@ -17,6 +17,7 @@
 <script src="vocxlsx.js"></script>
 <script src="predict.js?v=10"></script>
 <script src="counsel.js?v=3"></script>
+<script src="parent.js?v=1"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ssGet = k => { try { return sessionStorage.getItem('toefl-admin:' + k); } catch (e) { return null; } };
@@ -123,7 +124,7 @@ async function loadUsher(now) {
 function usherLine() {
   const u = S.usher; if (!u) return S.busy.usher ? '<div class="banner">어셔 점수를 확인하고 있어요. 1분쯤 걸려요…</div>' : '';
   if (!u.on || S.usEdit) { const dis = S.busy.usSet ? ' disabled' : ''; return `<form class="sheet form" id="usForm"><h2>어셔 연결</h2>
-    <p class="hint">manage.usher.co.kr에 로그인할 때 쓰는 직원 아이디와 비밀번호를 적으면, 학원 모의고사, 실제 시험, 배치고사 점수를 하루 한 번 저절로 가져와요. 어셔에서는 점수를 읽기만 해요. 적은 것은 결과 시트의 Apps Script에 저장되고 이 화면에는 다시 보이지 않아요. 그 시트를 편집할 수 있는 사람은 볼 수 있으니, 시트를 함께 쓸 때 조심해 주세요.</p>
+    <p class="hint">manage.usher.co.kr에 로그인할 때 쓰는 직원 아이디와 비밀번호를 적으면, 학원 모의고사, 실제 시험, 배치고사 점수를 하루 한 번 저절로 가져와요. 점수는 읽기만 해요. 성취표는 「풀 모의고사」 탭에서 선생님이 「성취표로 보내기」를 누를 때만 보내요. 적은 것은 결과 시트의 Apps Script에 저장되고 이 화면에는 다시 보이지 않아요. 그 시트를 편집할 수 있는 사람은 볼 수 있으니, 시트를 함께 쓸 때 조심해 주세요.</p>
     <label class="field">어셔 아이디<input type="text" id="usId" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
     <label class="field">어셔 비밀번호<input type="password" id="usPw" autocomplete="new-password"></label>
     <div><button class="btn primary" type="submit"${dis}>${S.busy.usSet ? '확인 중…' : '연결하기'}</button>${u.on ? ` <button class="btn" type="button" data-act="usEdit"${dis}>취소</button> <button class="btn danger" type="button" data-act="usOff"${dis}>연결 끊기</button>` : ''}</div></form>`; }
@@ -282,24 +283,34 @@ function viewPred() {
 }
 // 풀 모의고사 탭: 학생이 이어서 푼 다섯 부분을 한 줄로. 누르면 부분마다 학생이 푼 것을 보고, 이메일·토론·인터뷰·따라 말하기를 6.0 만점으로 채점한다
 const FULL = [[0, '리딩 M1'], [1, '리딩 M2'], ['lc', '리스닝'], ['wr', '라이팅'], ['sp', '스피킹']], FG = [['E', '이메일'], ['D', '토론'], ['I', '인터뷰'], ['N', '따라 말하기']];
-function fullRuns() {
+function fullRuns(all) {  // all: 고른 기간·반·이름과 상관없이
   const by = new Map();
-  S.results.filter(a => a.full).sort((a, b) => a.finishedAt - b.finishedAt).forEach(a => { const k = a.full + '|' + nk(a.name), f = by.get(k) || { k, id: a.full, no: fullNo(a.full), name: a.name, cls: a.cls, at: a.finishedAt, done: {} }, p = a.sp ? 'sp' : a.wr ? 'wr' : a.lc ? 'lc' : a.module; if (!f.done[p]) f.done[p] = a; by.set(k, f); });
-  return [...by.values()].filter(f => Object.values(f.done).some(inWho)).reverse();  // 며칠에 나눠 풀 수 있어서 한 부분이라도 고른 기간에 있으면 보인다
+  S.results.filter(a => a.full).sort((a, b) => a.finishedAt - b.finishedAt).forEach(a => { const k = a.full + '|' + nk(a.name), f = by.get(k) || { k, id: a.full, no: fullNo(a.full), name: a.name, cls: a.cls, period: a.period, at: a.finishedAt, done: {} }, p = a.sp ? 'sp' : a.wr ? 'wr' : a.lc ? 'lc' : a.module; if (!f.done[p]) f.done[p] = a; by.set(k, f); });
+  return [...by.values()].filter(f => all || Object.values(f.done).some(inWho)).reverse();  // 며칠에 나눠 풀 수 있어서 한 부분이라도 고른 기간에 있으면 보인다
 }
+const fullKind = id => ({ 2: '리딩만', 3: '리딩·리스닝' }[fullLen(id)] || '');
 const gradeOf = f => (S.fulls || []).find(x => x.id === f.id && x.key === '|' + nk(f.name)) || {};
 const autoOf = a => (a && (S.autos || []).find(x => x.id === a.id)) || null, partsFor = f => FULL.slice(0, fullLen(f.id));  // AI 채점, 그 시험의 부분들 (리딩만 보면 두 부분, 리딩·리스닝만 보면 세 부분)
 // 그 학생 화면과 같은 점수가 나오게 서버(mine_)와 같은 기록만 쓴다: 이름과 반이 같은 것, 반이 빈 옛 기록
 const low = s => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase(), sameStu = (a, f) => low(a.name) === low(f.name) && (!low(a.cls) || low(a.cls) === low(f.cls));
+// 반마다 모은다 (같은 반 이름이 달마다 다시 쓰여서 기간까지 본다). 최근에 시험을 본 반이 위, 반 안에서는 번호가 큰 것부터 이름순.
+// avg: 같은 번호를 같은 과목까지(네 과목, 리딩·리스닝, 리딩만) 본 시험들의 평균. 점수가 둘은 있어야 낸다
+function fullByClass(list) {
+  const group = (xs, key) => { const m = new Map(); xs.forEach(x => m.set(key(x), (m.get(key(x)) || []).concat(x))); return [...m.values()]; };
+  return group(list, f => f.cls + '|' + f.period).map(fs => ({ cls: fs[0].cls, period: fs[0].period, n: fs.length, stu: new Set(fs.map(f => nk(f.name))).size,
+    tests: group(fs, f => f.no + f.id[0]).sort((a, b) => b[0].no - a[0].no || fullLen(b[0].id) - fullLen(a[0].id)).map(t => ({ no: t[0].no, kind: fullKind(t[0].id), fs: t.sort((a, b) => a.name.localeCompare(b.name, 'ko') || a.at - b.at),
+      avg: Object.fromEntries(['R', 'L', 'W', 'S', 'T'].map(k => { const v = t.map(f => f.v[k]).filter(Boolean); return [k, v.length > 1 ? v.reduce((n, x) => n + x, 0) / v.length : null]; })) })) }));
+}
 // v: 그 시험에서 푼 것만으로 낸 모의고사 점수 (학생에게는 이것만 보인다), p: 전에 푼 것과 학원·실제 점수까지 본 예상 점수 (선생님만)
+const fullScored = f => { const g = gradeOf(f), ai = gradesFor(null, autoOf(f.done.wr), autoOf(f.done.sp)), left = partsFor(f).filter(([p]) => !f.done[p]);
+    return Object.assign(f, { g, ai, left, half: fullLen(f.id) < 5, n: FG.filter(([k]) => g[k]).length, m: FG.filter(([k]) => g[k] || ai[k]).length, ...Object.fromEntries([['v', null], ['p', scoresOf(f.name)]].map(([k, sc]) => [k, (left.length || !Object.values(f.done).every(a => sameStu(a, f)) ? null : fullScore(f.id, S.results.filter(a => sameStu(a, f)), sc, gradesFor(g, autoOf(f.done.wr), autoOf(f.done.sp)))) || {}])) }); };
 function viewFull() {
   if (!S.results || !S.fulls) return `<div class="empty">${S.busy.results || S.busy.scores ? '불러오는 중…' : '불러오지 못했어요. 새로고침을 눌러 주세요.'}</div>`;
-  const sc = v => (v ? f1(v) : '<span class="note">–</span>'), list = fullRuns().map(f => { const g = gradeOf(f), ai = gradesFor(null, autoOf(f.done.wr), autoOf(f.done.sp)), left = partsFor(f).filter(([p]) => !f.done[p]);
-    return Object.assign(f, { g, ai, left, half: fullLen(f.id) < 5, n: FG.filter(([k]) => g[k]).length, m: FG.filter(([k]) => g[k] || ai[k]).length, ...Object.fromEntries([['v', null], ['p', scoresOf(f.name)]].map(([k, sc]) => [k, (left.length || !Object.values(f.done).every(a => sameStu(a, f)) ? null : fullScore(f.id, S.results.filter(a => sameStu(a, f)), sc, gradesFor(g, autoOf(f.done.wr), autoOf(f.done.sp)))) || {}])) }); }), sel = list.find(f => f.k === S.fullSel);
+  const sc = v => (v ? f1(v) : '<span class="note">–</span>'), list = fullRuns().map(fullScored), sel = list.find(f => f.k === S.fullSel);
   return `<div class="stack">${filterBar()}
-    <div class="tablebox">${list.length ? `<table><thead><tr><th>시작</th><th>반</th><th>이름</th><th>번호</th><th>푼 부분</th><th>리딩</th><th>리스닝</th><th>라이팅</th><th>스피킹</th><th>총점</th><th>예상 (선생님만)</th><th>채점</th></tr></thead><tbody>
-      ${list.map(f => `<tr class="click${f === sel ? ' sel' : ''}" data-act="fullSel" data-k="${esc(f.k)}" tabindex="0" style="white-space:nowrap"><td class="num">${fmtDate(f.at)}</td><td>${esc(f.cls)}</td><td><b>${esc(f.name)}</b></td><td class="num">${f.no}${f.half ? ' <span class="note">' + (fullLen(f.id) < 3 ? '리딩만' : '리딩·리스닝') + '</span>' : ''}</td><td>${f.left.length ? `${partsFor(f).length - f.left.length}/${partsFor(f).length} <span class="note">남은 것: ${f.left.map(x => x[1]).join(', ')}</span>` : '다 풀었어요'}</td>
-          ${['R', 'L', 'W', 'S'].map(k => `<td class="num">${sc(f.v[k])}</td>`).join('')}<td class="num"><b>${sc(f.v.T)}</b></td><td class="num">${f.half && f.p.R ? SC.filter(([k]) => f.p[k]).map(([k, l]) => `<span class="note">${l}</span> <b>${f1(f.p[k])}</b>`).join(' ') : `<b>${sc(f.p.T)}</b>`}</td><td>${f.half ? '' : f.n === 4 ? '선생님' : f.m === 4 ? (f.n ? 'AI + 선생님' : 'AI') : f.left.length && !f.m ? '' : `<span class="pill p-mid">${f.m}/4</span>`}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">이 조건에 맞는 풀 모의고사가 없어요. 학생 화면의 「풀 모의고사」 탭에서 푼 시험이 여기에 나와요.</div>`}</div>
+    <div class="tablebox">${list.length ? `<table><thead><tr><th>이름</th><th>번호</th><th>리딩</th><th>리스닝</th><th>라이팅</th><th>스피킹</th><th>총점</th><th>예상 (선생님만)</th><th>푼 부분</th><th>채점</th><th>시작</th></tr></thead><tbody>
+      ${fullByClass(list).map(c => `<tr class="day"><td colspan="11"><span class="stick"><b>${esc(c.cls || '반 없음')}</b> <span class="note">${c.period ? esc(c.period) + ' · ' : ''}학생 ${c.stu}명 · 시험 ${c.n}개</span></span></td></tr>${c.tests.map(t => t.fs.map(f => `<tr class="click${f === sel ? ' sel' : ''}" data-act="fullSel" data-k="${esc(f.k)}" tabindex="0" style="white-space:nowrap"><td><b>${esc(f.name)}</b></td><td class="num">${f.no}${f.half ? ` <span class="note">${fullKind(f.id)}</span>` : ''}</td>
+          ${['R', 'L', 'W', 'S'].map(k => `<td class="num">${sc(f.v[k])}</td>`).join('')}<td class="num"><b>${sc(f.v.T)}</b></td><td class="num">${f.half && f.p.R ? SC.filter(([k]) => f.p[k]).map(([k, l]) => `<span class="note">${l}</span> <b>${f1(f.p[k])}</b>`).join(' ') : `<b>${sc(f.p.T)}</b>`}</td><td>${f.left.length ? `${partsFor(f).length - f.left.length}/${partsFor(f).length} <span class="note">남은 것: ${f.left.map(x => x[1]).join(', ')}</span>` : '다 풀었어요'}</td><td>${f.half ? '' : f.n === 4 ? '선생님' : f.m === 4 ? (f.n ? 'AI + 선생님' : 'AI') : f.left.length && !f.m ? '' : `<span class="pill p-mid">${f.m}/4</span>`}</td><td class="num">${fmtDate(f.at)}</td></tr>`).join('') + (t.avg.R ? `<tr class="avg"><td colspan="2">${t.no}번 ${t.kind ? t.kind + ' ' : ''}평균 (시험 ${t.fs.filter(f => f.v.R).length}개)</td>${['R', 'L', 'W', 'S', 'T'].map(k => `<td class="num">${sc(t.avg[k])}</td>`).join('')}<td colspan="4"></td></tr>` : '')).join('')}`).join('')}</tbody></table>` : `<div class="empty">이 조건에 맞는 풀 모의고사가 없어요. 학생 화면의 「풀 모의고사」 탭에서 푼 시험이 여기에 나와요.</div>`}</div>
     ${sel ? fullGrade(sel, sel.g) : ''}
     <p class="hint">라이팅과 스피킹은 학생이 다 내면 AI가 먼저 채점해요. 이름을 누르면 리딩·리스닝에서 고른 답과 정답·해설, 라이팅 글, 스피킹 녹음을 볼 수 있어요. 라이팅·스피킹 점수는 거기서 고칠 수 있고, 고친 점수가 먼저예요. 점수는 모두 6.0 만점이고, 고른 부분을 다 풀어야 나와요.</p>
     <p class="hint"><b>모의고사 점수</b>는 이 시험에서 푼 것과 시험의 난이도만으로 낸 점수예요. 학생에게는 이 점수만 보여요. <b>예상 점수</b>는 전에 푼 세트와 학원 모의고사·지난 실제 점수까지 함께 본 점수예요. 선생님만 볼 수 있어요. 둘 다 학원 학생들의 실제 시험과 견줘 만들었고, ETS가 공개한 환산표는 아니에요. 실제 시험 85번으로 재 보니 총점이 0.5점 안이었던 것은 100번 중 모의고사 점수가 91번, 예상 점수가 93번(학원 점수가 없으면 88번)이었어요. 과목 하나의 점수는 총점보다 덜 맞아요. 평소 리딩 한 세트로 재 보니 0.5점 안이 100번 중 73번, 1점 안이 92번이라서, 리딩만 본 점수도 그쯤으로 보세요. 실제 총점이 4.0 이하인 학생은 모의고사 점수가 평균 0.5점쯤, 예상 점수가 0.2점쯤(학원 점수가 없으면 0.5점쯤) 높게 나왔어요. 또 그때 라이팅·스피킹 채점은 어셔의 AI가 했어요. 여기 AI나 선생님 채점이 그보다 후하거나 짜면 그만큼 달라져요. 실제 라이팅이 3.5 이하인 학생은 평균 1점쯤 높게 나왔으니, 라이팅이 약한 학생은 글을 직접 읽고 판단해 주세요.</p></div>`;
@@ -338,9 +349,10 @@ function fullWhy(f) {
       + by.filter(([, t], i) => t && (!same || !i)).map(([l, t]) => note(`${same ? '예상' : l + ' 예상'}에 같이 넣은 것: ${t}`)).join('') + (by.some(([, t]) => t.includes('학원 모의고사')) ? note('괄호는 실제 시험도 본 학생들의 학원 모의고사 평균이에요. 과목마다 네 과목 학원 점수를 모두 넣어 계산해요. 그래서 한 과목을 잘해도 다른 과목이 낮으면 예상이 내려갈 수 있어요.') : '')}</div>`;
 }
 function fullGrade(f, g) {
-  const fg = S.fg[f.k] = S.fg[f.k] || Object.fromEntries(FG.map(([x]) => [x, g[x] ? f1(g[x]) : '']));  // 고르던 값은 화면이 다시 그려지거나 다른 학생을 눌러도 남게 시험마다 S.fg에
+  const fg = Object.assign(Object.fromEntries(FG.map(([x]) => [x, g[x] ? f1(g[x]) : ''])), S.fg[f.k]);  // S.fg: 고르고 아직 저장하지 않은 칸만, 시험마다 (화면이 다시 그려지거나 다른 학생을 눌러도 남는다)
   const rec = S.fullRec && Object.values(f.done).find(a => a.id === S.fullRec), show = (p, l) => (f.done[p] ? `<button class="btn small" data-act="fullRec" data-id="${esc(f.done[p].id)}" aria-pressed="${S.fullRec === f.done[p].id}">${l}</button>` : '');
   return `<section class="sheet stack" id="fullBox"><div class="qhead" style="margin:0"><h2 style="font-size:18px">${esc(f.name)} · 풀 모의고사 ${f.no}</h2></div>
+    ${parentBox(f)}
     ${fullWhy(f)}
     ${f.half ? '' : `<form id="fgForm"><fieldset class="toolbar" style="gap:6px;border:0;padding:0;margin:0;min-width:0"${S.busy.fg ? ' disabled' : ''}>
       ${FG.map(([x, l]) => `<select data-fg="${x}" id="fg-${x}" aria-label="${l} 점수"><option value="">${l}${f.ai[x] ? ` (AI ${f1(f.ai[x])})` : ''}</option>${Array.from({ length: 11 }, (_, i) => f1(6 - i / 2)).map(n => `<option value="${n}"${fg[x] === n ? ' selected' : ''}>${l} ${n}</option>`).join('')}</select>`).join('')}
@@ -858,10 +870,10 @@ function syncX() { S.xRules = [...document.querySelectorAll('tr.xrow')].map(tr =
 function viewConfirm() {
   const c = S.confirm; if (!c) return '';
   return `<div class="modal" role="dialog" aria-modal="true"><div class="box"><h3>${esc(c.title)}</h3><p class="note" style="margin:0">${esc(c.text)}</p>
-    <div class="row"><button class="btn" data-act="cancel">취소</button><button class="btn danger" data-act="confirmDo">${esc(c.label)}</button></div></div></div>`;
+    <div class="row">${c.info ? '' : '<button class="btn" data-act="cancel">취소</button>'}<button class="btn ${c.info ? 'primary' : 'danger'}" data-act="confirmDo">${esc(c.label)}</button></div></div></div>`;
 }
 function render() {
-  const app = document.getElementById('app'), active = document.activeElement && document.activeElement.id;
+  const app = document.getElementById('app'), at = document.activeElement, active = at && at.id, sel = at && at.selectionStart != null && [at.selectionStart, at.selectionEnd];
   const typed = [...document.querySelectorAll('#usForm input')].map(x => [x.id, x.value]);  // 로그인 직후 목록들이 늦게 오며 다시 그려도 적던 어셔 아이디가 지워지지 않게
   let body;
   if (!S.loggedIn) body = viewLogin();
@@ -871,7 +883,7 @@ function render() {
   // 문제가 있는 화면은 인쇄하지 못하게 막아 두었고, 상담용 노트만 된다. PDF 파일 이름은 페이지 제목이라 학생 이름으로 바꿔 둔다
   const wk = document.querySelector('.wknote h2'); document.body.classList.toggle('canprint', !!wk); document.title = wk ? wk.textContent : '모의고사 관리자';
   typed.forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
-  if (active) { const el = document.getElementById(active); if (el) el.focus(); }
+  if (active) { const el = document.getElementById(active); if (el) { el.focus(); if (sel) el.setSelectionRange(...sel); } }  // 글을 쓰던 자리도 그대로 (안 그러면 다음 글자가 맨 앞에 들어간다)
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1014,7 +1026,7 @@ document.addEventListener('click', ev => {
 document.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-act="sel"], tr[data-act="stu"], tr[data-act="day"], tr[data-act="noteRec"], tr[data-act="fullSel"]')) { ev.preventDefault(); ev.target.click(); } });
 document.addEventListener('change', ev => {
   const el = ev.target;
-  if (el.dataset.fg) S.fg[S.fullSel][el.dataset.fg] = el.value;
+  if (el.dataset.fg) { (S.fg[S.fullSel] = S.fg[S.fullSel] || {})[el.dataset.fg] = el.value; parentSay(); }
   if (el.dataset.sc) S.sc[el.dataset.sc] = el.value;  // 다시 그리지 않는다
   else if (el.id === 'auAll') { S.auAll = el.checked; render(); }
   else if (el.id === 'filter') { S.filter = el.value; S.open = S.sel = null; render(); }
