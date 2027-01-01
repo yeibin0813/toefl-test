@@ -1080,15 +1080,16 @@ const API = {
       step: String(v[6]), sent: un_(v[7]), tr: String(v[8]).replace(/^'/, ''), verdict: String(v[9]), fb: String(v[10]), why: String(v[11]), memo: String(v[12]).replace(/^'/, '') })) };
   },
   // 실제 시험에는 그 시험 날짜 전에 마지막으로 저장된 예상(pred)을 붙여 보낸다
-  listScores(r) { checkPw_(r.pw); return { scores: scoreList_(), fulls: fullRows_(sheet_(SH.full)), autos: autoRows_(), places: placeRows_(sheet_(SH.place)) }; },
+  // diff: listResults가 마지막으로 잰 난이도. 오래 열어 둔 화면도 학생 화면과 같은 점수를 부모님께 보낸다
+  listScores(r) { checkPw_(r.pw); return { scores: scoreList_(), fulls: fullRows_(sheet_(SH.full)), autos: autoRows_(), places: placeRows_(sheet_(SH.place)), diff: JSON.parse(PropertiesService.getScriptProperties().getProperty('DIFF')) }; },
   // 풀 모의고사 채점: 이메일 E, 토론 D, 인터뷰 I, 따라 말하기 N (6.0 만점, 0.5 단위. 빈칸은 아직). 같은 시험을 다시 적으면 바뀐다
   gradeFull(r) {
     checkPw_(r.pw);
-    const name = clip_(String(r.name || '').trim(), 60), id = String(r.id || ''), v = ['E', 'D', 'I', 'N'].map(k => (r[k] ? Number(r[k]) : ''));
+    const name = clip_(String(r.name || '').trim(), 60), id = String(r.id || ''), KS = ['E', 'D', 'I', 'N'], v = KS.map(k => (r[k] ? Number(r[k]) : ''));
     if (!name || !FULL_ID.test(id) || id[0] !== 'f') throw new Error('시험을 찾을 수 없어요. 새로고침해 주세요.');
     if (!v.every(x => x === '' || (x >= 1 && x <= 6 && x * 2 % 1 === 0))) throw new Error('점수는 1.0~6.0에서 골라 주세요.');
     return withLock_(() => {
-      const sheet = sheet_(SH.full), old = fullRows_(sheet).find(x => x.id === id && x.key === nameKey_(name)), line = [id, new Date(), txt_(name), txt_(clip_(r.cls, 60))].concat(v);
+      const sheet = sheet_(SH.full), old = fullRows_(sheet).find(x => x.id === id && x.key === nameKey_(name)), line = [id, new Date(), txt_(name), txt_(clip_(r.cls, 60))].concat(KS.map((k, i) => (r[k] === undefined && old && old[k] ? old[k] : v[i])));  // 고른 칸만 온다. 안 온 칸은 그대로 둔다 (다른 기기에서 저장한 채점이 지워지지 않게)
       if (old) sheet.getRange(old.row, 1, 1, line.length).setValues([line]); else appendRows_(sheet, [line]);
       return { fulls: fullRows_(sheet) };
     });
@@ -1156,7 +1157,31 @@ const API = {
       usherLogin_(id, pass);
       p.setProperties({ USHER_ID: id, USHER_PW: pass });
     }
-    p.deleteProperty('USHER_LAST');
+    p.deleteProperty('USHER_LAST'); p.deleteProperty('USHER_STU');
+  },
+  // 모의고사 결과를 어셔 「성취표 보내기」의 코멘트로 보낸다. achList: 그 학생에게 성취표를 보낼 수 있는 날들과 이미 보낸 코멘트
+  achList(r) { checkPw_(r.pw); return { days: achDays_(usherIn_(), r).map(x => Object.assign({}, x, { tel: x.tel.slice(-4), left: undefined })) }; },
+  // 선생님이 화면에서 확인하고 누를 때만 부른다. 부모님께 알림이 가고 되돌릴 수 없으니, 보내기 직전에 어셔를 다시 읽어 그 학생의 그날이 맞는지, 그사이 바뀐 코멘트(was와 다른 것)를 덮지 않는지 본다
+  achSend(r) {
+    checkPw_(r.pw);
+    const flat = v => String(v == null ? '' : v).replace(/\r\n?/g, '\n').trim(), text = flat(r.text), c = CacheService.getScriptCache(), key = 'ach' + r.ce + '|' + r.date; let hold = false;
+    if (!text) throw new Error('보낼 내용이 없어요.');
+    if (text.length > 5000) throw new Error('글이 너무 길어요. 5,000자까지 보낼 수 있어요.');
+    if (c.get(key)) throw new Error('지금 보내는 중이에요. 조금 뒤에 닫았다가 다시 열어 확인해 주세요.');
+    c.put(key, '1', 120);
+    try {
+      const post = usherIn_(), d = achDays_(post, r).find(x => String(x.ce) === String(r.ce) && x.date === String(r.date));
+      if (!d) throw new Error('이 학생의 성취표를 보낼 수 있는 날짜가 아니에요. 닫았다가 다시 열어 주세요.');
+      if (!/^01\d-?\d{3,4}-?\d{4}$/.test(d.tel)) throw new Error('어셔에 부모님 번호가 없어서 보낼 수 없어요.');
+      if (flat(d.text) === text) throw new Error('이 내용은 이미 보냈어요.');
+      if (flat(d.text) !== flat(r.was)) throw new Error('그사이 이 날짜의 코멘트가 바뀌었어요. 닫았다가 다시 열어 주세요.');
+      // 여기서부터는 끊겨도 이미 갔을 수 있다: 「연결하지 못했다」고 하지 않고, 2분 동안 다시 보내지 못하게 둔다
+      hold = true; let now = null;
+      try { post('/enrollment/sendAchieve.do', [{ course_enrollment_id: String(d.ce), date: d.date, contents: text, course_name: d.cls, user_name: d.name, resv_mobile: d.tel, send_yn: 'Y' }]);
+        now = post('/enrollment/getSendAchieve.do', [{ course_enrollment_id: String(d.ce), date: d.date }])[0]; } catch (e) { console.error(e.message); }
+      if (!now || flat(now.contents) !== text) throw new Error('보냈는지 확인하지 못했어요. 다시 보내기 전에 manage 사이트의 「성취표 발송」 화면에서 먼저 확인해 주세요.');
+      hold = false;
+    } finally { if (!hold) c.remove(key); }
   },
   // 관리자 화면이 기록을 불러올 때마다 모든 학생의 예상을 보낸다. 그 학생의 마지막 줄과 다를 때만 덧붙이고, 저장 시각은 서버가 적는다
   // 자료가 오래되어 예상이 사라진 학생은 0으로 온다. 전에 예상이 있었으면 0 한 줄을 남겨, 사라진 예상을 나중에 시험과 견주지 않게 한다
@@ -2935,6 +2960,8 @@ function draftOpen_(s, open) {
 const USHER = 'https://manage.usher.co.kr';
 // 이름 맞추기: 띄어쓰기와 괄호 안(영어 이름·메모)을 뺀다
 const usherKey_ = s => String(s == null ? '' : s).normalize('NFC').replace(/\(.*?\)|\s+/g, '').toLowerCase();
+// 성취표를 보낼 때 반 견주기: 괄호 안(토플단과(LC)·(RC))도 본다
+const clsKey_ = s => String(s == null ? '' : s).normalize('NFC').replace(/\s+/g, '').toLowerCase().replace(/반$/, ''), clsNear_ = c => c.replace(/\d+차/g, '');  // near: 특강은 차수가 달라도 같은 반
 // 30점 만점 한 과목 → 6.0. 학원 모의고사와 새 시험은 6.0 × 5로 적혀 있다(25 = 5.0, 23 = 4.5). 다섯 배로 나올 수 없는 숫자가 섞인 실제 점수는 ETS 환산표(각 0.5점의 가장 낮은 점수)로 바꾼다
 const USHER_CUT = { R: [2, 3, 4, 6, 12, 18, 22, 24, 27, 29], L: [2, 4, 6, 9, 13, 17, 20, 22, 26, 28], S: [5, 10, 13, 16, 18, 20, 23, 25, 27, 28], W: [3, 7, 11, 13, 15, 17, 21, 24, 27, 29] };
 const USHER_GRID = [5, 7, 8, 10, 12, 13, 15, 17, 18, 20, 22, 23, 25, 27, 28, 30];
@@ -2962,37 +2989,68 @@ function usherLogin_(id, pass) {
     const out = [];
     for (let i = 0; i < list.length; i += 3) {
       if (i) Utilities.sleep(200);
-      usherTry_(() => UrlFetchApp.fetchAll(list.slice(i, i + 3).map(d => ({ url: USHER + path, method: 'post', payload: d, headers: { Cookie: jar, 'X-Requested-With': 'XMLHttpRequest' }, muteHttpExceptions: true, followRedirects: false }))))
+      usherTry_(() => UrlFetchApp.fetchAll(list.slice(i, i + 3).map(d => ({ url: USHER + path, method: 'post', contentType: 'application/x-www-form-urlencoded; charset=UTF-8', payload: Object.keys(d).map(k => `${k}=${encodeURIComponent(d[k])}`).join('&'), headers: { Cookie: jar, 'X-Requested-With': 'XMLHttpRequest' }, muteHttpExceptions: true, followRedirects: false }))))
         .forEach(r => { let v = null; try { v = r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : null; } catch (e) {} out.push(v); });
     }
     return out;
   };
 }
+function usherIn_() {
+  const p = PropertiesService.getScriptProperties(), id = String(p.getProperty('USHER_ID') || '').trim(), pass = String(p.getProperty('USHER_PW') || '');
+  if (!id || !pass) throw new Error('어셔에 연결되어 있지 않아요. 「예상 점수」 탭에서 어셔 아이디를 넣어 주세요.');
+  return usherLogin_(id, pass);
+}
+// 이 학생에게 성취표를 보낼 수 있는 날: 지난 한 달에 수업이 있던 날. 지금 다니는 반, 최근 날, 모의고사를 본 반 순서로 (어셔의 옮긴 날짜는 등록한 날과 같아서 쓰지 않는다). text는 그날 이미 보낸 코멘트 (없으면 null)
+// 누구인지는 점수를 가져올 때(usherScores_) 확실히 찾은 학생만 안다. 이름만 같으면 보내지 않는다: 시험을 본 반도 어셔와 같아야 한다
+function achDays_(post, r) {
+  let stu = null; try { stu = JSON.parse(PropertiesService.getScriptProperties().getProperty('USHER_STU')); } catch (e) {}
+  const [u, courses, cs, also] = (stu && stu[nameKey_(r.name)]) || [], day = n => new Date(Date.now() + 324e5 - n * DAY).toISOString().slice(0, 10), today = day(0), from = day(31), out = [], mine = x => clsKey_(x.cls) === clsKey_(r.cls);
+  const again = new Error('어셔에서 이 학생을 찾지 못했어요. 「예상 점수」 탭에서 「지금 가져오기」를 누르고 다시 열어 주세요. 그래도 안 되면 이름이 어셔와 같은지, 같은 이름이 또 있는지 봐 주세요.');
+  // 달이 바뀌면 반이 새로 생긴다: 지난달에 가져온 것만 알면 지난달 성취표에 넣게 되므로 다시 가져오게 한다. 그 뒤에 이 이름으로 아이디를 새로 적었어도 그렇다: 이름만 같은 다른 학생일 수 있다
+  if (!u || stu.m !== usherMonth_() || uidRows_(sheet_(SH.uid)).some(x => x.key === nameKey_(r.name) && x.at > stu.t)) throw again;
+  if (!cs.includes(clsKey_(r.cls))) throw new Error(`같은 학생인지 알 수 없어서 보내지 않아요. 시험을 본 반(${clip_(r.cls, 60)})이 어셔에 적힌 반과 다르거나, 그 반에서 적은 어셔 아이디가 다른 학생의 것이에요. 어셔에서 반을 고쳤으면 「예상 점수」 탭에서 「지금 가져오기」를 누르고 다시 열어 주세요. 아니면 manage에서 직접 보내 주세요.`);
+  const got = post('/enrollment/getAchieveSendList.do', [...new Set(courses.concat(also))].map(c => ({ course_id: String(c) })));
+  if (got.some(j => !j || !Array.isArray(j.enrollmentList) || !Array.isArray(j.resultList))) throw new Error('어셔에서 성취표를 받지 못했어요. 잠시 뒤에 다시 해 주세요.');
+  // 점수를 가져온 뒤에 이 학생이 그 반에서 빠졌거나, 같은 이름의 다른 학생이 그 반에 새로 들어왔을 수 있다. 지난달 반과 이번 달 반은 이름이 같아서 두 명단을 다 본다(also)
+  const near = clsNear_(clsKey_(r.cls)), real = e => usherKey_((e.last_name || '') + (e.first_name || '')), kids = [].concat(...got.filter(j => clsNear_(clsKey_(((j.courseInfo || {}).course_group_name || '') + ((j.courseInfo || {}).name || ''))) === near).map(j => j.enrollmentList)), me = kids.find(e => String(e.user_id) === u);
+  if (!me) throw again;
+  if (kids.some(e => String(e.user_id) !== u && real(e) === real(me))) throw new Error('이 반에 이름이 같은 학생이 둘이라 누구인지 알 수 없어서 보내지 않아요. manage에서 직접 보내 주세요.');
+  got.forEach(j => j.enrollmentList.filter(e => String(e.user_id) === u).forEach(e => {
+    const c = j.courseInfo || {}, left = /반이동|환불/.test(e.class_gubun) ? 1 : 0;
+    String(e.schedule || '').split(',').map(d => d.trim()).filter(d => /^20\d\d-\d\d-\d\d$/.test(d) && d >= from && d <= today).forEach(date => {
+      const x = j.resultList.find(v => String(v.course_enrollment_id) === String(e.course_enrollment_id) && v.date === date);
+      out.push({ left, ce: e.course_enrollment_id, cls: `${c.course_group_name || ''} ${c.name || ''}반`.trim(), date, text: x ? String(x.contents || '') : null, name: ((e.last_name || '') + (e.first_name || '')).trim(), tel: String(e.tel_emergency_number || '').trim() });
+    });
+  }));
+  if (!out.length) throw new Error('지난 한 달에 이 학생의 수업 날이 어셔에 없어요.');
+  return out.sort((a, b) => a.left - b.left || b.date.localeCompare(a.date) || mine(b) - mine(a));
+}
 // 최근 60일에 우리 사이트에서 푼 학생을 어셔의 최근 석 달 수강생에서 이름으로 찾아(이름이 같으면 반까지 보고, 그래도 모르면 건너뛴다) 상담카드의 점수를 더한다
 // 예상 식이 쓰는 것만: 네 과목이 다 있는 모의고사 60일, 실제 시험 180일. 이미 적힌 (학생, 종류, 날짜)는 그대로 둔다
+function usherMonth_() { const k = new Date(Date.now() + 324e5); return 120 + (k.getUTCFullYear() - 2026) * 12 + k.getUTCMonth() + 1; }  // 어셔의 달 번호: 132 = 2026년 12월
 function usherScores_(id, pass) {
   const sheet = sheet_(SH.results), n = sheet.getLastRow() - 1, stu = {}, now = Date.now();
   if (n > 0) { const a = sheet.getRange(2, 1, n, 2).getValues(), b = sheet.getRange(2, 16, n, 1).getValues(); a.forEach((v, i) => {
     const at = time_(v[0]), name = un_(v[1]).trim(), k = nameKey_(name), cls = un_(b[i][0]); if (!name || !(at > now - 60 * DAY)) return;
-    const s = stu[k] = stu[k] || { at: 0, cs: new Set() }; s.cs.add(usherKey_(cls).replace(/반$/, '')); if (at >= s.at) Object.assign(s, { at, name, cls });
+    const s = stu[k] = stu[k] || { at: 0, cs: new Set(), raw: new Set() }; s.cs.add(usherKey_(cls).replace(/반$/, '')); s.raw.add(clsKey_(cls)); if (at >= s.at) Object.assign(s, { at, name, cls });
   }); }
-  const post = usherLogin_(id, pass), kst = new Date(now + 324e5), month = 120 + (kst.getUTCFullYear() - 2026) * 12 + kst.getUTCMonth() + 1;  // 어셔의 달 번호: 132 = 2026년 12월
+  const post = usherLogin_(id, pass), kst = new Date(now + 324e5), month = usherMonth_();
   const months = [month, month - 1, month - 2], courses = [];
   // 명단이 하나라도 빠지면 이름이 같은 다른 학생의 점수를 넣을 수 있어서 그만둔다
   const every = a => { if (a.some(x => !x)) throw new Error('어셔에서 반 명단을 다 받지 못했어요. 잠시 뒤에 「지금 가져오기」를 눌러 주세요.'); return a; };
   every(post('/common/getCourseAllList.do', months.map(m => ({ semester_id: String(m) })))).forEach((c, i) => {
     const g = {}; (c.coursegroupList || []).forEach(x => { g[x.id] = x.name || ''; });
-    (c.courseList || []).forEach(x => courses.push({ id: String(x.id), m: months[i], label: usherKey_((g[x.course_group_id] || '') + (x.name || '')) }));
+    (c.courseList || []).forEach(x => courses.push({ id: String(x.id), m: months[i], label: usherKey_((g[x.course_group_id] || '') + (x.name || '')), raw: clsKey_((g[x.course_group_id] || '') + (x.name || '')) }));
   });
   if (!courses.length) throw new Error('어셔에서 반 목록을 받지 못했어요.');
-  const who = {}, acct = {};  // 이름 → { 어셔 학생 번호: [수강한 반] }, 아이디 → { 어셔 학생 번호: 이름 }
+  const who = {}, acct = {}, took = {};  // 이름 → { 어셔 학생 번호: [수강한 반] }, 아이디 → { 어셔 학생 번호: 이름 }, 어셔 학생 번호 → [수강한 반]
   every(post('/enrollment/getAchieveToeflExamRealList.do', courses.map(c => ({ course_id: c.id })))).forEach((r, i) => (r.enrollmentList || []).forEach(e => {
-    const real = (e.last_name || '') + (e.first_name || ''), k = usherKey_(real), w = who[k] = who[k] || {}, a = String(e.username || '').trim().toLowerCase(); (w[e.user_id] = w[e.user_id] || []).push(courses[i].label);
+    const real = (e.last_name || '') + (e.first_name || ''), k = usherKey_(real), w = who[k] = who[k] || {}, a = String(e.username || '').trim().toLowerCase(); (w[e.user_id] = w[e.user_id] || []).push(courses[i].label); (took[e.user_id] = took[e.user_id] || []).push(courses[i]);
     (acct[a] = acct[a] || {})[e.user_id] = real.trim();
   }));
-  const found = [], none = [], twins = [], ask = [], typed = {}; uidRows_(sheet_(SH.uid)).forEach(x => { (typed[x.key] = typed[x.key] || []).push(x); });
+  const found = [], none = [], twins = [], ask = [], typed = {}, typedAt = Date.now(); uidRows_(sheet_(SH.uid)).forEach(x => { (typed[x.key] = typed[x.key] || []).push(x); });
   Object.keys(stu).forEach(key => {
-    const s = stu[key], w = who[usherKey_(s.name)], ids = Object.keys(w || {}), cls = usherKey_(s.cls).replace(/반$/, ''), mine = (typed[key] || []).map(x => ({ uid: x.uid, ok: x.ok, c: usherKey_(x.cls).replace(/반$/, ''), us: Object.keys(acct[x.uid] || {}) }));
+    const s = stu[key], w = who[usherKey_(s.name)], ids = Object.keys(w || {}), cls = usherKey_(s.cls).replace(/반$/, ''), mine = (typed[key] || []).map(x => ({ uid: x.uid, ok: x.ok, c: usherKey_(x.cls).replace(/반$/, ''), raw: clsKey_(x.cls), us: Object.keys(acct[x.uid] || {}) }));
     // 학생이 적은 아이디: 주인 이름이 같거나(문제를 푼 반에서 적은 것만) 선생님이 확인한 것만 믿는다 (친구 아이디를 적어도 점수가 섞이지 않게)
     const sure = [...new Set([].concat(...mine.map(x => x.us.filter(u => x.ok || (ids.includes(u) && s.cs.has(x.c))))))], own = [...new Set(ids.concat(sure))];
     if (!own.length) {
@@ -3003,8 +3061,14 @@ function usherScores_(id, pass) {
     const same = ids.filter(u => w[u].some(c => s.cs.has(c))), me = sure.length === 1 ? sure[0] : '';
     // 같은 이름이 어셔에 여럿이면, 이 이름으로 푼 반이 모두 그 아이디를 적은 반이거나 그 학생의 어셔 반일 때만 아이디를 믿는다
     const u = own.length === 1 ? own[0] : sure.length ? (me && same.every(x => x === me) && [...s.cs].every(c => ((w || {})[me] || []).includes(c) || mine.some(x => x.c === c && x.us.includes(me))) ? me : null) : same.length === 1 && w[same[0]].includes(cls) ? same[0] : null;
-    if (u) found.push(Object.assign({ u }, s)); else twins.push(s.name);
+    // send: 성취표를 보내도 되는 반. 어셔에서도 이 학생의 반이어야 하고(특강은 차수가 달라도 된다. 다만 이름이 같은 학생이 여럿이면 똑같아야 한다), 그 반에서 적은 아이디가 다른 학생의 것이면 안 된다
+    const lab = (took[u] || []).map(c => c.raw), strict = own.length > 1 && !sure.length;
+    if (u) found.push(Object.assign({ u, send: [...s.raw].filter(c => (strict ? lab.includes(c) : lab.some(q => clsNear_(q) === clsNear_(c))) && !mine.some(x => x.raw === c && x.us.length && !x.us.includes(u))) }, s)); else twins.push(s.name);
   });
+  // 성취표 보내기(achDays_)가 쓴다: 이름 → [어셔 학생 번호, 어셔 반 번호들, 보내도 되는 우리 반들(send), 그 반들의 석 달 어셔 반 번호(also)], m: 가져온 달, t: 적은 아이디를 읽은 때. shortcut: 속성 하나에 9KB까지라 오래 안 온 학생부터 뺀다(70명쯤까지 담긴다). 모자라면 시트로 옮긴다
+  const stuMap = found.slice().sort((a, b) => b.at - a.at).map(s => [nameKey_(s.name), [String(s.u), [...new Set(took[s.u].map(c => c.id))], s.send, courses.filter(c => s.send.some(x => clsNear_(x) === clsNear_(c.raw))).map(c => c.id)]]), stuText = () => JSON.stringify(Object.assign(Object.fromEntries(stuMap), { m: month, t: typedAt }));
+  while (encodeURIComponent(stuText()).replace(/%../g, 'x').length > 9000) stuMap.pop();
+  PropertiesService.getScriptProperties().setProperty('USHER_STU', stuText());
   const today = kst.toISOString().slice(0, 10), rows = [], place = []; let fail = 0;
   post('/enrollment/getCounselingCard.do', found.map(s => ({ user_id: String(s.u) }))).forEach((j, i) => {
     if (!j || !Array.isArray(j.toeflExamList)) { fail++; return; }
@@ -3042,7 +3106,7 @@ const un_ = v => String(v).replace(/^'/, '');
 const ymd_ = v => (v instanceof Date ? new Date(v.getTime() + 324e5).toISOString().slice(0, 10) : un_(v));
 function uidRows_(sheet) {
   const n = sheet.getLastRow() - 1;
-  return n < 1 ? [] : sheet.getRange(2, 1, n, UID_HEADERS.length).getValues().map((v, i) => ({ row: i + 2, cls: un_(v[2]), key: nameKey_(un_(v[1])), uid: un_(v[3]), ok: !!v[4] }));
+  return n < 1 ? [] : sheet.getRange(2, 1, n, UID_HEADERS.length).getValues().map((v, i) => ({ row: i + 2, at: time_(v[0]), cls: un_(v[2]), key: nameKey_(un_(v[1])), uid: un_(v[3]), ok: !!v[4] }));
 }
 function placeRows_(sheet) {
   const n = sheet.getLastRow() - 1;
