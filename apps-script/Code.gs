@@ -1160,7 +1160,13 @@ const API = {
     p.deleteProperty('USHER_LAST'); p.deleteProperty('USHER_STU');
   },
   // 모의고사 결과를 어셔 「성취표 보내기」의 코멘트로 보낸다. achList: 그 학생에게 성취표를 보낼 수 있는 날들과 이미 보낸 코멘트
-  achList(r) { checkPw_(r.pw); return { days: achDays_(usherIn_(), r).map(x => Object.assign({}, x, { tel: x.tel.slice(-4), left: undefined })) }; },
+  achList(r) { checkPw_(r.pw); const see = PropertiesService.getScriptProperties().getProperty('USHER_SEE') || undefined; return { days: achDays_(usherIn_(), r).map(x => Object.assign({}, x, { tel: x.tel.slice(-4), left: undefined, see: see && see.replace('{ce}', x.ce).replace('{day}', x.date) })) }; },
+  // 「어셔 성취표 열기」 단추의 주소 ({ce}: 수강 번호, {day}: 날짜). 공개된 이 코드에는 적지 않고 속성에만 둔다. 없으면 그 단추만 없다
+  setSee(r) {
+    checkPw_(r.pw); const see = String(r.see || '');
+    if (!/^https:\/\/[\w.-]+\.usher\.co\.kr\/[^\s"'<>]*$/.test(see) || !see.includes('{ce}') || !see.includes('{day}')) throw new Error('어셔 성취표 주소가 아니에요.');
+    PropertiesService.getScriptProperties().setProperty('USHER_SEE', see);
+  },
   // 선생님이 화면에서 확인하고 누를 때만 부른다. 부모님께 알림이 가고 되돌릴 수 없으니, 보내기 직전에 어셔를 다시 읽어 그 학생의 그날이 맞는지, 그사이 바뀐 코멘트(was와 다른 것)를 덮지 않는지 본다
   achSend(r) {
     checkPw_(r.pw);
