@@ -6,8 +6,8 @@
 <meta name="robots" content="noindex">
 <title>모의고사 관리자</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=46">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css?v=47">
 </head>
 <body>
 <div id="app"></div>
@@ -17,7 +17,7 @@
 <script src="vocxlsx.js"></script>
 <script src="predict.js?v=10"></script>
 <script src="counsel.js?v=3"></script>
-<script src="parent.js?v=1"></script>
+<script src="parent.js?v=2"></script>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ssGet = k => { try { return sessionStorage.getItem('toefl-admin:' + k); } catch (e) { return null; } };
@@ -70,7 +70,7 @@ const fmtTime = s => { s = Math.max(0, Math.round(s || 0)); return String(Math.f
 // open: 학생별 탭에서 펼친 학생, days: 그 학생의 펼친 날짜들
 const S = { pw: ssGet('pw') || '', loggedIn: false, tab: ssGet('tab') || 'students', busy: {}, msg: null, settings: null, file: null, lcFile: null,
   results: null, period: '', cls: '', filter: 'all', from: '', to: '', q: '', hideTest: true, sel: null, open: null, days: null, daysFor: null,
-  onlyWrong: true, rvMode: 'screen', rv: {}, tests: null, confirm: null, noteK: new Set(), fg: {} };
+  onlyWrong: true, rvMode: 'screen', rv: {}, tests: null, confirm: null, noteK: new Set(), fg: {}, keep: {} };
 
 const call = (action, body) => api(action, Object.assign({ pw: S.pw }, body || {}));
 // 오류·경고는 놓치지 않게 더 오래 둔다
@@ -145,7 +145,7 @@ async function loadLc() { await run('lc', async () => { const j = await call('li
 
 /* ---------- 화면 ---------- */
 function topBar() {
-  return `<header class="bar"><div class="wrap"><span class="brand">NEW TOEFL<small>관리자</small></span><span class="spacer"></span>
+  return `<header class="bar"><div class="wrap" style="gap:8px"><span class="brand">NEW TOEFL<small>관리자</small></span><span class="spacer"></span>
     <a class="chip" href="index.html" style="color:inherit;text-decoration:none">학생 페이지 열기</a>
     ${S.loggedIn ? `<button class="link" data-act="logout">로그아웃</button>` : ''}</div></header>`;
 }
@@ -172,18 +172,18 @@ function filterBar(extra) {
   const counts = {}; R.forEach(a => { if (a.cls && (!S.period || a.period === S.period) && (!S.hideTest || !isTestName(a))) counts[a.cls] = (counts[a.cls] || 0) + 1; });
   const classes = Object.keys(counts).sort((a, b) => a.localeCompare(b, 'ko'));
   const t = today(), chips = [['오늘', t, t], ['어제', addDays(t, -1), addDays(t, -1)], ['최근 7일', addDays(t, -6), t], ['전체 날짜', '', '']];
-  return `<div class="sheet filters">
+  const dates = `<input type="date" id="from" value="${S.from}" aria-label="시작 날짜"><span class="note">~</span><input type="date" id="to" value="${S.to}" aria-label="끝 날짜">
+      ${chips.map(([l, f, e]) => `<button class="dchip" data-act="dq" data-from="${f}" data-to="${e}" aria-pressed="${S.from === f && S.to === e}">${l}</button>`).join('')}`, find = `<form id="sf" class="toolbar" style="gap:6px"><input type="text" id="q" value="${esc(S.q)}" placeholder="학생 이름" aria-label="학생 검색"><button class="btn small" type="submit">검색</button>${S.q ? '<button class="btn small" type="button" data-act="qclear">지우기</button>' : ''}</form>
+      <label class="check note"><input type="checkbox" id="hideTest" ${S.hideTest ? 'checked' : ''}> 테스트 기록 숨기기</label>`, full = S.tab === 'full';
+  return `<div class="sheet filters${full ? ' ffull' : ''}">
     <div class="toolbar">
       <select id="period" aria-label="기간 선택"><option value="">전체 기간</option>${periods.map(p => `<option value="${esc(p)}"${S.period === p ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select>
       <select id="cls" aria-label="반 선택"><option value="">전체 반</option>${classes.map(c => `<option value="${esc(c)}"${S.cls === c ? ' selected' : ''}>${esc(c)} (${counts[c]})</option>`).join('')}</select>
       ${S.tab === 'homework' || S.tab === 'full' ? '' : `<select id="filter" aria-label="회차 선택"><option value="all">전체 회차</option>${R.some(a => a.lc) ? `<option value="lc"${S.filter === 'lc' ? ' selected' : ''}>리스닝</option>` : ''}${hasWords ? `<option value="words"${S.filter === 'words' ? ' selected' : ''}>모아 풀기</option>` : ''}${R.some(a => a.wr) ? `<option value="wr"${S.filter === 'wr' ? ' selected' : ''}>라이팅</option>` : ''}${R.some(a => a.voc) ? `<option value="voc"${S.filter === 'voc' ? ' selected' : ''}>구문단어</option>` : ''}${R.some(a => a.sp) ? `<option value="sp"${S.filter === 'sp' ? ' selected' : ''}>스피킹</option>` : ''}${testIds.map(id => `<option value="${id}"${S.filter === String(id) ? ' selected' : ''}>TEST ${id}</option>`).join('')}</select>`}
-      <input type="date" id="from" value="${S.from}" aria-label="시작 날짜"><span class="note">~</span><input type="date" id="to" value="${S.to}" aria-label="끝 날짜">
-      ${chips.map(([l, f, e]) => `<button class="dchip" data-act="dq" data-from="${f}" data-to="${e}" aria-pressed="${S.from === f && S.to === e}">${l}</button>`).join('')}
+      ${full ? '' : dates}
     </div>
     <div class="toolbar">
-      <form id="sf" class="toolbar" style="gap:6px"><input type="text" id="q" value="${esc(S.q)}" placeholder="학생 이름" aria-label="학생 검색"><button class="btn small" type="submit">검색</button>${S.q ? '<button class="btn small" type="button" data-act="qclear">지우기</button>' : ''}</form>
-      <label class="check note"><input type="checkbox" id="hideTest" ${S.hideTest ? 'checked' : ''}> 테스트 기록 숨기기</label>
-      <span class="spacer"></span>${extra || ''}
+      ${full ? fold('fullFind', `날짜·이름으로 찾기${S.from || S.to || S.q ? ' (고른 조건 있음)' : ''}`, `<div class="toolbar" style="margin-top:10px">${dates}${find}</div>`, !!(S.from || S.to || S.q)) : find + '<span class="spacer"></span>'}${extra || ''}
       <button class="btn small" data-act="reload"${S.busy.results || S.busy.stuDel ? ' disabled' : ''}>${S.busy.results ? '불러오는 중…' : '새로고침'}</button>
     </div></div>`;
 }
@@ -304,17 +304,27 @@ function fullByClass(list) {
 // v: 그 시험에서 푼 것만으로 낸 모의고사 점수 (학생에게는 이것만 보인다), p: 전에 푼 것과 학원·실제 점수까지 본 예상 점수 (선생님만)
 const fullScored = f => { const g = gradeOf(f), ai = gradesFor(null, autoOf(f.done.wr), autoOf(f.done.sp)), left = partsFor(f).filter(([p]) => !f.done[p]);
     return Object.assign(f, { g, ai, left, half: fullLen(f.id) < 5, n: FG.filter(([k]) => g[k]).length, m: FG.filter(([k]) => g[k] || ai[k]).length, ...Object.fromEntries([['v', null], ['p', scoresOf(f.name)]].map(([k, sc]) => [k, (left.length || !Object.values(f.done).every(a => sameStu(a, f)) ? null : fullScore(f.id, S.results.filter(a => sameStu(a, f)), sc, gradesFor(g, autoOf(f.done.wr), autoOf(f.done.sp)))) || {}])) }); };
+// 접는 칸. 화면을 다시 그려도 선생님이 눌러 둔 그대로다 (S.keep). open: 아직 누르지 않았을 때
+const fold = (key, title, body, open, cls = 'rvwx') => `<details class="${cls}" data-keep="${esc(key)}"${S.keep[key] ?? open ? ' open' : ''}><summary>${title}</summary>${body}</details>`;
+document.addEventListener('click', ev => { const d = (ev.target.closest('summary') || {}).parentElement; if (d && d.dataset.keep) S.keep[d.dataset.keep] = !d.open; });  // toggle은 저절로 열린 칸에도 와서 쓰지 않는다
+// 반 → 시험 번호 → 학생. 휴대폰에서도 옆으로 밀지 않고 총점까지 보인다 (wide: 넓은 화면에만 있는 칸). 학생을 누르면 목록 대신 그 학생만 보인다
 function viewFull() {
   if (!S.results || !S.fulls) return `<div class="empty">${S.busy.results || S.busy.scores ? '불러오는 중…' : '불러오지 못했어요. 새로고침을 눌러 주세요.'}</div>`;
-  const sc = v => (v ? f1(v) : '<span class="note">–</span>'), list = fullRuns().map(fullScored), sel = list.find(f => f.k === S.fullSel);
+  const list = fullRuns().map(fullScored), sel = list.find(f => f.k === S.fullSel), groups = fullByClass(list), only = groups.length === 1; if (sel) return fullGrade(sel, sel.g);
+  S.fullSel = S.fullRec = null;  // 거르기로 목록에서 빠진 학생: 다시 보일 때 저절로 열리지 않게
+  const cell = (f, k) => (f.v[k] ? f1(f.v[k]) : `<span class="note">${[...({ W: 'ED', S: 'IN' }[k] || '')].some(x => !f.g[x] && !f.ai[x]) ? '채점 전' : '–'}</span>`);
+  const table = t => { const ks = fullSubj(t.fs[0]), gap = ks.length < 5 ? `<td colspan="${5 - ks.length}"></td>` : '', tot = k => (k === 'T' ? ' class="num tot"' : ' class="num"');
+    return `<h3>모의고사 ${t.no}${t.kind ? ` <span class="note">${t.kind}</span>` : ''}</h3>
+      <table class="ftab"><thead><tr><th>이름</th>${ks.map(([, l]) => `<th>${l}</th>`).join('')}${gap}<th class="wide">예상 (선생님만)</th><th class="wide">채점</th><th class="wide">시작</th></tr></thead><tbody>
+      ${t.fs.map(f => `<tr class="click" data-act="fullSel" data-k="${esc(f.k)}" tabindex="0"><td><b>${esc(f.name)}</b>${t.fs.filter(x => nk(x.name) === nk(f.name)).length > 1 ? `<div class="note">${md(dkey(f.at))}</div>` : ''}</td>${f.left.length ? `<td colspan="5" class="note">${partsFor(f).length - f.left.length}/${partsFor(f).length} 풀었어요<br>남은 것: ${f.left.map(x => x[1]).join(', ')}</td>` : ks.map(([k]) => `<td${tot(k)}>${cell(f, k)}</td>`).join('') + gap}
+        <td class="num wide">${f.half ? SC.filter(([k]) => f.p[k]).map(([k, l]) => `<span class="note">${l}</span> ${f1(f.p[k])}`).join(' ') : f.p.T ? f1(f.p.T) : ''}</td><td class="wide">${f.half ? '' : f.n === 4 ? '선생님' : f.m === 4 ? (f.n ? 'AI + 선생님' : 'AI') : f.left.length && !f.m ? '' : `${f.m}/4`}</td><td class="num wide">${fmtDate(f.at)}</td></tr>`).join('')}
+      ${t.avg.R ? `<tr class="avg"><td>평균</td>${ks.map(([k]) => `<td${tot(k)}>${t.avg[k] ? f1(t.avg[k]) : '–'}</td>`).join('')}${gap}<td class="wide" colspan="3"></td></tr>` : ''}</tbody></table>`; };
   return `<div class="stack">${filterBar()}
-    <div class="tablebox">${list.length ? `<table><thead><tr><th>이름</th><th>번호</th><th>리딩</th><th>리스닝</th><th>라이팅</th><th>스피킹</th><th>총점</th><th>예상 (선생님만)</th><th>푼 부분</th><th>채점</th><th>시작</th></tr></thead><tbody>
-      ${fullByClass(list).map(c => `<tr class="day"><td colspan="11"><span class="stick"><b>${esc(c.cls || '반 없음')}</b> <span class="note">${c.period ? esc(c.period) + ' · ' : ''}학생 ${c.stu}명 · 시험 ${c.n}개</span></span></td></tr>${c.tests.map(t => t.fs.map(f => `<tr class="click${f === sel ? ' sel' : ''}" data-act="fullSel" data-k="${esc(f.k)}" tabindex="0" style="white-space:nowrap"><td><b>${esc(f.name)}</b></td><td class="num">${f.no}${f.half ? ` <span class="note">${fullKind(f.id)}</span>` : ''}</td>
-          ${['R', 'L', 'W', 'S'].map(k => `<td class="num">${sc(f.v[k])}</td>`).join('')}<td class="num"><b>${sc(f.v.T)}</b></td><td class="num">${f.half && f.p.R ? SC.filter(([k]) => f.p[k]).map(([k, l]) => `<span class="note">${l}</span> <b>${f1(f.p[k])}</b>`).join(' ') : `<b>${sc(f.p.T)}</b>`}</td><td>${f.left.length ? `${partsFor(f).length - f.left.length}/${partsFor(f).length} <span class="note">남은 것: ${f.left.map(x => x[1]).join(', ')}</span>` : '다 풀었어요'}</td><td>${f.half ? '' : f.n === 4 ? '선생님' : f.m === 4 ? (f.n ? 'AI + 선생님' : 'AI') : f.left.length && !f.m ? '' : `<span class="pill p-mid">${f.m}/4</span>`}</td><td class="num">${fmtDate(f.at)}</td></tr>`).join('') + (t.avg.R ? `<tr class="avg"><td colspan="2">${t.no}번 ${t.kind ? t.kind + ' ' : ''}평균 (시험 ${t.fs.filter(f => f.v.R).length}개)</td>${['R', 'L', 'W', 'S', 'T'].map(k => `<td class="num">${sc(t.avg[k])}</td>`).join('')}<td colspan="4"></td></tr>` : '')).join('')}`).join('')}</tbody></table>` : `<div class="empty">이 조건에 맞는 풀 모의고사가 없어요. 학생 화면의 「풀 모의고사」 탭에서 푼 시험이 여기에 나와요.</div>`}</div>
-    ${sel ? fullGrade(sel, sel.g) : ''}
-    <p class="hint">라이팅과 스피킹은 학생이 다 내면 AI가 먼저 채점해요. 이름을 누르면 리딩·리스닝에서 고른 답과 정답·해설, 라이팅 글, 스피킹 녹음을 볼 수 있어요. 라이팅·스피킹 점수는 거기서 고칠 수 있고, 고친 점수가 먼저예요. 점수는 모두 6.0 만점이고, 고른 부분을 다 풀어야 나와요.</p>
-    <p class="hint"><b>모의고사 점수</b>는 이 시험에서 푼 것과 시험의 난이도만으로 낸 점수예요. 학생에게는 이 점수만 보여요. <b>예상 점수</b>는 전에 푼 세트와 학원 모의고사·지난 실제 점수까지 함께 본 점수예요. 선생님만 볼 수 있어요. 둘 다 학원 학생들의 실제 시험과 견줘 만들었고, ETS가 공개한 환산표는 아니에요. 실제 시험 85번으로 재 보니 총점이 0.5점 안이었던 것은 100번 중 모의고사 점수가 91번, 예상 점수가 93번(학원 점수가 없으면 88번)이었어요. 과목 하나의 점수는 총점보다 덜 맞아요. 평소 리딩 한 세트로 재 보니 0.5점 안이 100번 중 73번, 1점 안이 92번이라서, 리딩만 본 점수도 그쯤으로 보세요. 실제 총점이 4.0 이하인 학생은 모의고사 점수가 평균 0.5점쯤, 예상 점수가 0.2점쯤(학원 점수가 없으면 0.5점쯤) 높게 나왔어요. 또 그때 라이팅·스피킹 채점은 어셔의 AI가 했어요. 여기 AI나 선생님 채점이 그보다 후하거나 짜면 그만큼 달라져요. 실제 라이팅이 3.5 이하인 학생은 평균 1점쯤 높게 나왔으니, 라이팅이 약한 학생은 글을 직접 읽고 판단해 주세요.</p></div>`;
+    ${groups.map(c => fold(`${only ? 'only' : 'c'}|${c.cls}|${c.period}`, `<b>${esc(c.cls || '반 없음')}</b><span class="note">${c.period ? esc(c.period) + ' · ' : ''}학생 ${c.stu}명 · 시험 ${c.n}개</span>`, c.tests.map(table).join(''), only, 'fcls')).join('') || '<div class="tablebox"><div class="empty">이 조건에 맞는 풀 모의고사가 없어요. 학생 화면의 「풀 모의고사」 탭에서 푼 시험이 여기에 나와요.</div></div>'}
+    ${fold('fullHelp', '점수 보는 법', `<div class="stack" style="gap:10px;margin-top:10px"><p class="hint">라이팅과 스피킹은 학생이 다 내면 AI가 먼저 채점해요. 이름을 누르면 리딩·리스닝에서 고른 답과 정답·해설, 라이팅 글, 스피킹 녹음을 볼 수 있어요. 라이팅·스피킹 점수는 거기서 고칠 수 있고, 고친 점수가 먼저예요. 점수는 모두 6.0 만점이고, 고른 부분을 다 풀어야 나와요.</p>
+    <p class="hint"><b>모의고사 점수</b>는 이 시험에서 푼 것과 시험의 난이도만으로 낸 점수예요. 학생에게는 이 점수만 보여요. <b>예상 점수</b>는 전에 푼 세트와 학원 모의고사·지난 실제 점수까지 함께 본 점수예요. 선생님만 볼 수 있어요. 둘 다 학원 학생들의 실제 시험과 견줘 만들었고, ETS가 공개한 환산표는 아니에요. 실제 시험 85번으로 재 보니 총점이 0.5점 안이었던 것은 100번 중 모의고사 점수가 91번, 예상 점수가 93번(학원 점수가 없으면 88번)이었어요. 과목 하나의 점수는 총점보다 덜 맞아요. 평소 리딩 한 세트로 재 보니 0.5점 안이 100번 중 73번, 1점 안이 92번이라서, 리딩만 본 점수도 그쯤으로 보세요. 실제 총점이 4.0 이하인 학생은 모의고사 점수가 평균 0.5점쯤, 예상 점수가 0.2점쯤(학원 점수가 없으면 0.5점쯤) 높게 나왔어요. 또 그때 라이팅·스피킹 채점은 어셔의 AI가 했어요. 여기 AI나 선생님 채점이 그보다 후하거나 짜면 그만큼 달라져요. 실제 라이팅이 3.5 이하인 학생은 평균 1점쯤 높게 나왔으니, 라이팅이 약한 학생은 글을 직접 읽고 판단해 주세요.</p></div>`)}</div>`;
 }
+const fullSubj = f => [...SC.slice(0, fullLen(f.id) - 1), ...(fullLen(f.id) < 5 ? [] : [['T', '총점']])];  // 그 시험에서 점수가 나오는 칸 (리딩만 봤으면 리딩만)
 // 두 점수와 그 근거. 모의고사 점수: 이 시험에서 한 것과 난이도. 예상 점수: 모의고사 → 전에 푼 것까지 → 학원·실제 점수까지 차례로 넣은 값 (앞과 같으면 적지 않는다)
 function fullWhy(f) {
   const runs = S.results.filter(a => sameStu(a, f)), ai = gradesFor(null, autoOf(f.done.wr), autoOf(f.done.sp)), gr = gradesFor(f.g, autoOf(f.done.wr), autoOf(f.done.sp)), scored = !!f.v.R;
@@ -337,10 +347,8 @@ function fullWhy(f) {
   const seenBy = u => (u.mock.length ? `학원 모의고사 ${u.mock.length}회 평균 ${SC.map(([k, l]) => `${l} ${f1(avg(u.mock.map(x => x[k])))} (${f1(PRED.mean[7 + COLS.indexOf(k)])})`).join(' · ')}` : '') + (u.mock.length && u.prev ? ', ' : '') + (u.prev ? `지난 실제 시험 ${md(u.prev.date)} ${SC.map(([k, l]) => `${l} ${f1(u.prev[k])}`).join(' · ')}` : '');
   const by = [['리딩', rl], ...(rd ? [] : [['리스닝', ll]]), ...(f.v.W || f.v.S ? [['라이팅·스피킹', ws]] : [])].map(([l, u]) => [l, seenBy(u)]), same = by.every(([, t]) => t === by[0][1]), note = t => `<p class="note" style="margin:0">${t}</p>`;
   const soft = [[`리딩 ${r}`, 'R', r], ...(rd ? [] : [[`리스닝 ${l}`, 'L', 'new-' + l]])].filter(([, x, id]) => [0, 1].some(i => !(`${id}-${i}` in PRED.b[x]))).map(([n, x, id]) => `${n} ${PRED.now.n[x + id] || 0}명`);
-  const part = (k, l, body) => `<div class="part"><div class="lbl">${l}</div><div class="val">${f.v[k] ? f1(f.v[k]) : '–'}</div><ul class="fwhy">${body}</ul></div>`, all = [...SC.slice(0, fullLen(f.id) - 1), ...(f.half ? [] : [['T', '총점']])];
-  return `<div class="stack" style="gap:10px"><div class="tablebox"><table><thead><tr><th></th><th>모의고사 점수<br><span class="note">학생에게 보여요</span></th><th>예상 점수<br><span class="note">선생님만 보여요</span></th></tr></thead><tbody>
-      ${all.map(([k, l]) => `<tr><td>${k === 'T' ? `<b>${l}</b>` : l}</td>${[f.v, f.p].map(s => `<td class="num" style="font-size:20px"><b>${s[k] ? f1(s[k]) : '–'}</b></td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <b>모의고사 점수를 준 근거</b>
+  const part = (k, l, body) => `<div class="part"><div class="lbl">${l}</div><div class="val">${f.v[k] ? f1(f.v[k]) : '–'}</div><ul class="fwhy">${body}</ul></div>`, all = fullSubj(f);
+  return `<div class="stack" style="gap:10px;margin-top:10px"><b>모의고사 점수를 준 근거</b>
     ${part('R', '리딩', did(rows('', 0, 1), [['w', '빈칸'], ['r', '문제']]) + hard('R', r, [0, 1]))}${rd ? '' : part('L', '리스닝', did(rows('', 'lc'), Object.entries(LC_TYPE)) + hard('L', 'new-' + l, ['lc']))}
     ${f.half ? '' : part('W', '라이팅', task('E', '이메일', 'wr') + task('D', '토론', 'wr') + (build.length ? `<li>재배열 ${okOf(build)}</li>` : '') + say('wr') + mix('W')) + part('S', '스피킹', task('I', '인터뷰', 'sp') + task('N', '따라 말하기', 'sp', f.g.N ? '' : lnr) + say('sp') + mix('S'))
       + part('T', '총점', f.v.T ? `<li>네 과목 평균(${two(avg(SC.map(([k]) => f.v[k])))})을 0.5 단위로 맞춘 값</li>` : '<li class="note">네 과목 점수가 다 있어야 나와요</li>')}
@@ -348,18 +356,24 @@ function fullWhy(f) {
       + `<b>예상 점수를 준 근거</b><div class="part"><ul class="fwhy" style="margin:0">${all.map(([k, l]) => steps(k, l)).join('')}</ul></div>`
       + by.filter(([, t], i) => t && (!same || !i)).map(([l, t]) => note(`${same ? '예상' : l + ' 예상'}에 같이 넣은 것: ${t}`)).join('') + (by.some(([, t]) => t.includes('학원 모의고사')) ? note('괄호는 실제 시험도 본 학생들의 학원 모의고사 평균이에요. 과목마다 네 과목 학원 점수를 모두 넣어 계산해요. 그래서 한 과목을 잘해도 다른 과목이 낮으면 예상이 내려갈 수 있어요.') : '')}</div>`;
 }
+function fullScores(f) {
+  const ks = fullSubj(f);
+  return `<table class="ftab"><thead><tr><th></th>${ks.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${[['모의고사', '학생에게 보여요', f.v], ['예상', '선생님만 보여요', f.p]].map(([l, who, s]) => `<tr><td><b>${l}</b><div class="note">${who}</div></td>${ks.map(([k]) => `<td class="num${k === 'T' ? ' tot' : ''}">${s[k] ? f1(s[k]) : '–'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
 function fullGrade(f, g) {
   const fg = Object.assign(Object.fromEntries(FG.map(([x]) => [x, g[x] ? f1(g[x]) : ''])), S.fg[f.k]);  // S.fg: 고르고 아직 저장하지 않은 칸만, 시험마다 (화면이 다시 그려지거나 다른 학생을 눌러도 남는다)
   const rec = S.fullRec && Object.values(f.done).find(a => a.id === S.fullRec), show = (p, l) => (f.done[p] ? `<button class="btn small" data-act="fullRec" data-id="${esc(f.done[p].id)}" aria-pressed="${S.fullRec === f.done[p].id}">${l}</button>` : '');
-  return `<section class="sheet stack" id="fullBox"><div class="qhead" style="margin:0"><h2 style="font-size:18px">${esc(f.name)} · 풀 모의고사 ${f.no}</h2></div>
+  return `<section class="sheet stack" id="fullBox"><div><button class="btn small" data-act="fullBack">← 목록</button></div>
+    <div><h2>${esc(f.name)}</h2><span class="note">${esc(f.cls || '반 없음')} · 모의고사 ${f.no}${f.half ? ` (${fullKind(f.id)})` : ''} · ${md(dkey(f.at))}</span></div>
+    ${f.left.length ? `<div class="banner">${partsFor(f).length}개 가운데 ${partsFor(f).length - f.left.length}개를 풀었어요. 남은 것: ${f.left.map(x => x[1]).join(', ')}</div>` : fullScores(f)}
     ${parentBox(f)}
-    ${fullWhy(f)}
-    ${f.half ? '' : `<form id="fgForm"><fieldset class="toolbar" style="gap:6px;border:0;padding:0;margin:0;min-width:0"${S.busy.fg ? ' disabled' : ''}>
+    <div class="stack" style="gap:8px"><b>학생이 푼 것</b><div class="toolbar">${partsFor(f).map(([p, l]) => show(p, p === 'wr' ? '라이팅 글' : p === 'sp' ? '스피킹 녹음' : `${l} ${f.done[p] && `${f.done[p].score}/${f.done[p].total}`}`)).join('')}</div></div>
+    ${rec ? detail(rec) : ''}
+    ${f.half ? '' : fold('fg|' + f.k, '라이팅·스피킹 채점 고치기', `<form id="fgForm" style="margin-top:10px"><fieldset class="toolbar" style="gap:6px;border:0;padding:0;margin:0;min-width:0"${S.busy.fg ? ' disabled' : ''}>
       ${FG.map(([x, l]) => `<select data-fg="${x}" id="fg-${x}" aria-label="${l} 점수"><option value="">${l}${f.ai[x] ? ` (AI ${f1(f.ai[x])})` : ''}</option>${Array.from({ length: 11 }, (_, i) => f1(6 - i / 2)).map(n => `<option value="${n}"${fg[x] === n ? ' selected' : ''}>${l} ${n}</option>`).join('')}</select>`).join('')}
       <button class="btn small primary" type="submit">${S.busy.fg ? '저장 중…' : '채점 저장'}</button></fieldset></form>
-    <span class="note">인터뷰는 네 답을 통틀어 한 점수, 따라 말하기는 일곱 문장을 통틀어 한 점수예요. 비워 둔 칸은 AI 점수를 써요. 저장하면 학생 화면의 모의고사 점수도 바뀌어요.</span>`}
-    <div class="toolbar"><b>학생이 푼 것</b>${partsFor(f).map(([p, l]) => show(p, p === 'wr' ? '라이팅 글' : p === 'sp' ? '스피킹 녹음' : `${l} ${f.done[p] && `${f.done[p].score}/${f.done[p].total}`}`)).join('')}</div>
-    ${rec ? detail(rec) : ''}</section>`;
+    <p class="note" style="margin:8px 0 0">인터뷰는 네 답을 통틀어 한 점수, 따라 말하기는 일곱 문장을 통틀어 한 점수예요. 비워 둔 칸은 AI 점수를 써요. 저장하면 학생 화면의 모의고사 점수도 바뀌어요.</p>`, !!S.fg[f.k] || (!f.left.length && f.m < 4))}
+    ${fold('fullWhy', '이 점수를 준 근거', fullWhy(f))}</section>`;
 }
 const predCell = c => (!c ? '<span class="note" title="자료 부족">–</span>' : c.weak ? `<span class="note" title="자료가 적어요 (${range(c)})">${f1(c.T)}?</span>` : `<b title="${range(c)}">${f1(c.T)}</b>`);
 function viewStudents() {
@@ -388,14 +402,13 @@ function studentDetail(s) {
   const by = new Map(); s.runs.forEach(a => { const k = dkey(a.finishedAt); if (!by.has(k)) by.set(k, []); by.get(k).push(a); });
   if (S.daysFor !== s.k) { S.days = new Set([...by.keys()].slice(0, 1)); S.daysFor = s.k; }
   const hhmm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  return `<div style="margin-bottom:14px;position:sticky;left:10px;width:max-content"><button class="btn primary" data-act="weak" data-k="${esc(s.k)}">상담용 약점 분석 노트</button></div>${predCard(s)}<div class="tablebox"><table><thead><tr><th>날짜 · 시각</th><th>시험</th><th>모듈</th><th>점수</th><th>소요</th></tr></thead><tbody>
+  return `<div class="toolbar" style="margin-bottom:14px;position:sticky;left:10px;width:max-content;max-width:calc(100vw - 64px);gap:12px"><button class="btn primary" data-act="weak" data-k="${esc(s.k)}">상담용 약점 분석 노트</button><button class="btn small danger" data-act="stuDelAsk" data-k="${esc(s.k)}"${S.busy.stuDel ? ' disabled' : ''}>${S.busy.stuDel ? `지우는 중… ${S.delN || ''}` : `이 학생 삭제 (기록 ${S.results.filter(a => stuKey(a) === s.k).length}개)`}</button></div>${predCard(s)}<div class="tablebox"><table><thead><tr><th>날짜 · 시각</th><th>시험</th><th>모듈</th><th>점수</th><th>소요</th></tr></thead><tbody>
     ${[...by].map(([d, rs]) => { const open = S.days.has(d), avg = acc(rs);
       return `<tr class="click day" data-act="day" data-d="${d}" tabindex="0" aria-expanded="${open}"><td colspan="5">${open ? '▾' : '▸'} <b>${dlabel(d)}</b> <span class="note">· ${rs.length}회 · 평균 ${avg == null ? '–' : avg + '%'} · ${hm(rs.reduce((n, a) => n + secsOf(a), 0))}</span></td></tr>
       ${open ? rs.map(a => `<tr class="click${S.sel === a.id ? ' sel' : ''}" data-act="sel" data-id="${esc(a.id)}" tabindex="0"><td class="num">${hhmm(a.finishedAt)}</td><td>${esc(testLabel(a))}</td><td>${modLabel(a)}</td>
         <td class="num"><b>${a.score}/${a.total}</b> ${a.sp ? '' : pill(pct(a))}${a.try > 1 ? ` <span class="note">${a.try}번째</span>` : ''}</td><td class="num">${esc(a.usedText)}</td></tr>
         ${S.sel === a.id ? `<tr class="inside"><td colspan="5">${detail(a)}</td></tr>` : ''}`).join('') : ''}`; }).join('')}
-  </tbody></table></div>
-  <div class="toolbar" style="margin-top:10px"><span class="spacer"></span><button class="btn small danger" data-act="stuDelAsk" data-k="${esc(s.k)}"${S.busy.stuDel ? ' disabled' : ''}>${S.busy.stuDel ? `지우는 중… ${S.delN || ''}` : `이 학생 삭제 (기록 ${S.results.filter(a => stuKey(a) === s.k).length}개)`}</button></div>`;
+  </tbody></table></div>`;
 }
 
 // 숙제 검사: 반 하나에서 숙제로 고른 회차(과목 섞어서)를 학생마다 했는지 한 표로. 안 한 학생이 맨 위.
@@ -972,7 +985,8 @@ document.addEventListener('click', ev => {
       loadLc();  // 빠진 음원 목록도 새로
     });
   }
-  else if (act === 'fullSel') { S.fullSel = S.fullSel === b.dataset.k ? null : b.dataset.k; S.fullRec = null; render(); const x = document.getElementById('fullBox'); if (x) x.scrollIntoView({ block: 'nearest' }); }
+  else if (act === 'fullSel') { S.fullSel = b.dataset.k; S.fullRec = null; if (!(history.state && history.state.full)) history.pushState({ full: 1 }, ''); render(); document.getElementById('fullBox').scrollIntoView(); }  // 휴대폰의 「뒤로」로도 목록으로 돌아오게 한 칸을 쌓는다
+  else if (act === 'fullBack') history.back();
   else if (act === 'fullRec') { S.fullRec = S.fullRec === b.dataset.id ? null : b.dataset.id; S.onlyWrong = false; S.rvMode = 'screen'; render(); loadRecord(S.fullRec); if (!S.rv[S.sel]) loadRecord(S.sel); }  // 「표」에서는 글과 녹음이 안 보인다. 다른 탭에서 표로 열어 둔 기록(S.sel)도 이제 화면으로 보이니 함께 불러온다
   else if (act === 'usherNow') loadUsher(true);
   else if (act === 'usOk' || act === 'usNo') { const { n, u } = b.dataset, no = act === 'usNo'; run('usOk', async () => { await call('okUsher', { name: n, uid: u, no }); S.usher.ask = (S.usher.ask || []).filter(x => x.name !== n || x.uid !== u);
@@ -1023,6 +1037,7 @@ document.addEventListener('click', ev => {
     navigator.clipboard.writeText(csv).then(() => flash('ok', `${list.length}줄을 복사했어요. 엑셀이나 시트에 붙여 넣으세요.`), () => flash('bad', '복사하지 못했어요. 구글 시트의 결과 탭을 직접 열어 주세요.'));
   }
 });
+window.addEventListener('popstate', () => { const k = S.fullSel; if (!k) return; S.fullSel = S.fullRec = null; if (S.tab !== 'full') return; S.confirm = null; render(); const r = [...document.querySelectorAll('tr[data-act="fullSel"]')].find(x => x.dataset.k === k); if (r) r.scrollIntoView({ block: 'center' }); });
 document.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-act="sel"], tr[data-act="stu"], tr[data-act="day"], tr[data-act="noteRec"], tr[data-act="fullSel"]')) { ev.preventDefault(); ev.target.click(); } });
 document.addEventListener('change', ev => {
   const el = ev.target;

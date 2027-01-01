@@ -37,6 +37,8 @@ function parentNote(d) {
 }
 // 성취표 코멘트에 넣을 글. say: 멘트
 const parentText = (d, say) => [d.title, d.date, '', ...(say.trim() ? [say.trim(), ''] : []), ...(d.T ? [`Total: ${f1(d.T)} / 6.0`, ''] : []), ...d.parts.flatMap(p => [`${p.l}: ${f1(p.v)} / 6.0`, ...p.items.map(([l, v]) => `- ${l}: ${v.replace(' correct', '')}`), '']), ...d.foot].join('\n');
+// 글에서 멘트 앞(제목·날짜)과 뒤(점수). 화면에서는 이 사이에 멘트 칸이 그대로 들어간다
+const parentHead = d => `${d.title}\n${d.date}`, parentTail = d => parentText(d, '').slice(parentHead(d).length).trim();
 // 이미 보낸 코멘트에서 이 시험(제목과 날짜가 같은 것)의 지난 결과를 뺀다 (고친 점수로 다시 보낼 때 결과가 두 번 들어가지 않게). 끝줄을 못 찾으면 그대로 둔다: 선생님이 보고 지운다
 // rest: 남길 말, sent: 뺀 결과, say: 그 안에 있던 멘트
 function parentCut(was, d) {
@@ -94,6 +96,13 @@ async function achLoad(f) {
     a.msg = achDay(x) + (a.ok ? ' 성취표에 들어간 것을 확인했어요.' : ' 성취표에 새 글이 아직 없어요. 2분쯤 뒤에 다시 열어 보고, 그대로면 다시 보내 주세요.'); }); if (S.ach === a) achShow();
 }
 const achKey = (a, x) => `${a.k}|${x.ce}|${x.date}`;
+// 보낼 글 전부: 남길 코멘트 + 이번 결과. 미리보기와 보내기가 같은 것을 쓴다
+const achText = a => [a.note.trim(), a.res].filter(Boolean).join('\n\n');
+// 부모님이 여는 어셔 성취표의 코멘트 칸을 본떴다. 어셔처럼 6줄짜리 못 고치는 칸(disabled)이라, 여기서 밀어서 보이면 부모님 휴대폰에서도 보인다
+const achPrev = (a, x) => fold('achPrev', '성취표 미리보기', `<div class="achpv"><div><p><b>Usher</b><span>${esc(x.name)}님</span></p><p>학부모 성취표<span>${achDay(x)}</span></p>
+      <label>담당자 코멘트<textarea id="achPv" rows="6" disabled>${esc(achText(a))}</textarea></label></div></div>
+    <p class="note" style="margin:0 0 12px">부모님 화면에서는 이 칸이 처음에 6줄만 보여요. 나머지는 칸 안을 밀어서 봐요.</p>
+    ${x.see ? `<div><a class="btn" style="display:inline-block;text-decoration:none" id="achSee" href="${esc(x.see)}" target="_blank" rel="noopener noreferrer">어셔 성취표 열기</a><p class="note" style="margin:8px 0 0">출결과 수업 결과까지 부모님이 보는 그대로 열려요. ${x.text ? '코멘트 칸에는 이미 보낸 글이 보여요.' : '이번 글은 보낸 뒤에 코멘트 칸에 보여요.'}</p></div>` : ''}`, false, 'rvwx achprev');
 function achForm(d) {
   const a = S.ach, x = a.days && a.days[a.pick]; a.d = d; if (a.busy) return '<span class="note" role="status">어셔에서 이 학생의 성취표를 찾고 있어요…</span>';
   if (!x || a.bad) return `<div class="banner bad" role="status">${esc(a.bad || a.err)}</div>`;
@@ -101,19 +110,20 @@ function achForm(d) {
   const { rest: had, sent, say } = parentCut((x.text || '').replace(/\r\n?/g, '\n'), d), same = !!sent && parentText(d, say) === sent, base = parentText(d, ''), t = achTyped[a.k], mine = t && t.base === base, nk = achKey(a, x), n = achNotes[nk];
   a.say = mine ? t.text : same ? say : parentNote(d); a.res = parentText(d, a.say); a.note = n && n.was === x.text ? n.text : had;
   // 선생님이 적은 말이 말없이 지워지지 않게, 이번 글에 들어가지 않는 것은 접어서 보여 준다
-  const lost = [['achOld', '지난번에 보낸 글 (다시 보내면 새 글로 바뀌어요)', sent !== a.res && sent], ['achLost', '점수가 바뀌어서 빠진 멘트', t && (mine ? t.old : t.text)], ['achWas', '코멘트가 바뀌기 전에 적은 말', n && n.was !== x.text && n.text]].filter(l => l[2]);
-  const nm = s => s.normalize('NFC').replace(/\(.*?\)|\s+/g, '').toLowerCase(), tel = x.tel ? ` 부모님 번호 끝자리는 ${esc(x.tel)}예요.` : '';
+  const lost = [['achOld', '지난번에 보낸 글 (다시 보내면 새 글로 바뀌어요)', sent !== a.res && sent], ['achLost', '점수가 바뀌어서 빠진 해설', t && (mine ? t.old : t.text)], ['achWas', '코멘트가 바뀌기 전에 적은 말', n && n.was !== x.text && n.text]].filter(l => l[2]);
+  const nm = s => s.normalize('NFC').replace(/\(.*?\)|\s+/g, '').toLowerCase(), tel = x.tel ? ` · 부모님 번호 끝자리 ${esc(x.tel)}` : '';
   const on = S.busy.ach, off = on && on.k === a.k ? ' disabled' : '';
-  return `<span class="note">${nm(a.name) === nm(x.name) ? `이름(<b>${esc(x.name)}</b>)과 반(<b>${esc(a.cls)}</b>)이 어셔와 같은 학생이에요.` : `선생님이 아이디를 확인한 어셔 학생(<b>${esc(x.name)}</b>)이고, 반(<b>${esc(a.cls)}</b>)도 같아요.`}${tel}</span>
-    <label class="field">어느 날 성취표로 보낼까요?<select id="achPick"${off}>${a.days.map((y, i) => `<option value="${i}"${i === a.pick ? ' selected' : ''}>${achDay(y)} ${y.text == null ? '아직 안 보냄' : '이미 보냄'} · ${esc(y.cls)}</option>`).join('')}</select></label>
+  return `<div class="banner ok">어셔에서 찾은 학생: <b>${esc(x.name)}</b>${nm(a.name) === nm(x.name) ? '' : ' (선생님이 아이디를 확인한 학생)'} · ${esc(x.cls)}${tel}</div>
+    <label class="field">어느 날 성취표로 보낼까요?<select id="achPick"${off}>${a.days.map((y, i) => `<option value="${i}"${i === a.pick ? ' selected' : ''}>${achDay(y)} · ${y.text == null ? '아직 안 보냄' : '이미 보냄'}${a.days.some(z => z.cls !== y.cls) ? ` · ${esc(y.cls)}` : ''}</option>`).join('')}</select></label>
     ${had || a.note ? `<label class="field">이 날짜에 이미 보낸 코멘트예요. 지우면 부모님 화면에서도 없어져요<textarea id="achNote" rows="4"${off}>${esc(a.note)}</textarea></label>` : ''}
-    <label class="field">멘트 (${mine ? '직접 고친 멘트예요' : same ? '지난번에 보낸 멘트예요' : '이번 시험 점수로 쓴 초안이에요'}. 고쳐도 돼요)<textarea id="achSay" rows="10"${off}>${esc(a.say)}</textarea></label>
-    ${t && !mine ? '<div class="banner warn" role="status">점수가 바뀌어서 멘트를 새 점수로 다시 만들었어요.</div>' : ''}
+    ${t && !mine ? '<div class="banner warn" role="status">점수가 바뀌어서 해설을 새 점수로 다시 썼어요.</div>' : ''}
     ${lost.map(([id, l, v]) => `<details class="rvwx" id="${id}"><summary>${l}</summary><div style="white-space:pre-wrap;margin-top:10px">${esc(v)}</div></details>`).join('')}
-    <b>${had || a.note ? '그 아래에 붙는 결과' : '부모님께 가는 글'}</b>
-    <div class="banner" style="white-space:pre-wrap" id="achRes">${esc(a.res)}</div>
+    <div class="stack letter"><b>${had || a.note ? '그 아래에 붙는 결과' : '부모님께 가는 글'}</b>
+      <div id="achHead">${esc(parentHead(d))}</div>
+      <label class="field"><span class="note">해설 (${mine ? '직접 고친 글이에요' : same ? '지난번에 보낸 글이에요' : '이번 시험 점수로 쓴 초안이에요'}. 여기만 고칠 수 있어요)</span><textarea id="achSay" rows="12"${off}>${esc(a.say)}</textarea></label>
+      <div id="achRes">${esc(parentTail(d))}</div></div>
     ${a.msg ? `<div class="banner ${a.ok ? 'ok' : 'bad'}" id="achMsg" role="status">${esc(a.msg)}</div>` : ''}
-    ${!x.tel ? '<div class="banner warn">어셔에 부모님 번호가 없어서 성취표로는 보낼 수 없어요. 아래 그림으로 보내 주세요.</div>' : `<div><button class="btn primary" id="achBtn" data-act="achAsk"${on ? ' disabled' : ''}>${off ? '보내는 중…' : on ? '앞 학생에게 보내는 중…' : '성취표로 보내기'}</button></div>
+    ${!x.tel ? '<div class="banner warn">어셔에 부모님 번호가 없어서 성취표로는 보낼 수 없어요. 아래 그림으로 보내 주세요.</div>' : `${achPrev(a, x)}<div><button class="btn primary" id="achBtn" data-act="achAsk"${on ? ' disabled' : ''}>${off ? '보내는 중…' : on ? '앞 학생에게 보내는 중…' : '성취표로 보내기'}</button></div>
     ${x.text == null ? '' : '<span class="note">이 날짜는 이미 보냈어요. 다시 보내면 부모님께 알림이 한 번 더 갈 수 있어요.</span>'}`}`;
 }
 function parentBox(f) {
@@ -135,7 +145,7 @@ document.addEventListener('click', ev => {
   else if (/^(pcardS|achAsk)/.test(act) && parentWait()) { ev.preventDefault(); parentSay(undefined, true); }
   else if (act === 'pcardShare') navigator.share({ files: [parentFile(document.querySelector('#pcard img').src, b.dataset.file)] }).catch(e => { if (e.name !== 'AbortError') parentSay('공유 창을 열지 못했어요. 그림을 길게 눌러 사진 앱에 저장한 다음 보내 주세요.', true); });
   else if (act === 'achAsk') {
-    const a = S.ach, base = parentText(a.d, ''), x = a.days[a.pick], text = [a.note.trim(), a.res].filter(Boolean).join('\n\n'); a.msg = '';
+    const a = S.ach, base = parentText(a.d, ''), x = a.days[a.pick], text = achText(a); a.msg = '';
     S.confirm = { title: `${x.name} 학생 부모님께 보낼까요?`, text: `${achDay(x)} ${x.cls} 성취표의 코멘트로 넣고, 끝자리 ${x.tel} 번호로 보내요. 보낸 뒤에는 되돌릴 수 없어요.${x.text == null ? '' : ' 이미 보낸 날이라 알림이 한 번 더 갈 수 있어요.'}`, label: '보내기', fn: async () => {
       S.busy.ach = a; render(); let moved, asked;
       try {
@@ -156,7 +166,8 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('input', ev => {
   const a = S.ach, v = ev.target.value; if (ev.target.id === 'achNote') { const x = a.days[a.pick]; a.note = v; achNotes[achKey(a, x)] = { was: x.text, text: v }; }
-  if (ev.target.id === 'achSay') { const t = achTyped[a.k], base = parentText(a.d, ''); achTyped[a.k] = { base, text: v, old: t && (t.base === base ? t.old : t.text) }; document.getElementById('achRes').textContent = a.res = parentText(a.d, v); }
+  if (ev.target.id === 'achSay') { const t = achTyped[a.k], base = parentText(a.d, ''); achTyped[a.k] = { base, text: v, old: t && (t.base === base ? t.old : t.text) }; a.res = parentText(a.d, v); }
+  if (/^ach(Note|Say)$/.test(ev.target.id)) { const p = document.getElementById('achPv'); if (p) p.value = achText(a); }
 });
 document.addEventListener('change', ev => { if (ev.target.id === 'achPick') { S.ach.pick = +ev.target.value; S.ach.msg = ''; render(); } });
 document.addEventListener('toggle', ev => { if (ev.target.id === 'pimg') S.pimg = ev.target.open; }, true);
